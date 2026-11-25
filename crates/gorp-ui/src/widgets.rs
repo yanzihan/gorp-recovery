@@ -1,6 +1,5 @@
 use crate::canvas::Canvas;
-use crate::color::{blend_over, mix, over, Rgba};
-use crate::fmt;
+use crate::color::{mix, over, Rgba};
 use crate::font::{Face, Fonts};
 use crate::geom::Rect;
 use crate::icons::{self, Icon};
@@ -260,131 +259,12 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
         }
         let (art, ox, oy) = battery(t, f, level, charging.is_some(), right, cy);
         c.lay(&art, ox, oy, 1.0);
-        right -= m.dp(BATTERY_W_DP + BATTERY_CAP_DP);
+        right -= m.dp(BATTERY_W_DP);
     }
-    // From the battery leftwards: the network's fan, the data partition's
-    // lock, the temperature, and leftmost, as the stock bar keeps it, how
-    // fast data goes.
-    let gap = m.dp(MARK_GAP_DP);
-    let mut left = right;
+    // Left of the battery, as One UI 9 keeps it, the network's fan alone.
     if let Some(w) = &bar.wlan {
-        left = wlan_mark(c, t, w, right, cy, ink);
+        wlan_mark(c, t, w, right, cy, ink);
     }
-    if let Some(open) = bar.data {
-        let (art, ox, oy, w) = lock_mark(t, open, left - gap, cy, ink);
-        c.lay(&art, ox, oy, 1.0);
-        left -= gap + w;
-    }
-    if let Some(tenths) = bar.temp {
-        left = speed(c, t, f, &fmt::degrees(tenths), "°C", left - gap, cy, ink);
-    }
-    if let Some(w) = &bar.wlan {
-        speed(c, t, f, &w.speed, w.unit, left - gap, cy, ink);
-    }
-}
-
-/// Room between the marks on the bar's right, as the stock bar leaves it
-/// after its network speed and before its battery, in dp.
-const MARK_GAP_DP: f32 = 4.33;
-
-/// The stock status bar icons' corners, which ease into their sides: from
-/// where a side starts to bend to where the next one is straight again,
-/// three cubic pieces, in shares of how far along each side the bend
-/// reaches, in the corner's own frame, the side coming in along x and the
-/// side going out along y. Read off the stock NFC icon.
-const SMOOTH_CORNER: [[(f32, f32); 4]; 3] = [
-    [(-1.0, 0.0), (-0.65, 0.0), (-0.475, 0.0), (-0.341, 0.068)],
-    [(-0.341, 0.068), (-0.2236, 0.128), (-0.128, 0.2236), (-0.068, 0.341)],
-    [(-0.068, 0.341), (0.0, 0.475), (0.0, 0.65), (0.0, 1.0)],
-];
-
-/// Points taken along each cubic piece of a corner.
-const SMOOTH_STEPS: usize = 4;
-
-/// Where the cubic `piece` stands at `s` of the way along it.
-fn cubic([p0, p1, p2, p3]: [(f32, f32); 4], s: f32) -> (f32, f32) {
-    let r = 1.0 - s;
-    let (a, b, c, d) = (r * r * r, 3.0 * r * r * s, 3.0 * r * s * s, s * s * s);
-    (a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0, a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1)
-}
-
-/// The outline of a rectangle whose corners ease into its sides as the
-/// stock status bar's icons' do, bending `bend` along each side from each
-/// corner: points round it, clockwise, for a convex fill.
-fn smooth_rect(x: f32, y: f32, w: f32, h: f32, bend: f32) -> Vec<(f32, f32)> {
-    // Each corner, the way the outline comes into it and the way it leaves.
-    let corners = [
-        ((x + w, y), (1.0, 0.0), (0.0, 1.0)),
-        ((x + w, y + h), (0.0, 1.0), (-1.0, 0.0)),
-        ((x, y + h), (-1.0, 0.0), (0.0, -1.0)),
-        ((x, y), (0.0, -1.0), (1.0, 0.0)),
-    ];
-    let mut pts = Vec::with_capacity(4 * (3 * SMOOTH_STEPS + 1));
-    for ((kx, ky), (ax, ay), (bx, by)) in corners {
-        let at = |(u, v): (f32, f32)| (kx + (u * ax + v * bx) * bend, ky + (u * ay + v * by) * bend);
-        for piece in SMOOTH_CORNER {
-            pts.extend((0..SMOOTH_STEPS).map(|k| at(cubic(piece, k as f32 / SMOOTH_STEPS as f32))));
-        }
-        pts.push(at(SMOOTH_CORNER[2][3]));
-    }
-    pts
-}
-
-/// `shape`'s coverage less `cut`'s, in `ink`: a mark filled, its details
-/// cut out of it, as the stock bar draws its icons.
-fn knock_out(shape: &Canvas, cut: &Canvas, ink: Rgba) -> Canvas {
-    let mut art = Canvas::new(shape.w, shape.h);
-    for (i, px) in art.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (a, hole) = (shape.data[i * 4 + 3] as u32, cut.data[i * 4 + 3] as u32);
-        *px = [ink.r, ink.g, ink.b, (a * (255 - hole) / 255 * ink.a as u32 / 255) as u8];
-    }
-    art
-}
-
-// The data partition's lock, drawn as the stock bar draws its icons, in
-// dp: how tall it stands shut, its body's width and height and how far the
-// body's corners bend, its shackle's stroke and outer width, how far an
-// open one rises and how far its right leg reaches below the arc, and the
-// keyhole cut out of the body: its round, and the slot under it.
-const LOCK_MARK_H_DP: f32 = 12.67;
-const LOCK_BODY_W_DP: f32 = 10.0;
-const LOCK_BODY_H_DP: f32 = 7.0;
-const LOCK_BEND_DP: f32 = 2.0;
-const LOCK_STROKE_DP: f32 = 1.5;
-const LOCK_SHACKLE_W_DP: f32 = 7.0;
-const LOCK_RISE_DP: f32 = 2.3;
-const LOCK_STUB_DP: f32 = 0.9;
-const KEYHOLE_R_DP: f32 = 1.0;
-const KEYHOLE_SLOT_DP: (f32, f32) = (0.9, 1.9);
-
-/// The data partition's lock in `ink`, shut, or `open` with its shackle
-/// risen and its right leg out of the body, ending at `right` with the
-/// shut lock on the bar's middle `cy`: its own canvas, where it goes, and
-/// how wide it is.
-fn lock_mark(t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> (Canvas, i32, i32, f32) {
-    let m = &t.m;
-    let (w, h, bh, sw) = (m.dp(LOCK_BODY_W_DP), m.dp(LOCK_MARK_H_DP), m.dp(LOCK_BODY_H_DP), m.dp(LOCK_STROKE_DP));
-    // The canvas has room for the shackle risen, shut or not.
-    let top = cy - h / 2.0;
-    let (ox, oy) = ((right - w - 1.0).floor(), (top - m.dp(LOCK_RISE_DP) - 1.0).floor());
-    let (cw, ch) = ((right - ox + 1.0).ceil() as u32, (top + h - oy + 1.0).ceil() as u32);
-    let (x, top) = (right - w - ox, top - oy);
-    let (mid, body) = (x + w / 2.0, top + h - bh);
-    // The arc through the shackle's middle, and where it centres.
-    let r = (m.dp(LOCK_SHACKLE_W_DP) - sw) / 2.0;
-    let crown = top + sw / 2.0 + r - if open { m.dp(LOCK_RISE_DP) } else { 0.0 };
-    let white = Rgba::rgb(255, 255, 255);
-    let mut shape = Canvas::new(cw, ch);
-    shape.fill_convex(&smooth_rect(x, body, w, bh, m.dp(LOCK_BEND_DP)), white);
-    shape.stroke_arc(mid, crown, r, std::f32::consts::PI, std::f32::consts::PI, sw, white);
-    shape.line(mid - r, crown, mid - r, body + sw, sw, white);
-    let foot = if open { crown + m.dp(LOCK_STUB_DP) } else { body + sw };
-    shape.line(mid + r, crown, mid + r, foot, sw, white);
-    let mut hole = Canvas::new(cw, ch);
-    let (round, (slot_w, slot_h)) = (body + bh * 0.42, (m.dp(KEYHOLE_SLOT_DP.0), m.dp(KEYHOLE_SLOT_DP.1)));
-    hole.fill_circle(mid, round, m.dp(KEYHOLE_R_DP), white);
-    hole.fill_round_rect(mid - slot_w / 2.0, round, slot_w, slot_h, slot_w / 2.0, white);
-    (knock_out(&shape, &hole, ink), ox as i32, oy as i32, w)
 }
 
 // The network's marks in the status bar, as the stock one draws them, in
@@ -396,10 +276,8 @@ fn lock_mark(t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> (Canvas, 
 const ARROWS_IN_DP: f32 = 5.57;
 const FAN_LEFT_OF_ARROWS_DP: f32 = 7.0;
 const FAN_POINT_DP: f32 = 6.06;
-const FAN_SLICE_DP: f32 = 3.81;
-const FAN_INNER_DP: (f32, f32) = (5.49, 7.83);
-const FAN_OUTER_DP: (f32, f32) = (9.51, 11.83);
-const FAN_HALF: f32 = std::f32::consts::FRAC_PI_4;
+/// The fan One UI 9 draws in its status bar, in dp across.
+const FAN_GLYPH_DP: f32 = 15.0;
 const ARROW_UP_DP: (f32, f32) = (-5.46, -2.84);
 const ARROW_DOWN_DP: (f32, f32) = (-2.09, 0.58);
 const ARROW_HALF_DP: f32 = 1.83;
@@ -413,11 +291,8 @@ fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: 
     let dim = t.pal.battery.empty;
     let ax = right - m.dp(ARROWS_IN_DP);
     let (fx, point) = (ax - m.dp(FAN_LEFT_OF_ARROWS_DP), cy + m.dp(FAN_POINT_DP));
-    // The slice is lit whenever a network is joined.
-    c.fill_sector(fx, point, 0.0, m.dp(FAN_SLICE_DP), FAN_HALF, ink);
-    for (arc, from) in [(FAN_INNER_DP, 2), (FAN_OUTER_DP, 3)] {
-        c.fill_sector(fx, point, m.dp(arc.0), m.dp(arc.1), FAN_HALF, if w.level >= from { ink } else { dim });
-    }
+    // One UI 9's fan, its three arcs and the point under them.
+    icons::glyph(c, Icon::Wlan, fx, cy, m.dp(FAN_GLYPH_DP), if w.level > 0 { ink } else { dim });
     let half = m.dp(ARROW_HALF_DP);
     let (tip, corner) = (m.dp(ARROW_ROUND_DP.0), m.dp(ARROW_ROUND_DP.1));
     let (up, up_base) = (point + m.dp(ARROW_UP_DP.0), point + m.dp(ARROW_UP_DP.1));
@@ -426,7 +301,7 @@ fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: 
     round_triangle(c, out, [tip, corner, corner], if w.sending { ink } else { dim });
     let into = [(ax, down), (ax - half, down_base), (ax + half, down_base)];
     round_triangle(c, into, [tip, corner, corner], if w.receiving { ink } else { dim });
-    fx - m.dp(FAN_OUTER_DP.1) * FAN_HALF.sin()
+    fx - m.dp(FAN_GLYPH_DP) / 2.0
 }
 
 /// A triangle with each corner rounded to its own radius in `radii`.
@@ -463,36 +338,15 @@ fn round_triangle(c: &mut Canvas, corners: [(f32, f32); 3], radii: [f32; 3], col
     c.fill_convex(&outline, color);
 }
 
-// How fast data goes, as the stock status bar writes it, in dp: the size
-// of its figures and of their unit, and their baselines from the bar's
-// middle.
-const SPEED_PX_DP: f32 = 6.9;
-const SPEED_UNIT_PX_DP: f32 = 6.23;
-const SPEED_BASES_DP: (f32, f32) = (-2.03, 5.97);
-
-/// Figures over their unit, as the stock bar tells how fast data goes: the
-/// two lines centred on one another and ending at `right`. Returns where
-/// they start.
-#[allow(clippy::too_many_arguments)]
-fn speed(c: &mut Canvas, t: &Theme, f: &Fonts, figures: &str, unit: &str, right: f32, cy: f32, ink: Rgba) -> f32 {
-    let m = &t.m;
-    let (px, unit_px) = (m.dp(SPEED_PX_DP), m.dp(SPEED_UNIT_PX_DP));
-    // Each line placed by its ink, the room between marks being the room
-    // between their ink.
-    let (a, b) = (f.speed.ink_span(figures, px), f.speed.ink_span(unit, unit_px));
-    let wide = (a.1 - a.0).max(b.1 - b.0);
-    let mid = right - wide / 2.0;
-    c.text(&f.speed, figures, mid - (a.0 + a.1) / 2.0, cy + m.dp(SPEED_BASES_DP.0), px, ink, None);
-    c.text(&f.speed, unit, mid - (b.0 + b.1) / 2.0, cy + m.dp(SPEED_BASES_DP.1), unit_px, ink, None);
-    right - wide
-}
-
 /// The stock bar's box for the bolt, as wide as the bolt's drawing and as
 /// tall as the bar's icons' boxes.
 const BOLT_W_DP: f32 = 8.0;
 const BOLT_H_DP: f32 = 20.0;
-const BATTERY_W_DP: f32 = 21.75;
-const BATTERY_CAP_DP: f32 = 1.3;
+/// The battery pill One UI 9 draws, its level in it, and the size of the
+/// figures it holds.
+const BATTERY_W_DP: f32 = 29.0;
+const BATTERY_H_DP: f32 = 12.3;
+const BATTERY_DIGITS_DP: f32 = 8.2;
 
 /// A piece of an outline from where the last one ended: a line to a point,
 /// or a cubic through two control points to one.
@@ -607,46 +461,21 @@ fn bolt(t: &Theme, kind: Bolt, x: f32, cy: f32) -> (Canvas, i32, i32) {
 fn battery(t: &Theme, f: &Fonts, level: u8, plugged: bool, right: f32, cy: f32) -> (Canvas, i32, i32) {
     let m = &t.m;
     let ink = t.pal.battery;
-    let (bw, bh, cap_w, cap_h) = (m.dp(BATTERY_W_DP), m.dp(12.1), m.dp(BATTERY_CAP_DP), m.dp(4.25));
-    let left = right - bw - cap_w;
+    let (bw, bh) = (m.dp(BATTERY_W_DP), m.dp(BATTERY_H_DP));
+    let left = right - bw;
     let (ox, oy) = ((left - 1.0).floor(), (cy - bh / 2.0 - 1.0).floor());
     let (w, h) = ((right - ox + 1.0).ceil() as u32, (cy + bh / 2.0 - oy + 1.0).ceil() as u32);
     let (x, top, mid) = (left - ox, cy - bh / 2.0 - oy, cy - oy);
-    // Coverage of the body with its cap, and of the digits.
-    let white = Rgba::rgb(255, 255, 255);
-    let mut shape = Canvas::new(w, h);
-    shape.fill_round_rect(x, top, bw, bh, m.dp(3.7), white);
-    shape.fill_round_rect(x + bw - cap_w, mid - cap_h / 2.0, cap_w * 2.0, cap_h, cap_w, white);
-    let mut digits = Canvas::new(w, h);
-    digits.text_center(&f.strong, &level.to_string(), x + bw / 2.0, mid, m.dp(9.7), white);
-    // The level fills its share of the whole width, the cap's included, so
-    // a full battery fills the cap too.
-    let edge = x + (bw + cap_w) * level as f32 / 100.0;
     let low = !plugged && level < LOW_BATTERY;
-    let fill = if plugged {
-        ink.charging
-    } else if low {
-        ink.low
-    } else {
-        ink.level
-    };
+    // One UI 9 keeps the pill's colour while the cable is in; only a low
+    // battery reddens it, and the bolt beside it tells of the charge.
+    let fill = if low { ink.low } else { ink.level };
+    // The level is white in the light theme's dark pill, and dark in the
+    // dark theme's light one, as One UI 9 draws it.
+    let digits = if t.dark { Rgba::rgb(0x4d, 0x4d, 0x52) } else { Rgba::rgb(255, 255, 255) };
     let mut art = Canvas::new(w, h);
-    for (i, px) in art.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let a = shape.data[i * 4 + 3] as f32 / 255.0;
-        if a == 0.0 {
-            continue;
-        }
-        let k = (edge - (i as u32 % w) as f32).clamp(0.0, 1.0);
-        let base = mix(ink.empty, fill, k);
-        *px = [base.r, base.g, base.b, base.a];
-        let d = digits.data[i * 4 + 3] as f32 / 255.0;
-        if plugged || low {
-            blend_over(px, white, d);
-        } else {
-            px[3] = (px[3] as f32 * (1.0 - d)).round() as u8;
-        }
-        px[3] = (px[3] as f32 * a).round() as u8;
-    }
+    art.fill_round_rect(x, top, bw, bh, bh / 2.0, fill);
+    art.text_center(&f.strong, &level.to_string(), x + bw / 2.0, mid, m.dp(BATTERY_DIGITS_DP), digits);
     (art, ox as i32, oy as i32)
 }
 
@@ -931,6 +760,42 @@ pub fn search_words(t: &Theme, f: &Fonts, bar: Rect, placeholder: &str) -> Canva
     // The placeholder is set at the row-title size and weight, in grey.
     c.text_vc(&f.heading, placeholder, x + m.search_text_inset, cy, m.row_title_px, t.pal.placeholder, None);
     c
+}
+
+// The home page's search pill, as One UI 9 keeps it at the foot of its
+// settings: how tall it stands, how far above and below the screen's foot
+// it stands, and the share of the width it takes.
+const PILL_H_DP: f32 = 50.7;
+const PILL_ABOVE_DP: f32 = 10.0;
+const PILL_BELOW_DP: f32 = 26.0;
+const PILL_SHARE: f32 = 0.672;
+
+/// The home page's search pill as One UI 9 keeps it at the foot of its
+/// settings: the strip the page draws at its foot, and the pill's place in
+/// it, which answers a tap.
+pub fn search_pill(t: &Theme, f: &Fonts, hint: &str) -> (Canvas, Rect) {
+    let m = &t.m;
+    let w = m.w as f32;
+    let h = m.dp(PILL_H_DP) + m.dp(PILL_ABOVE_DP) + m.dp(PILL_BELOW_DP);
+    let mut c = Canvas::new(m.w, h.ceil() as u32);
+    c.clear(Rgba { r: 0, g: 0, b: 0, a: 0 });
+    let r = Rect::new((w - w * PILL_SHARE) / 2.0, m.dp(PILL_ABOVE_DP), w * PILL_SHARE, m.dp(PILL_H_DP));
+    // Lifted off the page by a shadow, as One UI 9's stands: a halo of
+    // rounded rectangles, fainter the further out they reach.
+    for (grow, alpha) in [(3.0, 8u8), (2.0, 12), (1.0, 18)] {
+        let g = m.dp(grow);
+        let h = r.h + g * 2.0;
+        c.fill_round_rect(r.x - g, r.y - g + m.dp(2.4), r.w + g * 2.0, h, h / 2.0, Rgba { r: 0, g: 0, b: 0, a: alpha });
+    }
+    c.fill_round_rect(r.x, r.y, r.w, r.h, r.h / 2.0, t.pal.card);
+    let cy = r.y + r.h / 2.0;
+    // The magnifier at its left end, and what it searches under.
+    let (icx, icy, ring, sw) = (r.x + m.dp(27.3), cy - m.dp(1.0), m.dp(7.3), m.dp(1.9));
+    c.stroke_circle(icx, icy, ring, sw, t.pal.search_icon);
+    let k = ring * std::f32::consts::FRAC_1_SQRT_2;
+    c.line(icx + k, icy + k, icx + m.dp(11.3), icy + m.dp(11.0), sw, t.pal.search_icon);
+    c.text_vc(&f.heading, hint, r.x + m.dp(45.7), cy, m.dp(18.3), t.pal.placeholder, None);
+    (c, r)
 }
 
 /// What a search field shows and where its parts landed.
@@ -2736,96 +2601,6 @@ mod tests {
     }
 
     #[test]
-    fn the_network_joined_shows_in_the_status_bar_where_the_stock_one_does() {
-        // The 17 Ultra's bar over its grey page, three pixels a dp, charging:
-        // its fan's ink from 930 to 968 and 59 to 94, its arrows' rows across
-        // 970..979, and the speed's lines from 54 to 71 and 80 to 95, ending
-        // 13 pixels short of the fan.
-        let t = Theme::light(1200, 2608, 3.0);
-        let f = crate::font::bundled();
-        let draw = |mark: WlanMark| {
-            let mut c = Canvas::filled(1200, 160, t.pal.bg);
-            let bar = Bar { clock: "01:27", battery: Some((40, Some(Bolt::Charging))), wlan: Some(mark), data: None, temp: None };
-            status_bar(&mut c, &t, &f, &bar, t.pal.status);
-            c
-        };
-        let full = WlanMark { level: 3, receiving: true, sending: true, speed: "7.02".into(), unit: "KB/s" };
-        let c = draw(full);
-        let inked = |p: &[u8]| p[0] < 220;
-        let fan = ink_box(&c, Rect::new(920.0, 40.0, 49.0, 70.0), inked);
-        assert!((fan.0 - 930.0).abs() <= 1.0 && (fan.1 - 59.0).abs() <= 1.0 && (fan.3 - 95.0).abs() <= 1.0, "fan {fan:?}");
-        for row in [85.0, 90.0] {
-            let arrow = ink_box(&c, Rect::new(965.0, row, 20.0, 1.0), |p| p[0] < 200);
-            assert!((arrow.0 - 970.0).abs() <= 1.0 && (arrow.2 - 980.0).abs() <= 1.0, "arrow row {row}: {arrow:?}");
-        }
-        let figures = ink_box(&c, Rect::new(840.0, 45.0, 85.0, 30.0), inked);
-        let unit = ink_box(&c, Rect::new(840.0, 76.0, 85.0, 24.0), inked);
-        assert!((figures.1 - 54.0).abs() <= 1.0 && (figures.3 - 72.0).abs() <= 1.0, "figures {figures:?}");
-        assert!((unit.1 - 80.0).abs() <= 1.0 && (unit.3 - 96.0).abs() <= 1.0, "unit {unit:?}");
-        assert!((fan.0 - figures.2.max(unit.2) - 13.0).abs() <= 1.5, "the speed ends short of the fan: {figures:?} {unit:?}");
-        // A weak signal lights the slice alone, and data going neither way
-        // leaves both arrows dim, in the battery's empty grey.
-        let c = draw(WlanMark { level: 1, receiving: false, sending: false, speed: "0.00".into(), unit: "KB/s" });
-        let dim = over(t.pal.battery.empty, t.pal.bg);
-        let at = |x: u32, y: u32| Rgba::rgb(c.data[((y * 1200 + x) * 4) as usize], c.data[((y * 1200 + x) * 4 + 1) as usize], c.data[((y * 1200 + x) * 4 + 2) as usize]);
-        assert_eq!(at(954, 62), dim, "the outer arc");
-        assert_eq!(at(954, 75), dim, "the inner arc");
-        assert_eq!(at(954, 88), t.pal.status, "the slice");
-        assert_eq!((at(975, 84), at(975, 91)), (dim, dim), "the arrows");
-    }
-
-    #[test]
-    fn the_marks_stand_in_the_stock_order_and_spacing_left_of_the_battery() {
-        // On the 17 Ultra's bar, three pixels a dp, the stock network speed
-        // stands 13 pixels short of the next mark, and so does each mark of
-        // its own the next.
-        let t = Theme::dark(1200, 2608, 3.0);
-        let f = crate::font::bundled();
-        let mut c = Canvas::filled(1200, 160, t.pal.bg);
-        let wlan = Some(WlanMark { level: 3, receiving: true, sending: true, speed: "0.00".into(), unit: "KB/s" });
-        let bar = Bar { clock: "01:27", battery: Some((40, None)), wlan, data: Some(false), temp: Some(362) };
-        status_bar(&mut c, &t, &f, &bar, t.pal.status);
-        // Runs of inked columns on the bar's right half, those a few pixels
-        // apart taken as one mark.
-        let inked = |x: u32| (40..120).any(|y| c.data[((y * 1200 + x) * 4) as usize] > 60);
-        let mut marks: Vec<(u32, u32)> = Vec::new();
-        for x in (600..1200).filter(|&x| inked(x)) {
-            match marks.last_mut() {
-                Some(m) if x <= m.1 + 5 => m.1 = x + 1,
-                _ => marks.push((x, x + 1)),
-            }
-        }
-        assert_eq!(marks.len(), 5, "speed, temperature, lock, fan and battery: {marks:?}");
-        for k in 0..4 {
-            let gap = marks[k + 1].0 - marks[k].1;
-            assert!((gap as i32 - 13).abs() <= 1, "mark {k} stands 13 pixels short of the next: {marks:?}");
-        }
-    }
-
-    #[test]
-    fn the_lock_opens_its_shackle_up_with_its_right_leg_out_and_its_keyhole_cut() {
-        let t = Theme::dark(1200, 2608, 3.0);
-        let (m, white, cy) = (&t.m, Rgba::rgb(255, 255, 255), t.m.status_cy);
-        let (shut, ox, oy, w) = lock_mark(&t, false, 1000.0, cy, white);
-        let (open, _, _, _) = lock_mark(&t, true, 1000.0, cy, white);
-        let alpha = |art: &Canvas, x: f32, y: f32| art.data[(((y - oy as f32) as u32 * art.w + (x - ox as f32) as u32) * 4 + 3) as usize];
-        let rows = |art: &Canvas| -> Vec<u32> { (0..art.h).filter(|&y| (0..art.w).any(|x| art.data[((y * art.w + x) * 4 + 3) as usize] > 128)).collect() };
-        let (shut_rows, open_rows) = (rows(&shut), rows(&open));
-        assert!((shut_rows.len() as i32 - 38).abs() <= 1, "12.67 dp tall shut: {}", shut_rows.len());
-        let middle = oy as f32 + (shut_rows[0] + shut_rows[shut_rows.len() - 1] + 1) as f32 / 2.0;
-        assert!((middle - cy).abs() <= 1.0, "on the bar's middle: {middle}");
-        assert!(((shut_rows[0] - open_rows[0]) as f32 - m.dp(LOCK_RISE_DP)).abs() <= 1.0, "open, the shackle rises");
-        assert_eq!(shut_rows.last(), open_rows.last(), "on the same body");
-        // Just above the body, down the right leg: inked shut, clear open.
-        let (mid, body) = (1000.0 - w / 2.0, cy + m.dp(LOCK_MARK_H_DP) / 2.0 - m.dp(LOCK_BODY_H_DP));
-        let leg = mid + (m.dp(LOCK_SHACKLE_W_DP) - m.dp(LOCK_STROKE_DP)) / 2.0;
-        assert!(alpha(&shut, leg, body - 2.0) > 200 && alpha(&open, leg, body - 2.0) < 30);
-        // The keyhole lets what is behind show through the body.
-        let keyhole = body + m.dp(LOCK_BODY_H_DP) * 0.42;
-        assert!(alpha(&shut, mid, keyhole) < 30 && alpha(&shut, mid - m.dp(3.0), keyhole) > 200);
-    }
-
-    #[test]
     fn the_bolts_stand_past_the_battery_as_the_stock_bar_draws_them() {
         // The 17 Ultra's bar, three pixels a dp, charging quickly: the stock
         // bolt covers a quarter of a pixel or more across 1069..1086 and
@@ -2840,7 +2615,7 @@ mod tests {
         };
         // How much of a pixel the bolt covers, and the rows where its left
         // edge steps right, each the top of a step.
-        let cover = |p: &[u8]| p[0] as f32 / t.pal.battery.bolt.a as f32;
+        let cover = |p: &[u8]| p[1] as f32 / t.pal.battery.bolt.g as f32;
         let steps = |c: &Canvas| -> Vec<u32> {
             let lefts: Vec<(u32, u32)> = (40..120)
                 .filter_map(|y| (1064..1100).find(|&x| cover(&c.data[((y * 1200 + x) * 4) as usize..]) > 0.6).map(|x| (y, x)))
@@ -2927,46 +2702,28 @@ mod tests {
     }
 
     #[test]
-    fn the_battery_fills_its_level_in_the_colour_of_its_state() {
+    fn the_battery_is_one_ui_9s_pill_with_its_level_in_white() {
         let f = crate::font::bundled();
         let t = Theme::light(1200, 2608, 3.0);
         let ink = t.pal.battery;
         let (right, cy) = (1000.0, 77.0);
-        // 69 px wide from 930.85; the row 15 px above the middle is clear
-        // of the digits.
         let rgba = |c: Rgba| [c.r, c.g, c.b, c.a];
+        // A pixel inside the pill, clear of its rounded ends and digits.
         let half = battery(&t, &f, 50, false, right, cy);
-        assert_eq!(pixel(&half, 948.0, cy - 15.0), rgba(ink.level), "a quarter in is filled");
-        assert_eq!(pixel(&half, 983.0, cy - 15.0), rgba(ink.empty), "three quarters in is empty");
+        assert_eq!(pixel(&half, right - 4.0, cy), rgba(ink.level), "the pill is its level's colour");
         let charging = battery(&t, &f, 50, true, right, cy);
-        assert_eq!(pixel(&charging, 948.0, cy - 15.0), rgba(ink.charging), "the cable in fills green");
+        assert_eq!(pixel(&charging, right - 4.0, cy), rgba(ink.level), "the cable in leaves the pill its colour, as One UI 9 does");
         let low = battery(&t, &f, 15, false, right, cy);
-        assert_eq!(pixel(&low, 935.0, cy), rgba(ink.low), "low and unplugged fills red");
-        assert_eq!(pixel(&low, 948.0, cy - 15.0), rgba(ink.empty), "past 15% it is empty");
-        let low_charging = battery(&t, &f, 15, true, right, cy);
-        assert_eq!(pixel(&low_charging, 935.0, cy), rgba(ink.charging), "low but charging stays green");
-        let full = battery(&t, &f, 100, false, right, cy);
-        assert_eq!(pixel(&full, right - 1.5, cy), rgba(ink.level), "a full battery fills its cap");
-    }
-
-    #[test]
-    fn digits_are_cut_out_of_a_plain_fill_and_white_over_a_coloured_one() {
-        let f = crate::font::bundled();
-        let t = Theme::dark(1200, 2608, 3.0);
-        let (right, cy) = (1000.0, 77.0);
-        // Inside the body, clear of its rounded ends and edges.
-        let holes = |art: &(Canvas, i32, i32)| -> usize {
-            let mut n = 0;
-            for y in (cy - 15.0) as i32..(cy + 15.0) as i32 {
-                for x in 945..985 {
-                    n += usize::from(pixel(art, x as f32, y as f32)[3] < 40);
-                }
+        assert_eq!(pixel(&low, right - 4.0, cy), rgba(ink.low), "low and unplugged fills red");
+        // The level is written white in the pill.
+        let mut white = 0;
+        for y in (cy - 18.0) as i32..(cy + 18.0) as i32 {
+            for x in (right - t.m.dp(BATTERY_W_DP)) as i32..right as i32 {
+                let p = pixel(&half, x as f32, y as f32);
+                white += usize::from(p[0] == 255 && p[1] == 255 && p[2] == 255 && p[3] == 255);
             }
-            n
-        };
-        assert!(holes(&battery(&t, &f, 100, false, right, cy)) > 60, "the digits show the page through");
-        assert_eq!(holes(&battery(&t, &f, 100, true, right, cy)), 0, "white digits over green");
-        assert_eq!(holes(&battery(&t, &f, 15, false, right, cy)), 0, "white digits over red");
+        }
+        assert!(white > 40, "the level is white in it: {white}");
     }
 
     #[test]

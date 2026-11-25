@@ -1,6 +1,6 @@
-//! The icons the pages draw, as the stock Settings draws its own: a tile in
-//! one colour whose corners ease into its sides, and a white glyph over it
-//! whose details are cut out of filled shapes. Each is an outline in the
+//! The icons the pages draw, as One UI 9 draws its own: a circle in one
+//! colour, and a white glyph over it whose details are cut out of filled
+//! shapes. Each is an outline in the
 //! stock icons' 28-unit box, written as SVG path data. Where the stock
 //! Settings has an icon for the same thing, its glyph is the stock one;
 //! the rest are drawn here in their manner, their lines as heavy as the
@@ -68,6 +68,10 @@ pub enum Icon {
 /// The stock icons' box: every outline here is laid out in it.
 const BOX: f32 = 28.0;
 
+/// How much of the circle's box the glyph fills: One UI 9's settings
+/// glyphs stand a little over half of their circle across.
+const GLYPH_SHARE: f32 = 0.66;
+
 /// How a part of a glyph is drawn.
 #[derive(Clone, Copy)]
 enum Shape {
@@ -95,14 +99,6 @@ const fn add(shape: Shape) -> Part {
 const fn cut(shape: Shape) -> Part {
     Part { shape, cut: true }
 }
-
-/// The stock tile, which every one of the stock Settings' icons is drawn
-/// on.
-const TILE: &[Part] = &[add(Shape::Fill(
-    "M0,11.952C0,7.768 0,5.677 0.814,4.079C1.53,2.673 2.673,1.53 4.079,0.814C5.677,0 7.768,0 11.952,0H16.048C20.232,0 22.323,0 23.921,0.814\
-     C25.327,1.53 26.47,2.673 27.186,4.079C28,5.677 28,7.768 28,11.952V16.048C28,20.232 28,22.323 27.186,23.921C26.47,25.327 25.327,26.47 23.921,27.186\
-     C22.323,28 20.232,28 16.048,28H11.952C7.768,28 5.677,28 4.079,27.186C2.673,26.47 1.53,25.327 0.814,23.921C0,22.323 0,20.232 0,16.048V11.952Z",
-))];
 
 const WLAN: &[Part] = &[add(Shape::Fill(
     "M11.305,19.161C11.117,18.97 11.023,18.874 10.981,18.739C10.948,18.635 10.949,18.477 10.983,18.374C11.028,18.239 11.104,18.164 11.256,18.014\
@@ -366,23 +362,16 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
 /// Draw `icon`'s glyph in `ink`, filling a box `size` across centred on
 /// (`cx`, `cy`) as it fills its tile.
 pub fn glyph(c: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, ink: Rgba) {
-    draw(c, Art::Glyph(icon), cx, cy, size, ink);
+    draw(c, icon, cx, cy, size, ink);
 }
 
-/// Draw `icon` as a row shows it: its tile in `color`, the tile's top-left
-/// corner at (`x`, `y`), and its glyph in white over it.
+/// Draw `icon` as a row shows it: its circle in `color`, the circle's box
+/// with its top-left corner at (`x`, `y`), and its glyph in white over it.
 pub fn tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, color: Rgba, icon: Icon) {
     let s = t.m.icon;
     let (cx, cy) = (x + s / 2.0, y + s / 2.0);
-    draw(c, Art::Tile, cx, cy, s, color);
-    glyph(c, icon, cx, cy, s, Rgba::rgb(255, 255, 255));
-}
-
-/// What is drawn from outlines: a tile, or a glyph.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Art {
-    Tile,
-    Glyph(Icon),
+    c.fill_circle(cx, cy, s / 2.0, color);
+    glyph(c, icon, cx, cy, s * GLYPH_SHARE, Rgba::rgb(255, 255, 255));
 }
 
 /// What a drawing covers of each pixel of its square box, from the top-left
@@ -394,7 +383,7 @@ struct Coverage {
 
 /// A drawing as it was made: what, at what size, and what it covers.
 struct Made {
-    art: Art,
+    icon: Icon,
     size: f32,
     cover: Arc<Coverage>,
 }
@@ -407,7 +396,7 @@ static DRAWN: Mutex<Vec<Made>> = Mutex::new(Vec::new());
 /// set on whole pixels, as the stock views are laid out; only what falls in
 /// the part of the canvas held is drawn, and nothing at all is made when
 /// none of it does.
-fn draw(c: &mut Canvas, art: Art, cx: f32, cy: f32, size: f32, ink: Rgba) {
+fn draw(c: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, ink: Rgba) {
     let (left, top) = ((cx - size / 2.0).round() as i32, (cy - size / 2.0).round() as i32);
     let side = size.ceil() as i32;
     let (rows, cols) = (c.held(), c.cols());
@@ -416,7 +405,7 @@ fn draw(c: &mut Canvas, art: Art, cx: f32, cy: f32, size: f32, ink: Rgba) {
     if y0 >= y1 || x0 >= x1 {
         return;
     }
-    let cover = coverage(art, size);
+    let cover = coverage(icon, size);
     for y in y0..y1 {
         for x in x0..x1 {
             let a = cover.alpha[((y - top) as u32 * cover.side + (x - left) as u32) as usize];
@@ -427,19 +416,16 @@ fn draw(c: &mut Canvas, art: Art, cx: f32, cy: f32, size: f32, ink: Rgba) {
     }
 }
 
-/// What `art` covers of its box `size` across, made the first time it is
+/// What `icon` covers of its box `size` across, made the first time it is
 /// asked for at that size.
-fn coverage(art: Art, size: f32) -> Arc<Coverage> {
-    let found = DRAWN.lock().expect("no one panics holding the drawings").iter().find(|m| m.art == art && m.size == size).map(|m| m.cover.clone());
+fn coverage(icon: Icon, size: f32) -> Arc<Coverage> {
+    let found = DRAWN.lock().expect("no one panics holding the drawings").iter().find(|m| m.icon == icon && m.size == size).map(|m| m.cover.clone());
     if let Some(cover) = found {
         return cover;
     }
-    let (parts, scale) = match art {
-        Art::Tile => (TILE, 1.0),
-        Art::Glyph(icon) => outline(icon),
-    };
+    let (parts, scale) = outline(icon);
     let cover = Arc::new(rasterize(parts, scale, size));
-    DRAWN.lock().expect("no one panics holding the drawings").push(Made { art, size, cover: cover.clone() });
+    DRAWN.lock().expect("no one panics holding the drawings").push(Made { icon, size, cover: cover.clone() });
     cover
 }
 
@@ -571,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tile_is_the_stock_shape_its_glyph_white_over_it() {
+    fn a_circle_is_the_shape_its_glyph_white_over_it() {
         let t = Theme::light(1200, 2608, 3.0);
         let s = t.m.icon;
         let side = s.ceil() as u32 + 2;
@@ -580,9 +566,10 @@ mod tests {
         c.clear(black);
         tile(&mut c, &t, 1.0, 1.0, Rgba::rgb(0, 0, 255), Icon::More);
         let px = |x: f32, y: f32| -> [u8; 4] { c.data[(((y as u32) * c.w + x as u32) * 4) as usize..][..4].try_into().unwrap() };
-        assert_eq!(px(1.0, 1.0), [0, 0, 0, 255], "its corners are clear");
-        assert_eq!(px(1.0 + s / 2.0, 2.0)[2], 255, "the middle of its edge is the tile's");
-        assert_eq!(px(1.0 + s / 2.0, 1.0 + s * 8.0 / BOX), [255, 255, 255, 255], "the glyph is white over it");
-        assert_eq!(px(1.0 + s / 2.0, 1.0 + s / 2.0)[2], 255, "and the tile shows through what is cut out of the glyph");
+        assert_eq!(px(1.0, 1.0), [0, 0, 0, 255], "its box's corners are clear");
+        assert_eq!(px(1.0 + s / 2.0, 1.0 + 1.5)[2], 255, "the top of the circle is the circle's");
+        assert_eq!(px(1.0 + s / 2.0, 1.0 + s / 2.0)[2], 255, "the middle dot is cut out of the glyph, the circle showing through");
+        let white = (0..side).flat_map(|y| (0..side).map(move |x| (x, y))).any(|(x, y)| px(x as f32, y as f32) == [255, 255, 255, 255]);
+        assert!(white, "the glyph is white over it");
     }
 }

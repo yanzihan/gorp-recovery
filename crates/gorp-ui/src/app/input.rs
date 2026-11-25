@@ -641,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn the_back_control_and_the_search_buttons_darken_at_once_under_a_finger() {
+    fn the_back_control_and_the_search_pages_button_darken_at_once_under_a_finger() {
         let (f, i) = (fonts(), info());
         let t = Theme::light(W, H, PPD);
         let mut c = Canvas::new(W, H);
@@ -677,14 +677,6 @@ mod tests {
         assert_eq!(grey_at(&c, x, y + button.h * 0.35), over(t.pal.button_press, t.pal.search).r);
         let cross = darkest(&c, button);
         assert!(cross.abs_diff(70) <= 2, "the stock cross held down is 70, not {cross}");
-
-        // The home page's search bar, clear of its words.
-        let mut app = App::new(Screen::Home, W, H, PPD);
-        let bar = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Open(Screen::Search)).expect("on the home page").rect;
-        let (x, y) = (bar.x + bar.w * 0.8, bar.y + bar.h / 2.0);
-        app.touch(Touch::Down(x, y), &f, 1000);
-        app.compose(&mut c, &f, &i, "12:00", 1000);
-        assert_eq!(grey_at(&c, x, y), over(t.pal.button_press, t.pal.search).r);
     }
 
     #[test]

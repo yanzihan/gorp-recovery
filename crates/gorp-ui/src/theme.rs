@@ -188,7 +188,7 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         row_h: dp(55.67),
         row_pad_v: dp(17.0),
         inner: dp(16.0),
-        icon: dp(28.0),
+        icon: dp(26.0),
         icon_gap: dp(20.67),
         title_px: dp(32.0),
         title_x: dp(28.6),
@@ -260,7 +260,8 @@ const LIGHT: Palette = Palette {
         low: Rgba::rgb(250, 56, 46),
         level: Rgba::rgb(0, 0, 0).with_alpha(196),
         empty: Rgba::rgb(0, 0, 0).with_alpha(77),
-        bolt: Rgba::rgb(0, 0, 0).with_alpha(172),
+        // The bolt past the battery, as One UI 9 draws it while charging.
+        bolt: Rgba::rgb(29, 205, 58),
     },
     mono_icon: Rgba::rgb(179, 179, 179),
     danger: Rgba::rgb(230, 66, 60),
@@ -310,8 +311,8 @@ const DARK: Palette = Palette {
         low: Rgba::rgb(230, 75, 59),
         level: Rgba::rgb(255, 255, 255).with_alpha(232),
         empty: Rgba::rgb(255, 255, 255).with_alpha(94),
-        // As the stock Settings draw it over black and over a dark grey.
-        bolt: Rgba::rgb(255, 255, 255).with_alpha(207),
+        // Green over black too, as One UI 9 draws it while charging.
+        bolt: Rgba::rgb(29, 205, 58),
     },
     mono_icon: Rgba::rgb(110, 110, 110),
     danger: Rgba::rgb(255, 92, 84),

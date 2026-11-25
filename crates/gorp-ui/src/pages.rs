@@ -1,5 +1,5 @@
 use crate::app::{
-    Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, Field, FileKind, FileOp, FileTask, Fold,
+    Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, Field, FileKind, FileOp, FileTask,
     Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Place, Rows, Screen, GorpCheck, GorpEnd,
     GorpJob, GorpStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe, ADDABLE, BACKUP_PARTS,
     DATA_ERASED, DATA_PARTITION, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE, USB_DRIVE_WANTED, WIPES, installs,
@@ -27,12 +27,12 @@ use std::path::Path;
 
 // The colours the stock Settings fills its icons' tiles with, the same in
 // light and dark mode.
-const BLUE: Rgba = Rgba::rgb(0x34, 0x82, 0xff);
-const GREEN: Rgba = Rgba::rgb(0x1d, 0xcd, 0x3a);
-const PURPLE: Rgba = Rgba::rgb(0x77, 0x67, 0xf9);
+const BLUE: Rgba = Rgba::rgb(0x38, 0x7a, 0xff);
+const GREEN: Rgba = Rgba::rgb(0x65, 0xc2, 0x3b);
+const PURPLE: Rgba = Rgba::rgb(0x68, 0x68, 0xa3);
 const SLATE: Rgba = Rgba::rgb(0x8c, 0x9d, 0xb0);
-const ORANGE: Rgba = Rgba::rgb(0xff, 0x69, 0x00);
-const RED: Rgba = Rgba::rgb(0xfa, 0x38, 0x2e);
+const ORANGE: Rgba = Rgba::rgb(0xfd, 0xbe, 0x4e);
+const RED: Rgba = Rgba::rgb(0xe5, 0x48, 0x4d);
 
 /// What every page draws from: style, typefaces, the device readings, and
 /// what the pages hold, from the choices made on them to where the data
@@ -201,13 +201,12 @@ pub fn home(cx: &Ctx) -> Frame {
     let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
     let mut c = long_page(cx);
     let mut out = Vec::new();
-    // The search bar is left room on the page and drawn over it, folding
-    // away as the page scrolls up.
-    let bar = Rect::new(t.m.margin, t.m.content_top, t.m.w as f32 - t.m.margin * 2.0, t.m.search_h);
-    let mut y = bar.y + bar.h + t.m.after_search;
+    // The search pill floats at the foot of the page, as One UI 9 keeps
+    // its own.
+    let (canvas, pill) = widgets::search_pill(t, f, l.pick(SEARCH_HINT));
+    let dock = Dock { canvas, hits: vec![Hit { rect: pill, action: Action::Open(Screen::Search) }] };
+    let mut y = t.m.content_top + t.m.after_search;
     let cards_top = y;
-    let fold = Fold { bar, hint: l.pick(SEARCH_HINT), span: cards_top - bar.y };
-    out.push(Hit { rect: bar, action: Action::Open(Screen::Search) });
 
     let sub = match &i.os_version {
         Some(v) => format!("{} · {v}", i.codename),
@@ -269,10 +268,9 @@ pub fn home(cx: &Ctx) -> Frame {
         Action::Open(Screen::Settings),
         Action::Open(Screen::Reboot),
     ]));
-    // However little it holds, the page scrolls far enough to fold its bar
-    // away.
-    let height = fitted(t, system.bottom).max(t.m.h + fold.span.ceil() as u32);
-    Frame { back: false, fold: Some(fold), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
+    // The page keeps the pill's strip clear under its end.
+    let height = fitted(t, system.bottom + dock.canvas.h as f32);
+    Frame { back: false, dock: Some(dock), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
 }
 
 /// Preferences, opening with the stock「显示与亮度」theme previews.
