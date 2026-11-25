@@ -1,5 +1,6 @@
 use crate::canvas::Canvas;
 use crate::color::{mix, over, Rgba};
+use crate::fmt;
 use crate::font::{Face, Fonts};
 use crate::geom::Rect;
 use crate::icons::{self, Icon};
@@ -260,47 +261,62 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
         c.lay(&art, ox, oy, 1.0);
         right -= bw;
     }
-    // Left of the battery, as One UI 9 keeps it, the network's fan alone.
+    // Left of the battery, as One UI 9 keeps it, the network's fan; left of
+    // that the data partition's lock and the battery's temperature.
+    let gap = m.dp(MARK_GAP_DP);
+    let mut left = right;
     if let Some(w) = &bar.wlan {
-        wlan_mark(c, t, w, right, cy, ink);
+        left = wlan_mark(c, t, w, right, cy, ink);
+    }
+    if let Some(open) = bar.data {
+        let (art, ox, oy, w) = lock_mark(t, open, left - gap, cy, ink);
+        c.lay(&art, ox, oy, 1.0);
+        left -= gap + w;
+    }
+    if let Some(tenths) = bar.temp {
+        speed(c, t, f, &fmt::degrees(tenths), "°C", left - gap, cy, ink);
     }
 }
 
-// The network's marks in the status bar, as the stock one draws them, in
-// dp: the arrows' middle in from what is right of them, and the fan's point
-// left of the arrows and below the bar's middle; the fan's slice and its
-// inner and outer arc's edges from its point, either side of straight up;
-// and the arrows' tips and bases from the fan's point, either half of their
-// width, and how round their tips and other corners are.
-const ARROWS_IN_DP: f32 = 5.57;
-const FAN_LEFT_OF_ARROWS_DP: f32 = 7.0;
-const FAN_POINT_DP: f32 = 6.06;
-/// The fan One UI 9 draws in its status bar, in dp across.
-const FAN_GLYPH_DP: f32 = 15.0;
-const ARROW_UP_DP: (f32, f32) = (-5.46, -2.84);
-const ARROW_DOWN_DP: (f32, f32) = (-2.09, 0.58);
-const ARROW_HALF_DP: f32 = 1.83;
-const ARROW_ROUND_DP: (f32, f32) = (0.63, 0.33);
+// The network's marks in the status bar, as One UI 9 draws them, in dp: the
+// fan's size and how far above the bar's middle it stands; the two arrows at
+// its lower right, each their width and height, the room between them, how
+// far below the middle they sit, and how round their corners are.
+const FAN_GLYPH_DP: f32 = 17.0;
+const FAN_LIFT_DP: f32 = 1.0;
+const ARROW_W_DP: f32 = 5.0;
+const ARROW_H_DP: f32 = 4.7;
+const ARROW_GAP_DP: f32 = 0.4;
+const ARROW_DROP_DP: f32 = 2.4;
+const ARROW_ROUND_DP: (f32, f32) = (0.7, 0.45);
+const ARROW_STEM_DP: f32 = 1.4;
 
 /// The network joined, left of `right` and on the bar's middle `cy`: the
-/// fan, its arcs lit as far as the signal reaches, and the arrows out and
-/// in, each lit while data goes that way. Returns where it starts.
+/// fan, lit once a network is joined, and the arrows out and in side by
+/// side at its lower right, each lit while data goes that way. Returns
+/// where it starts.
 fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: Rgba) -> f32 {
     let m = &t.m;
     let dim = t.pal.battery.empty;
-    let ax = right - m.dp(ARROWS_IN_DP);
-    let (fx, point) = (ax - m.dp(FAN_LEFT_OF_ARROWS_DP), cy + m.dp(FAN_POINT_DP));
-    // One UI 9's fan, its three arcs and the point under them.
-    icons::glyph(c, Icon::Wlan, fx, cy, m.dp(FAN_GLYPH_DP), if w.level > 0 { ink } else { dim });
-    let half = m.dp(ARROW_HALF_DP);
+    let (fan, aw, ah) = (m.dp(FAN_GLYPH_DP), m.dp(ARROW_W_DP), m.dp(ARROW_H_DP));
+    let gap = m.dp(ARROW_GAP_DP);
+    let fx = right - (fan / 2.0 + aw * 2.0 + gap);
+    icons::glyph(c, Icon::Wlan, fx, cy - m.dp(FAN_LIFT_DP), fan, if w.level > 0 { ink } else { dim });
+    // The arrows, side by side under the fan's right, a stem with its head:
+    // out first, then in.
+    let (ax, top) = (fx + m.dp(0.7), cy + m.dp(ARROW_DROP_DP) - ah / 2.0);
     let (tip, corner) = (m.dp(ARROW_ROUND_DP.0), m.dp(ARROW_ROUND_DP.1));
-    let (up, up_base) = (point + m.dp(ARROW_UP_DP.0), point + m.dp(ARROW_UP_DP.1));
-    let (down_base, down) = (point + m.dp(ARROW_DOWN_DP.0), point + m.dp(ARROW_DOWN_DP.1));
-    let out = [(ax, up), (ax + half, up_base), (ax - half, up_base)];
-    round_triangle(c, out, [tip, corner, corner], if w.sending { ink } else { dim });
-    let into = [(ax, down), (ax - half, down_base), (ax + half, down_base)];
-    round_triangle(c, into, [tip, corner, corner], if w.receiving { ink } else { dim });
-    fx - m.dp(FAN_GLYPH_DP) / 2.0
+    let (head, stem) = (ah * 0.55, m.dp(ARROW_STEM_DP));
+    for (at, out) in [(ax, true), (ax + aw + gap, false)] {
+        let lit = if out { w.sending } else { w.receiving };
+        let color = if lit { ink } else { dim };
+        let (mid, x0, x1) = (at + aw / 2.0, at, at + aw);
+        let (point, base) = if out { (top + ah, top + ah - head) } else { (top, top + head) };
+        round_triangle(c, [(x0, base), (x1, base), (mid, point)], [corner, corner, tip], color);
+        let (from, to) = if out { (top + m.dp(0.2), base + 0.5) } else { (point + 0.5, top + ah - m.dp(0.2)) };
+        c.line(mid, from, mid, to, stem, color);
+    }
+    fx - fan / 2.0
 }
 
 /// A triangle with each corner rounded to its own radius in `radii`.
@@ -405,6 +421,136 @@ fn bolt(_kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
         art.data[i..i + 4].copy_from_slice(&[ink.r, ink.g, ink.b, a]);
     });
     (art, w as f32)
+}
+
+/// Room between the marks on the bar's right, as the stock bar leaves it
+/// after its network speed and before its battery, in dp.
+const MARK_GAP_DP: f32 = 4.33;
+
+
+/// The stock status bar icons' corners, which ease into their sides: from
+/// where a side starts to bend to where the next one is straight again,
+/// three cubic pieces, in shares of how far along each side the bend
+/// reaches, in the corner's own frame, the side coming in along x and the
+/// side going out along y. Read off the stock NFC icon.
+const SMOOTH_CORNER: [[(f32, f32); 4]; 3] = [
+    [(-1.0, 0.0), (-0.65, 0.0), (-0.475, 0.0), (-0.341, 0.068)],
+    [(-0.341, 0.068), (-0.2236, 0.128), (-0.128, 0.2236), (-0.068, 0.341)],
+    [(-0.068, 0.341), (0.0, 0.475), (0.0, 0.65), (0.0, 1.0)],
+];
+
+/// Points taken along each cubic piece of a corner.
+const SMOOTH_STEPS: usize = 4;
+
+/// Where the cubic `piece` stands at `s` of the way along it.
+fn cubic([p0, p1, p2, p3]: [(f32, f32); 4], s: f32) -> (f32, f32) {
+    let r = 1.0 - s;
+    let (a, b, c, d) = (r * r * r, 3.0 * r * r * s, 3.0 * r * s * s, s * s * s);
+    (a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0, a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1)
+}
+
+/// The outline of a rectangle whose corners ease into its sides as the
+/// stock status bar's icons' do, bending `bend` along each side from each
+/// corner: points round it, clockwise, for a convex fill.
+fn smooth_rect(x: f32, y: f32, w: f32, h: f32, bend: f32) -> Vec<(f32, f32)> {
+    // Each corner, the way the outline comes into it and the way it leaves.
+    let corners = [
+        ((x + w, y), (1.0, 0.0), (0.0, 1.0)),
+        ((x + w, y + h), (0.0, 1.0), (-1.0, 0.0)),
+        ((x, y + h), (-1.0, 0.0), (0.0, -1.0)),
+        ((x, y), (0.0, -1.0), (1.0, 0.0)),
+    ];
+    let mut pts = Vec::with_capacity(4 * (3 * SMOOTH_STEPS + 1));
+    for ((kx, ky), (ax, ay), (bx, by)) in corners {
+        let at = |(u, v): (f32, f32)| (kx + (u * ax + v * bx) * bend, ky + (u * ay + v * by) * bend);
+        for piece in SMOOTH_CORNER {
+            pts.extend((0..SMOOTH_STEPS).map(|k| at(cubic(piece, k as f32 / SMOOTH_STEPS as f32))));
+        }
+        pts.push(at(SMOOTH_CORNER[2][3]));
+    }
+    pts
+}
+
+/// `shape`'s coverage less `cut`'s, in `ink`: a mark filled, its details
+/// cut out of it, as the stock bar draws its icons.
+fn knock_out(shape: &Canvas, cut: &Canvas, ink: Rgba) -> Canvas {
+    let mut art = Canvas::new(shape.w, shape.h);
+    for (i, px) in art.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (a, hole) = (shape.data[i * 4 + 3] as u32, cut.data[i * 4 + 3] as u32);
+        *px = [ink.r, ink.g, ink.b, (a * (255 - hole) / 255 * ink.a as u32 / 255) as u8];
+    }
+    art
+}
+
+
+// The data partition's lock, drawn as the stock bar draws its icons, in
+// dp: how tall it stands shut, its body's width and height and how far the
+// body's corners bend, its shackle's stroke and outer width, how far an
+// open one rises and how far its right leg reaches below the arc, and the
+// keyhole cut out of the body: its round, and the slot under it.
+const LOCK_MARK_H_DP: f32 = 12.67;
+const LOCK_BODY_W_DP: f32 = 10.0;
+const LOCK_BODY_H_DP: f32 = 7.0;
+const LOCK_BEND_DP: f32 = 2.0;
+const LOCK_STROKE_DP: f32 = 1.5;
+const LOCK_SHACKLE_W_DP: f32 = 7.0;
+const LOCK_RISE_DP: f32 = 2.3;
+const LOCK_STUB_DP: f32 = 0.9;
+const KEYHOLE_R_DP: f32 = 1.0;
+const KEYHOLE_SLOT_DP: (f32, f32) = (0.9, 1.9);
+
+/// The data partition's lock in `ink`, shut, or `open` with its shackle
+/// risen and its right leg out of the body, ending at `right` with the
+/// shut lock on the bar's middle `cy`: its own canvas, where it goes, and
+/// how wide it is.
+fn lock_mark(t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> (Canvas, i32, i32, f32) {
+    let m = &t.m;
+    let (w, h, bh, sw) = (m.dp(LOCK_BODY_W_DP), m.dp(LOCK_MARK_H_DP), m.dp(LOCK_BODY_H_DP), m.dp(LOCK_STROKE_DP));
+    // The canvas has room for the shackle risen, shut or not.
+    let top = cy - h / 2.0;
+    let (ox, oy) = ((right - w - 1.0).floor(), (top - m.dp(LOCK_RISE_DP) - 1.0).floor());
+    let (cw, ch) = ((right - ox + 1.0).ceil() as u32, (top + h - oy + 1.0).ceil() as u32);
+    let (x, top) = (right - w - ox, top - oy);
+    let (mid, body) = (x + w / 2.0, top + h - bh);
+    // The arc through the shackle's middle, and where it centres.
+    let r = (m.dp(LOCK_SHACKLE_W_DP) - sw) / 2.0;
+    let crown = top + sw / 2.0 + r - if open { m.dp(LOCK_RISE_DP) } else { 0.0 };
+    let white = Rgba::rgb(255, 255, 255);
+    let mut shape = Canvas::new(cw, ch);
+    shape.fill_convex(&smooth_rect(x, body, w, bh, m.dp(LOCK_BEND_DP)), white);
+    shape.stroke_arc(mid, crown, r, std::f32::consts::PI, std::f32::consts::PI, sw, white);
+    shape.line(mid - r, crown, mid - r, body + sw, sw, white);
+    let foot = if open { crown + m.dp(LOCK_STUB_DP) } else { body + sw };
+    shape.line(mid + r, crown, mid + r, foot, sw, white);
+    let mut hole = Canvas::new(cw, ch);
+    let (round, (slot_w, slot_h)) = (body + bh * 0.42, (m.dp(KEYHOLE_SLOT_DP.0), m.dp(KEYHOLE_SLOT_DP.1)));
+    hole.fill_circle(mid, round, m.dp(KEYHOLE_R_DP), white);
+    hole.fill_round_rect(mid - slot_w / 2.0, round, slot_w, slot_h, slot_w / 2.0, white);
+    (knock_out(&shape, &hole, ink), ox as i32, oy as i32, w)
+}
+
+// How fast data goes, as the stock status bar writes it, in dp: the size
+// of its figures and of their unit, and their baselines from the bar's
+// middle.
+const SPEED_PX_DP: f32 = 6.9;
+const SPEED_UNIT_PX_DP: f32 = 6.23;
+const SPEED_BASES_DP: (f32, f32) = (-2.03, 5.97);
+
+/// Figures over their unit, as the stock bar tells how fast data goes: the
+/// two lines centred on one another and ending at `right`. Returns where
+/// they start.
+#[allow(clippy::too_many_arguments)]
+fn speed(c: &mut Canvas, t: &Theme, f: &Fonts, figures: &str, unit: &str, right: f32, cy: f32, ink: Rgba) -> f32 {
+    let m = &t.m;
+    let (px, unit_px) = (m.dp(SPEED_PX_DP), m.dp(SPEED_UNIT_PX_DP));
+    // Each line placed by its ink, the room between marks being the room
+    // between their ink.
+    let (a, b) = (f.speed.ink_span(figures, px), f.speed.ink_span(unit, unit_px));
+    let wide = (a.1 - a.0).max(b.1 - b.0);
+    let mid = right - wide / 2.0;
+    c.text(&f.speed, figures, mid - (a.0 + a.1) / 2.0, cy + m.dp(SPEED_BASES_DP.0), px, ink, None);
+    c.text(&f.speed, unit, mid - (b.0 + b.1) / 2.0, cy + m.dp(SPEED_BASES_DP.1), unit_px, ink, None);
+    right - wide
 }
 
 /// The battery ending at `right`, centred on `cy`, as its own canvas, where
