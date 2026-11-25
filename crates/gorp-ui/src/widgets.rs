@@ -122,15 +122,6 @@ impl Tone {
     }
 }
 
-fn chevron(c: &mut Canvas, t: &Theme, right: f32, cy: f32, color: Rgba) {
-    let m = &t.m;
-    let (w, h, sw) = (m.chevron_w, m.chevron_h, m.chevron_stroke);
-    let x0 = right - w + sw / 2.0;
-    let x1 = right - sw / 2.0;
-    c.line(x0, cy - h / 2.0 + sw / 2.0, x1, cy, sw, color);
-    c.line(x1, cy, x0, cy + h / 2.0 - sw / 2.0, sw, color);
-}
-
 /// Let what is drawn between `x0` and `x1` fade into `color` towards `x1`,
 /// over the rows `top` to `bottom`: the tail of a line too long to show
 /// whole.
@@ -1129,13 +1120,18 @@ pub fn section_first(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str
 
 /// Grey explanatory text below a card, wrapped to the content width.
 pub fn footnote(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, text: &str) -> f32 {
+    footnote_in(c, t, f, y, text, t.pal.value)
+}
+
+/// [`footnote`] in `ink`.
+pub fn footnote_in(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, text: &str, ink: Rgba) -> f32 {
     let m = &t.m;
     let x = m.title_x + m.dp(0.9);
     let max_w = m.w as f32 - x - m.title_x;
     let lines = wrap(c, &f.value, text, m.sub_px, max_w);
     let mut top = y + m.dp(10.0);
     for line in &lines {
-        c.text_top(&f.value, line, x, top, m.sub_px, t.pal.value, None);
+        c.text_top(&f.value, line, x, top, m.sub_px, ink, None);
         top += m.sub_pitch;
     }
     top
@@ -1230,9 +1226,8 @@ pub fn button(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str) -> Re
 #[derive(Clone, Copy)]
 pub enum Trail<'a> {
     None,
-    Arrow,
     Value(&'a str),
-    /// Right-aligned grey text with no chevron (read-only information).
+    /// Right-aligned grey text (read-only information).
     Text(&'a str),
     Switch(bool),
     Badge(&'a str),
@@ -1261,7 +1256,7 @@ pub struct Row<'a> {
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Row { icon: None, fan: None, title, tag: None, sub: None, trail: Trail::Arrow, tint: None }
+        Row { icon: None, fan: None, title, tag: None, sub: None, trail: Trail::None, tint: None }
     }
     pub fn icon(mut self, color: Rgba, icon: Icon) -> Self {
         self.icon = Some((color, icon));
@@ -1306,8 +1301,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
     };
     let trail_w = match r.trail {
         Trail::None => m.inner,
-        Trail::Arrow => m.chevron_inset + m.chevron_w + m.value_gap,
-        Trail::Value(s) => m.chevron_inset + m.chevron_w + m.value_gap * 2.0 + c.text_width(&f.value, s, m.sub_px),
+        Trail::Value(s) => m.inner + c.text_width(&f.value, s, m.sub_px),
         Trail::Text(s) => m.inner + m.value_gap + c.text_width(&f.value, s, m.sub_px),
         Trail::Switch(_) => m.inner + m.switch_w + m.value_gap,
         Trail::Badge(_) => m.inner + m.badge_w + m.value_gap,
@@ -1379,12 +1373,9 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
     }
     match r.trail {
         Trail::None => {}
-        Trail::Arrow => chevron(c, t, right - m.chevron_inset, cy, tone.chevron),
         Trail::Value(s) => {
-            let chev_left = right - m.chevron_inset - m.chevron_w;
-            chevron(c, t, right - m.chevron_inset, cy, tone.chevron);
             let w = c.text_width(&f.value, s, m.sub_px);
-            c.text_vc(&f.value, s, chev_left - m.value_gap - w, cy, m.sub_px, tone.value, None);
+            c.text_vc(&f.value, s, right - m.inner - w, cy, m.sub_px, tone.value, None);
         }
         Trail::Text(s) => {
             let w = c.text_width(&f.value, s, m.sub_px);
@@ -1589,24 +1580,18 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     let block = (tb - tt) + m.sub_gap + (sb - st);
     let ink_top = cy - block / 2.0;
     c.text_top(&f.heading, title, tx, ink_top, m.account_title_px, t.pal.text, None);
-    // A subtitle longer than the card holds does not run under the chevron:
-    // what is past the room for it fades into the card.
+    // A subtitle longer than the card holds fades into the card before the
+    // card's own edge, as One UI 9 keeps its account card's: a row says
+    // what it opens by opening, with no arrow to say it.
     let sub_top = ink_top + (tb - tt) + m.sub_gap;
-    let chevron_left = right - m.chevron_inset - m.chevron_w;
-    // The line is held to the card's own edge, and what is past the room
-    // the chevron leaves fades into the card, up to its edge.
     c.text_top(&f.body, sub, tx, sub_top, m.sub_px, t.pal.subtitle, Some(right - tx));
     let width = c.text_width(&f.body, sub, m.sub_px);
-    if tx + width > chevron_left - m.icon_gap {
-        // The line fades out well before the chevron and is the card's
-        // colour from the room the chevron leaves on, so the arrow stands
-        // clear of it.
-        let solid = chevron_left - m.icon_gap - 8.0;
+    if tx + width > right - m.inner - m.icon_gap {
+        let solid = right - m.inner - m.icon_gap - 8.0;
         let from = (solid - 160.0).max(tx);
         fade_right(c, from, solid, sub_top, sub_top + (sb - st), t.pal.card);
         c.fill_rect(solid, sub_top, right - solid, sb - st, t.pal.card);
     }
-    chevron(c, t, right - m.chevron_inset, cy, t.pal.chevron);
 
     let tone = Tone::page(t);
     let mut rects = vec![Rect::new(card_x, top, right - card_x, m.account_row_h)];
@@ -2168,11 +2153,11 @@ fn hero_line(t: &Theme, f: &Fonts, text: &str, below: f32) -> Sprite {
 }
 
 /// A row of the About summary card: title on the left, value on the right,
-/// and a chevron when the row opens a page.
+/// as One UI 9 leaves them: a value where the row says one, a switch or a
+/// tick where it is set, and nothing where it opens a page.
 pub struct Fact<'a> {
     pub title: &'a str,
     pub value: String,
-    pub link: bool,
 }
 
 /// The About summary card: rows a little shorter than settings rows.
@@ -2188,12 +2173,7 @@ pub fn facts(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Fact], tone
         let cy = top + row_h * (i as f32 + 0.5);
         let tx = card_x + m.inner;
         let tw = c.text_vc(&f.heading, r.title, tx, cy, m.row_title_px, tone.text, None);
-        let value_right = if r.link {
-            chevron(c, t, right - m.chevron_inset, cy, tone.chevron);
-            right - m.chevron_inset - m.chevron_w - m.value_gap
-        } else {
-            right - m.inner
-        };
+        let value_right = right - m.inner;
         let room = value_right - (tx + tw + m.dp(16.0));
         let w = c.text_width(&f.value, &r.value, m.sub_px).min(room);
         c.text_vc(&f.value, &r.value, value_right - w, cy, m.sub_px, tone.value, Some(room));

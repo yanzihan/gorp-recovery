@@ -218,13 +218,15 @@ pub fn home(cx: &Ctx) -> Frame {
         Some(Refusal::Battery { level, charging }) => Some(fmt::battery_low(l, level, charging)),
         _ => None,
     };
-    let mut rows = Vec::new();
-    if let Some((title, note)) = &low {
-        rows.push(Row::new(title).icon(RED, Icon::Battery).subtitle(note).trail(Trail::None));
-    }
-    let card = widgets::device_card(&mut c, t, f, y, &i.model, &sub, &rows);
+    let card = widgets::device_card(&mut c, t, f, y, &i.model, &sub, &[]);
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
-    y = card.bottom + t.m.card_gap;
+    y = card.bottom;
+    // A battery too low to install on is said under the phone's card, not
+    // among the rows of one: every row in a card opens something.
+    if let Some((title, note)) = &low {
+        y = widgets::footnote_in(&mut c, t, f, y, &format!("{title}，{note}"), t.pal.danger);
+    }
+    y += t.m.card_gap;
     // On a phone whose WLAN the recovery brings up, the WLAN comes first
     // under the device, as on the stock settings home.
     let mut rows = Vec::new();
@@ -491,17 +493,17 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
 
     let storage = fmt::storage_used(&i.storage).unwrap_or_else(|| fmt::capacity(i.storage.total));
     let mut facts = vec![
-        Fact { title: l.pick(MODEL), value: i.model.clone(), link: false },
-        Fact { title: l.pick(["存储空间", "儲存空間", "Storage"]), value: storage, link: true },
+        Fact { title: l.pick(MODEL), value: i.model.clone() },
+        Fact { title: l.pick(["存储空间", "儲存空間", "Storage"]), value: storage },
     ];
     if let Some(v) = &i.os_version {
-        facts.push(Fact { title: l.pick(OS_VERSION), value: v.clone(), link: false });
+        facts.push(Fact { title: l.pick(OS_VERSION), value: v.clone() });
     }
     if let Some(r) = &i.android {
-        facts.push(Fact { title: l.pick(ANDROID_VERSION), value: r.clone(), link: false });
+        facts.push(Fact { title: l.pick(ANDROID_VERSION), value: r.clone() });
     }
     if let Some(v) = &i.firmware {
-        facts.push(Fact { title: l.pick(FIRMWARE), value: v.clone(), link: false });
+        facts.push(Fact { title: l.pick(FIRMWARE), value: v.clone() });
     }
     let summary = widgets::facts(c, t, f, m.dp(490.7), &facts, &tone);
     out.push(Hit { rect: summary.rows[1], action: Action::Open(Screen::Specs) });
@@ -514,9 +516,9 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
         f,
         summary.bottom + m.card_gap,
         &[
-            Fact { title: l.pick(GORP_VERSION), value: VERSION.to_string(), link: false },
-            Fact { title: l.pick(GORP_AUTHOR), value: AUTHOR.to_string(), link: false },
-            Fact { title: l.pick(MAINTAINER), value: "YanJiaMian".to_string(), link: false },
+            Fact { title: l.pick(GORP_VERSION), value: VERSION.to_string() },
+            Fact { title: l.pick(GORP_AUTHOR), value: AUTHOR.to_string() },
+            Fact { title: l.pick(MAINTAINER), value: "YanJiaMian".to_string() },
         ],
         &tone,
     );
