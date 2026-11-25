@@ -60,6 +60,8 @@ pub struct Tone {
     pub round_mark: Rgba,
     /// The arrows after the value of a row that opens a list of choices.
     pub updown: Rgba,
+    /// The hairline between the rows of a card.
+    pub rule: Rgba,
 }
 
 impl Tone {
@@ -76,6 +78,7 @@ impl Tone {
             round: p.round,
             round_mark: p.round_mark,
             updown: p.updown,
+            rule: p.rule,
         }
     }
 
@@ -92,6 +95,7 @@ impl Tone {
             round: t.pal.round,
             round_mark: t.pal.round_mark,
             updown: t.pal.updown,
+            rule: t.pal.rule,
         }
     }
 
@@ -111,6 +115,7 @@ impl Tone {
             round: at(0.18),
             round_mark: white,
             updown: at(0.6),
+            rule: at(0.25),
         }
     }
 }
@@ -240,26 +245,20 @@ pub struct WlanMark {
 pub const LOW_BATTERY: u8 = 20;
 
 /// Clock on the left; on the right the battery as the stock status bar draws
-/// it, with a bolt past it while the cable is in, and before it the network
-/// joined and how fast data goes over it, the data partition's lock, and the
-/// battery's temperature in figures over their unit as the stock bar gives
-/// a speed. `ink` colours the clock and every mark but the battery.
+/// it, and before it the network joined and how fast data goes over it, the
+/// data partition's lock, and the battery's temperature in figures over
+/// their unit as the stock bar gives a speed. `ink` colours the clock and
+/// every mark but the battery.
 pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     let m = &t.m;
     let cy = m.status_cy;
     // Digits carry no descender, so centre on half their height (≈0.72 em).
     c.text(&f.status, bar.clock, m.status_x, cy + m.status_px * 0.36, m.status_px, ink, None);
     let mut right = m.w as f32 - m.status_right;
-    if let Some((level, charging)) = bar.battery {
-        if let Some(kind) = charging {
-            let x = m.w as f32 - m.status_bolt_right - m.dp(BOLT_W_DP);
-            let (art, ox, oy) = bolt(t, kind, x, cy);
-            c.lay(&art, ox, oy, 1.0);
-            right = x - m.dp(2.42);
-        }
-        let (art, ox, oy) = battery(t, f, level, charging.is_some(), right, cy);
+    if let Some((level, bolt_kind)) = bar.battery {
+        let (art, ox, oy, bw) = battery(t, f, level, bolt_kind, right, cy);
         c.lay(&art, ox, oy, 1.0);
-        right -= m.dp(BATTERY_W_DP);
+        right -= bw;
     }
     // Left of the battery, as One UI 9 keeps it, the network's fan alone.
     if let Some(w) = &bar.wlan {
@@ -338,15 +337,18 @@ fn round_triangle(c: &mut Canvas, corners: [(f32, f32); 3], radii: [f32; 3], col
     c.fill_convex(&outline, color);
 }
 
-/// The stock bar's box for the bolt, as wide as the bolt's drawing and as
-/// tall as the bar's icons' boxes.
-const BOLT_W_DP: f32 = 8.0;
-const BOLT_H_DP: f32 = 20.0;
-/// The battery pill One UI 9 draws, its level in it, and the size of the
-/// figures it holds.
-const BATTERY_W_DP: f32 = 29.0;
-const BATTERY_H_DP: f32 = 12.3;
-const BATTERY_DIGITS_DP: f32 = 8.2;
+/// The battery pill One UI 9 draws in its status bar: as tall as the bar's
+/// icons, as wide as the figures it holds and the room either side of them
+/// need.
+const BATTERY_H_DP: f32 = 12.33;
+/// The room either side of the figures inside the pill, and the size the
+/// figures are set at: their ink 21 px of the pill's 37 at 480 dpi.
+const BATTERY_PAD_DP: f32 = 2.67;
+const BATTERY_DIGITS_DP: f32 = 9.6;
+/// The bolt inside the pill while the cable is in: how tall it stands, and
+/// the room after it.
+const BATTERY_BOLT_DP: f32 = 7.8;
+const BATTERY_BOLT_GAP_DP: f32 = 1.2;
 
 /// A piece of an outline from where the last one ended: a line to a point,
 /// or a cubic through two control points to one.
@@ -417,19 +419,19 @@ const QUICK_BOLT: Contour = (
     ],
 );
 
-/// The stock bar's bolt of `kind` in its box from `x`, on the bar's middle
-/// `cy`: as its own canvas in the bolt's ink, and where it goes.
-fn bolt(t: &Theme, kind: Bolt, x: f32, cy: f32) -> (Canvas, i32, i32) {
-    let m = &t.m;
+/// The stock bar's bolt of `kind`, `height` pixels tall, as its own canvas
+/// in the bolt's ink, and how wide it stands: its drawing, held tight.
+fn bolt(t: &Theme, kind: Bolt, height: f32) -> (Canvas, f32) {
     let (start, pieces) = match kind {
         Bolt::Charging => BOLT,
         Bolt::Quick => QUICK_BOLT,
     };
-    // The box's corner on whole pixels, as the stock bar lays its views
-    // out, and the canvas over the box.
-    let (ox, oy) = (x.round(), (cy - m.dp(BOLT_H_DP) / 2.0).round());
-    let (w, h) = (m.dp(BOLT_W_DP).ceil() as u32, m.dp(BOLT_H_DP).ceil() as u32);
-    let at = |(u, v): (f32, f32)| ab_glyph_rasterizer::point(m.dp(u), m.dp(v));
+    // What the contour covers of its 8 by 20 dp box, and the stretch that
+    // makes it the height the caller wants.
+    let (x0, x1, y0, y1) = (0.256f32, 6.183, 4.722, 15.278);
+    let k = height / (y1 - y0);
+    let (w, h) = (((x1 - x0) * k).ceil() as u32, height.ceil() as u32);
+    let at = |(u, v): (f32, f32)| ab_glyph_rasterizer::point((u - x0) * k, (v - y0) * k);
     let mut fill = ab_glyph_rasterizer::Rasterizer::new(w as usize, h as usize);
     let mut from = at(start);
     for piece in pieces {
@@ -452,31 +454,47 @@ fn bolt(t: &Theme, kind: Bolt, x: f32, cy: f32) -> (Canvas, i32, i32) {
         let a = (cover.clamp(0.0, 1.0) * ink.a as f32).round() as u8;
         art.data[i..i + 4].copy_from_slice(&[ink.r, ink.g, ink.b, a]);
     });
-    (art, ox as i32, oy as i32)
+    (art, w as f32)
 }
 
-/// The battery ending at `right`, centred on `cy`, as its own canvas and
-/// where it goes: body and cap, the level's share filled from the left, the
-/// digits in white over a charging or low fill and cut out of any other.
-fn battery(t: &Theme, f: &Fonts, level: u8, plugged: bool, right: f32, cy: f32) -> (Canvas, i32, i32) {
+/// The battery ending at `right`, centred on `cy`, as its own canvas, where
+/// it goes, and how wide it stands: One UI 9's pill, the level in it, white
+/// over a charging or low fill and the pill's own ink any other time, and
+/// while the cable is in, the bolt inside its left end.
+fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32, cy: f32) -> (Canvas, i32, i32, f32) {
     let m = &t.m;
     let ink = t.pal.battery;
-    let (bw, bh) = (m.dp(BATTERY_W_DP), m.dp(BATTERY_H_DP));
+    let (bh, pad) = (m.dp(BATTERY_H_DP), m.dp(BATTERY_PAD_DP));
+    let px = m.dp(BATTERY_DIGITS_DP);
+    let text = level.to_string();
+    let tw = Canvas::new(1, 1).text_width(&f.strong, &text, px);
+    let (mark, mark_w) = match bolt_kind {
+        Some(kind) => {
+            let (art, w) = bolt(t, kind, m.dp(BATTERY_BOLT_DP));
+            (Some((art, w)), w + m.dp(BATTERY_BOLT_GAP_DP))
+        }
+        None => (None, 0.0),
+    };
+    let bw = pad * 2.0 + mark_w + tw;
     let left = right - bw;
     let (ox, oy) = ((left - 1.0).floor(), (cy - bh / 2.0 - 1.0).floor());
     let (w, h) = ((right - ox + 1.0).ceil() as u32, (cy + bh / 2.0 - oy + 1.0).ceil() as u32);
     let (x, top, mid) = (left - ox, cy - bh / 2.0 - oy, cy - oy);
-    let low = !plugged && level < LOW_BATTERY;
+    let low = bolt_kind.is_none() && level < LOW_BATTERY;
     // One UI 9 keeps the pill's colour while the cable is in; only a low
-    // battery reddens it, and the bolt beside it tells of the charge.
+    // battery reddens it, and the bolt inside tells of the charge.
     let fill = if low { ink.low } else { ink.level };
     // The level is white in the light theme's dark pill, and dark in the
     // dark theme's light one, as One UI 9 draws it.
     let digits = if t.dark { Rgba::rgb(0x4d, 0x4d, 0x52) } else { Rgba::rgb(255, 255, 255) };
     let mut art = Canvas::new(w, h);
     art.fill_round_rect(x, top, bw, bh, bh / 2.0, fill);
-    art.text_center(&f.strong, &level.to_string(), x + bw / 2.0, mid, m.dp(BATTERY_DIGITS_DP), digits);
-    (art, ox as i32, oy as i32)
+    if let Some((mark, _)) = &mark {
+        let mark_h = mark.h as f32;
+        art.lay(mark, (x + pad).round() as i32, (mid - mark_h / 2.0).round() as i32, 1.0);
+    }
+    art.text_center(&f.strong, &text, x + pad + mark_w + tw / 2.0, mid, px, digits);
+    (art, ox as i32, oy as i32, bw)
 }
 
 /// The `<` back control.
@@ -768,7 +786,7 @@ pub fn search_words(t: &Theme, f: &Fonts, bar: Rect, placeholder: &str) -> Canva
 const PILL_H_DP: f32 = 50.7;
 const PILL_ABOVE_DP: f32 = 10.0;
 const PILL_BELOW_DP: f32 = 26.0;
-const PILL_SHARE: f32 = 0.672;
+const PILL_SHARE: f32 = 0.674;
 
 /// The home page's search pill as One UI 9 keeps it at the foot of its
 /// settings: the strip the page draws at its foot, and the pill's place in
@@ -787,7 +805,7 @@ pub fn search_pill(t: &Theme, f: &Fonts, hint: &str) -> (Canvas, Rect) {
         let h = r.h + g * 2.0;
         c.fill_round_rect(r.x - g, r.y - g + m.dp(2.4), r.w + g * 2.0, h, h / 2.0, Rgba { r: 0, g: 0, b: 0, a: alpha });
     }
-    c.fill_round_rect(r.x, r.y, r.w, r.h, r.h / 2.0, t.pal.card);
+    c.fill_round_rect(r.x, r.y, r.w, r.h, r.h / 2.0, t.pal.pill);
     let cy = r.y + r.h / 2.0;
     // The magnifier at its left end, and what it searches under.
     let (icx, icy, ring, sw) = (r.x + m.dp(27.3), cy - m.dp(1.0), m.dp(7.3), m.dp(1.9));
@@ -1256,7 +1274,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
     let card_w = m.w as f32 - m.margin * 2.0;
     let text_x = match (r.fan, r.icon) {
         (Some(_), _) => m.dp(FAN_TEXT_X),
-        (None, Some(_)) => m.inner + m.icon + m.icon_gap,
+        (None, Some(_)) => m.icon_inset + m.icon + m.icon_gap,
         (None, None) => m.inner,
     };
     let trail_w = match r.trail {
@@ -1295,7 +1313,7 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
     let right = m.w as f32 - m.margin;
     let cy = top + lay.h / 2.0;
     if let Some((color, icon)) = r.icon {
-        icons::tile(c, t, card_x + m.inner, cy - m.icon / 2.0, color, icon);
+        icons::tile(c, t, card_x + m.icon_inset, cy - m.icon / 2.0, color, icon);
     }
     if let Some(level) = r.fan {
         wlan_fan(c, card_x + m.dp(FAN_CX), cy, m.dp(FAN_R), level, tone.text, tone.faint);
@@ -1484,6 +1502,19 @@ const ROUND_MARK_W: f32 = 4.0;
 const ROUND_MARK_H: f32 = 7.5;
 const ROUND_MARK_STROKE: f32 = 1.7;
 
+// The hairline between the rows of a card, as One UI 9 rules them, in dp:
+// how tall it stands, and how far its ends sit in from the card's edges.
+const RULE_H: f32 = 1.0;
+const RULE_INSET: f32 = 15.67;
+
+/// The hairline between two of a card's rows, across `y`.
+fn rule(c: &mut Canvas, t: &Theme, y: f32, tone: &Tone) {
+    let m = &t.m;
+    let (l, r) = (m.margin + m.dp(RULE_INSET), m.w as f32 - m.margin - m.dp(RULE_INSET));
+    let h = m.dp(RULE_H).round().max(1.0);
+    c.fill_rect(l, (y - h / 2.0).round(), r - l, h, tone.rule);
+}
+
 /// A flat settings card holding `rows`.
 pub fn list(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row]) -> Block {
     list_toned(c, t, f, top, rows, &Tone::page(t))
@@ -1498,10 +1529,14 @@ pub fn list_toned(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row], 
     c.fill_round_rect(m.margin, top, w, h, m.card_radius, tone.card);
     let mut y = top;
     let mut rects = Vec::new();
-    for (r, l) in rows.iter().zip(&lays) {
+    let last = rows.len().saturating_sub(1);
+    for (i, (r, l)) in rows.iter().zip(&lays).enumerate() {
         draw_row(c, t, f, r, l, y, tone);
         rects.push(Rect::new(m.margin, y, w, l.h));
         y += l.h;
+        if i < last {
+            rule(c, t, y, tone);
+        }
     }
     Block { bottom: top + h, rows: rects }
 }
@@ -1521,7 +1556,7 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     c.fill_circle(acx, cy, av / 2.0, t.pal.avatar);
     icons::glyph(c, Icon::Phone, acx, cy, av * 0.86, t.pal.avatar_glyph);
 
-    let tx = card_x + m.inner + m.icon + m.icon_gap;
+    let tx = card_x + m.icon_inset + m.icon + m.icon_gap;
     let (tt, tb) = f.heading.ink(m.account_title_px);
     let (st, sb) = f.body.ink(m.sub_px);
     let block = (tb - tt) + m.sub_gap + (sb - st);
@@ -1549,10 +1584,14 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     let tone = Tone::page(t);
     let mut rects = vec![Rect::new(card_x, top, right - card_x, m.account_row_h)];
     let mut y = top + m.account_row_h;
-    for (r, l) in rows.iter().zip(&lays) {
+    let last = rows.len().saturating_sub(1);
+    for (i, (r, l)) in rows.iter().zip(&lays).enumerate() {
         draw_row(c, t, f, r, l, y, &tone);
         rects.push(Rect::new(card_x, y, right - card_x, l.h));
         y += l.h;
+        if i < last {
+            rule(c, t, y, &tone);
+        }
     }
     Block { bottom: top + h, rows: rects }
 }
@@ -1638,6 +1677,7 @@ pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Capt
     let mut below_rect = None;
     if let (Some(r), Some(l)) = (below, below_lay) {
         let y = slider_bottom + below_gap;
+        rule(c, t, y, &Tone::page(t));
         draw_row(c, t, f, &r, &l, y, &Tone::page(t));
         below_rect = Some(Rect::new(card_x, y, right - card_x, l.h));
     }
@@ -2547,8 +2587,8 @@ mod tests {
     use super::*;
 
     /// The battery's pixel at (`x`, `y`) on screen.
-    fn pixel(art: &(Canvas, i32, i32), x: f32, y: f32) -> [u8; 4] {
-        let (c, ox, oy) = art;
+    fn pixel(art: &(Canvas, i32, i32, f32), x: f32, y: f32) -> [u8; 4] {
+        let (c, ox, oy, _) = art;
         let i = ((y as i32 - oy) as usize * c.w as usize + (x as i32 - ox) as usize) * 4;
         c.data[i..i + 4].try_into().unwrap()
     }
@@ -2601,42 +2641,40 @@ mod tests {
     }
 
     #[test]
-    fn the_bolts_stand_past_the_battery_as_the_stock_bar_draws_them() {
-        // The 17 Ultra's bar, three pixels a dp, charging quickly: the stock
-        // bolt covers a quarter of a pixel or more across 1069..1086 and
-        // down 60..94, and its left edge steps right at rows 76 and 85.
+    fn the_bolt_stands_inside_the_pill_at_its_left_end() {
         let t = Theme::dark(1200, 2608, 3.0);
         let f = crate::font::bundled();
-        let draw = |kind| {
+        let draw = |kind: Option<Bolt>| {
             let mut c = Canvas::filled(1200, 160, Rgba::rgb(0, 0, 0));
-            let bar = Bar { clock: "01:27", battery: Some((64, Some(kind))), wlan: None, data: None, temp: None };
+            let bar = Bar { clock: "01:27", battery: Some((64, kind)), wlan: None, data: None, temp: None };
             status_bar(&mut c, &t, &f, &bar, t.pal.status);
             c
         };
-        // How much of a pixel the bolt covers, and the rows where its left
-        // edge steps right, each the top of a step.
-        let cover = |p: &[u8]| p[1] as f32 / t.pal.battery.bolt.g as f32;
-        let steps = |c: &Canvas| -> Vec<u32> {
-            let lefts: Vec<(u32, u32)> = (40..120)
-                .filter_map(|y| (1064..1100).find(|&x| cover(&c.data[((y * 1200 + x) * 4) as usize..]) > 0.6).map(|x| (y, x)))
-                .collect();
-            lefts.windows(2).filter(|w| w[1].1 >= w[0].1 + 3).map(|w| w[1].0).collect()
-        };
-        let quick = draw(Bolt::Quick);
-        let ink = ink_box(&quick, Rect::new(1064.0, 40.0, 36.0, 80.0), |p| cover(p) > 0.25);
-        assert_eq!(ink, (1069.0, 60.0, 1086.0, 94.0), "where the stock bolt is");
-        assert_eq!(steps(&quick), [76, 85], "two steps where the stock bolt's are");
-        let plain = draw(Bolt::Charging);
-        let ink = ink_box(&plain, Rect::new(1064.0, 40.0, 36.0, 80.0), |p| cover(p) > 0.25);
-        assert!(ink.0 >= 1068.0 && ink.2 <= 1092.0 && ((ink.1 + ink.3) / 2.0 - t.m.status_cy).abs() <= 1.0, "in the same box: {ink:?}");
-        assert_eq!(steps(&plain).len(), 1, "one step while the charger charges as it may");
+        let all = Rect::new(1000.0, 30.0, 180.0, 100.0);
+        // The dark theme's pill is white and its bolt green, either side of
+        // the dark figures inside it.
+        let white = |p: &[u8]| p[0] > 200 && p[1] > 200 && p[2] > 200;
+        let green = |p: &[u8]| p[1] > 120 && p[0] < 100;
+        let pill = ink_box(&draw(None), all, white);
+        for (kind, name) in [(Bolt::Charging, "charging"), (Bolt::Quick, "quick")] {
+            let c = draw(Some(kind));
+            let lit = ink_box(&c, all, white);
+            assert!((lit.2 - pill.2).abs() <= 1.0, "{name}: the pill still ends where it did: {lit:?} vs {pill:?}");
+            assert!(lit.0 < pill.0 - 5.0, "{name}: the pill grew at its left end for the bolt: {lit:?} vs {pill:?}");
+            let mark = ink_box(&c, all, green);
+            let inside = mark.0 >= lit.0 && mark.2 <= lit.2 && mark.1 >= lit.1 && mark.3 <= lit.3;
+            assert!(inside, "{name}: the bolt stands inside the pill: {mark:?} in {lit:?}");
+            assert!(mark.2 < (lit.0 + lit.2) / 2.0, "{name}: at its left end: {mark:?}");
+            let (h, mid) = (mark.3 - mark.1, (mark.1 + mark.3) / 2.0);
+            assert!((h - t.m.dp(BATTERY_BOLT_DP)).abs() <= 1.5 && (mid - t.m.status_cy).abs() <= 1.0, "{name}: as tall as the pill's figures, centred: {mark:?}");
+        }
     }
 
     #[test]
     fn a_list_of_choices_opens_where_the_stock_one_does_and_ticks_the_one_taken() {
-        // The 17 Ultra, three pixels a dp: its row of protections spans
-        // 621 to 797, the arrows after its value 1086..1116 by 685..731,
-        // and its list 256..1114 from 666, the tick 1003..1040 by 741..771.
+        // Three pixels a dp: the arrows after the value end 16 dp in from
+        // the card's edge to the screen's, and the tick where One UI 9
+        // keeps it in the list that opens.
         let t = Theme::light(1200, 2608, 3.0);
         let f = crate::font::bundled();
         let mut c = Canvas::filled(1200, 2608, t.pal.bg);
@@ -2644,7 +2682,8 @@ mod tests {
         let row = rows.rows[0];
         let arrows = ink_box(&c, Rect::new(1070.0, row.y + 55.0, 55.0, row.h - 110.0), |p| p[0] < 252);
         let (cy, w, h) = ((arrows.1 + arrows.3) / 2.0, arrows.2 - arrows.0, arrows.3 - arrows.1);
-        assert!((arrows.2 - 1116.0).abs() <= 1.0 && (w - 30.0).abs() <= 1.5 && (h - 46.0).abs() <= 1.5, "arrows {arrows:?}");
+        let card_right = 1200.0 - t.m.margin;
+        assert!((arrows.2 - (card_right - t.m.dp(UPDOWN_RIGHT))).abs() <= 1.0 && (w - 30.0).abs() <= 1.5 && (h - 46.0).abs() <= 1.5, "arrows {arrows:?}");
         assert!((cy - (row.y + row.h / 2.0)).abs() <= 1.0, "the arrows centred on the row: {cy}");
         let stock = Rect::new(36.0, 621.0, 1128.0, 176.0);
         let picks = choices(&mut c, &t, &f, stock, &["无", "WPA/WPA2-Personal", "WPA3-Personal"], Some(0), None);
@@ -2709,16 +2748,17 @@ mod tests {
         let (right, cy) = (1000.0, 77.0);
         let rgba = |c: Rgba| [c.r, c.g, c.b, c.a];
         // A pixel inside the pill, clear of its rounded ends and digits.
-        let half = battery(&t, &f, 50, false, right, cy);
+        let half = battery(&t, &f, 50, None, right, cy);
         assert_eq!(pixel(&half, right - 4.0, cy), rgba(ink.level), "the pill is its level's colour");
-        let charging = battery(&t, &f, 50, true, right, cy);
+        let charging = battery(&t, &f, 50, Some(Bolt::Charging), right, cy);
         assert_eq!(pixel(&charging, right - 4.0, cy), rgba(ink.level), "the cable in leaves the pill its colour, as One UI 9 does");
-        let low = battery(&t, &f, 15, false, right, cy);
+        assert!(charging.3 > half.3, "the bolt stands inside the pill, which grows for it: {}..{}", half.3, charging.3);
+        let low = battery(&t, &f, 15, None, right, cy);
         assert_eq!(pixel(&low, right - 4.0, cy), rgba(ink.low), "low and unplugged fills red");
         // The level is written white in the pill.
         let mut white = 0;
         for y in (cy - 18.0) as i32..(cy + 18.0) as i32 {
-            for x in (right - t.m.dp(BATTERY_W_DP)) as i32..right as i32 {
+            for x in (right - half.3) as i32..right as i32 {
                 let p = pixel(&half, x as f32, y as f32);
                 white += usize::from(p[0] == 255 && p[1] == 255 && p[2] == 255 && p[3] == 255);
             }

@@ -195,6 +195,32 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
+        // The home and settings pages on the Flip4, at the size its One UI 9
+        // shows them: 1080 pixels wide at 480 dpi.
+        Some("--b4q") => {
+            let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
+            let (w, h) = (b4q.display.width, b4q.display.height);
+            let ppd = b4q.display.density as f32 / 160.0;
+            let mut info = p3q(&b4q);
+            info.model = "Galaxy Z Flip4 5G".into();
+            info.codename = "b4q".into();
+            let shots = [
+                ("b4q-home-light", Screen::Home, false),
+                ("b4q-home-dark", Screen::Home, true),
+                ("b4q-settings-light", Screen::Settings, false),
+                ("b4q-settings-dark", Screen::Settings, true),
+            ];
+            for (name, screen, dark) in shots {
+                let mut app = App::new(screen, w, h, ppd);
+                app.state.lang = lang;
+                app.state.dark = dark;
+                app.state.data = Data::Open;
+                let path = out.join(format!("{name}.png"));
+                write_png(&path, &whole_page(&mut app, &fonts, &info))?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         // What the update page shows of a newer release: its day, and the
         // changes whoever made it wrote.
         Some("--gorp-notes") => {
@@ -233,9 +259,10 @@ fn main() -> Result<()> {
     let pattern = Data::Locked { user: 0, keys: Keys::Pattern, checking: false };
     // Whole pages, the way a long screenshot shows them. The About page's
     // field is drawn only on screen, so it appears among the moments below.
-    let shots: [Shot; 10] = [
+    let shots: [Shot; 11] = [
         ("01-decrypt-dark", Screen::Decrypt, true, &info, pattern, &[0, 3, 4, 5, 8]),
         ("02-home-light", Screen::Home, false, &info, Data::Open, &[]),
+        ("03-home-dark", Screen::Home, true, &info, Data::Open, &[]),
         ("04-settings-light", Screen::Settings, false, &info, Data::Open, &[]),
         ("05-settings-dark", Screen::Settings, true, &info, Data::Open, &[]),
         ("06-reboot-dark", Screen::Reboot, true, &info, Data::Open, &[]),

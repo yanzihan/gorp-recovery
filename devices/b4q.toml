@@ -23,8 +23,9 @@ drop = ["twres/"]
 [display]
 width = 1080
 height = 2640
-# One UI 在 Flip4 上的密度,进系统后按 wm density 校准
-density = 450
+# One UI 9 在本机的密度:设置的行高 156px、图标 78px、分隔线 3px,
+# 正是 480dpi 下的 52dp、26dp、1dp。
+density = 480
 diagonal = 6.7
 brightness = 0.5
 corner_radius = 60

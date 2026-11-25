@@ -15,6 +15,10 @@ pub struct Palette {
     pub switch_off: Rgba,
     pub search: Rgba,
     pub search_icon: Rgba,
+    /// The home page's search pill, a step off the page it stands on.
+    pub pill: Rgba,
+    /// The hairline between the rows of a card, as One UI 9 rules them.
+    pub rule: Rgba,
     pub placeholder: Rgba,
     pub badge: Rgba,
     pub avatar: Rgba,
@@ -78,8 +82,10 @@ pub struct Hero {
     pub chevron: Rgba,
 }
 
-/// Layout metrics measured on a Galaxy S20+ 5G's stock settings, in dp,
-/// converted at the panel's density.
+/// Layout metrics measured on One UI 9's settings on a Galaxy Z Flip4,
+/// in dp, converted at 480 dpi where the figures come out whole: a row
+/// 156 px tall, an icon 78 px across, a divider 3 px on a card inset 47 px
+/// from its edges.
 #[derive(Clone, Copy)]
 pub struct Metrics {
     pub w: u32,
@@ -93,6 +99,8 @@ pub struct Metrics {
     pub row_h: f32,
     pub row_pad_v: f32,
     pub inner: f32,
+    /// Where a row's icon starts, in from the card's edge.
+    pub icon_inset: f32,
     pub icon: f32,
     pub icon_gap: f32,
     pub title_px: f32,
@@ -132,11 +140,8 @@ pub struct Metrics {
     pub slider_h: f32,
     pub slider_knob: f32,
     pub status_x: f32,
-    /// Where the battery ends, from the right edge; with the cable in, the
-    /// bolt's box ends at `status_bolt_right` instead and the battery moves
-    /// left.
+    /// Where the battery ends, from the right edge.
     pub status_right: f32,
-    pub status_bolt_right: f32,
     pub status_cy: f32,
     pub status_px: f32,
 }
@@ -180,16 +185,17 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         w,
         h,
         px_per_dp,
-        margin: dp(12.0),
-        card_radius: dp(20.0),
-        card_gap: dp(12.0),
+        margin: dp(10.33),
+        card_radius: dp(25.67),
+        card_gap: dp(20.0),
         section_block: dp(45.67),
         section_label_top: dp(23.0),
-        row_h: dp(55.67),
+        row_h: dp(52.0),
         row_pad_v: dp(17.0),
         inner: dp(16.0),
+        icon_inset: dp(17.67),
         icon: dp(26.0),
-        icon_gap: dp(20.67),
+        icon_gap: dp(15.33),
         title_px: dp(32.0),
         title_x: dp(28.6),
         title_top: dp(117.7),
@@ -226,8 +232,7 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         slider_h: dp(27.5),
         slider_knob: dp(18.7),
         status_x: dp(37.0),
-        status_right: dp(40.0),
-        status_bolt_right: dp(36.0),
+        status_right: dp(20.33),
         status_cy: dp(25.7),
         status_px: dp(14.1),
     }
@@ -236,7 +241,8 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
 // Sampled from the stock Settings on a Galaxy S20+ 5G.
 const LIGHT: Palette = Palette {
     bg: Rgba::rgb(243, 243, 243),
-    card: Rgba::rgb(255, 255, 255),
+    // One UI 9's settings cards, a hair off white.
+    card: Rgba::rgb(252, 252, 255),
     text: Rgba::rgb(0, 0, 0),
     subtitle: Rgba::rgb(102, 102, 102),
     value: Rgba::rgb(153, 153, 153),
@@ -247,6 +253,10 @@ const LIGHT: Palette = Palette {
     switch_off: Rgba::rgb(229, 229, 229),
     search: Rgba::rgb(229, 229, 229),
     search_icon: Rgba::rgb(161, 161, 161),
+    // Sampled from One UI 9's settings page: the pill a step lighter than
+    // the page, and the hairline between rows a step lighter still.
+    pill: Rgba::rgb(249, 249, 249),
+    rule: Rgba::rgb(228, 228, 231),
     // Black at 30%: 160 over the search field, and darker blue where it
     // crosses the cursor.
     placeholder: Rgba::rgb(0, 0, 0).with_alpha(77),
@@ -258,7 +268,7 @@ const LIGHT: Palette = Palette {
     battery: BatteryInk {
         charging: Rgba::rgb(29, 205, 58),
         low: Rgba::rgb(250, 56, 46),
-        level: Rgba::rgb(0, 0, 0).with_alpha(196),
+        level: Rgba::rgb(0, 0, 0).with_alpha(180),
         empty: Rgba::rgb(0, 0, 0).with_alpha(77),
         // The bolt past the battery, as One UI 9 draws it while charging.
         bolt: Rgba::rgb(29, 205, 58),
@@ -285,7 +295,7 @@ const LIGHT: Palette = Palette {
 
 const DARK: Palette = Palette {
     bg: Rgba::rgb(0, 0, 0),
-    card: Rgba::rgb(28, 28, 28),
+    card: Rgba::rgb(23, 23, 26),
     text: Rgba::rgb(237, 237, 237),
     subtitle: Rgba::rgb(140, 140, 140),
     value: Rgba::rgb(128, 128, 128),
@@ -296,6 +306,9 @@ const DARK: Palette = Palette {
     switch_off: Rgba::rgb(58, 58, 58),
     search: Rgba::rgb(28, 28, 28),
     search_icon: Rgba::rgb(110, 110, 110),
+    // One UI 9's dark pill and the hairline between rows, sampled.
+    pill: Rgba::rgb(32, 32, 33),
+    rule: Rgba::rgb(58, 58, 61),
     // White at 36%: 110 over the search field.
     placeholder: Rgba::rgb(255, 255, 255).with_alpha(92),
     badge: Rgba::rgb(29, 40, 64),
@@ -309,7 +322,7 @@ const DARK: Palette = Palette {
         // green they fill with over light pages too.
         charging: Rgba::rgb(29, 205, 58),
         low: Rgba::rgb(230, 75, 59),
-        level: Rgba::rgb(255, 255, 255).with_alpha(232),
+        level: Rgba::rgb(255, 255, 255),
         empty: Rgba::rgb(255, 255, 255).with_alpha(94),
         // Green over black too, as One UI 9 draws it while charging.
         bolt: Rgba::rgb(29, 205, 58),

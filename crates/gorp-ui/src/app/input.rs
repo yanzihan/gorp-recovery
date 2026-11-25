@@ -596,7 +596,8 @@ mod tests {
         let partway = grey_at(&c, x, y);
         assert!(partway < 255 && partway > 225, "darkening after 30 ms: {partway}");
         app.compose(&mut c, &f, &i, "12:00", 2000);
-        assert_eq!(grey_at(&c, x, y), 225, "as dark as the stock settings' row held down");
+        let pressed = crate::color::over(t.pal.row_press, t.pal.card).r;
+        assert_eq!(grey_at(&c, x, y), pressed, "as dark as the stock settings' row held down");
         assert_eq!(darkest(&c, row), ink, "its words keep their ink");
         assert_ne!(app.deadline(2000), Some(0), "held still, nothing moves");
 
