@@ -2372,30 +2372,65 @@ pub fn output_row(c: &mut Canvas, t: &Theme, f: &Fonts, lines: &[String], i: usi
 /// ring and an accent caption. The rows are the light and the dark choice.
 pub fn theme_picker(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32) -> Block {
     let m = &t.m;
-    let gap = m.dp(4.0);
-    let slot_w = (m.w as f32 - m.margin * 2.0 - gap) / 2.0;
-    let (ring, inset) = (m.dp(3.0), m.dp(6.0));
-    let tile = slot_w - inset * 2.0;
+    // One card holds both previews, their names and the dot that says which
+    // is taken, as the stock Display page keeps them.
+    let (card_x, card_w) = (m.margin, m.w as f32 - m.margin * 2.0);
+    let half = card_w / 2.0;
+    let (tile_w, tile_h) = (m.dp(PREVIEW_W), m.dp(PREVIEW_H));
+    let pad_top = m.dp(24.0);
     let label_px = m.dp(15.9);
     let (ink_top, ink_bottom) = f.heading.ink(label_px);
-    let caption_base = top + slot_w + m.dp(11.0) - ink_top;
-    let bottom = caption_base + ink_bottom;
+    let label_top = top + pad_top + tile_h + m.dp(12.0);
+    let radio_d = m.dp(17.8);
+    let radio_cy = label_top + (ink_bottom - ink_top) + m.dp(14.0) + radio_d / 2.0;
+    let bottom = radio_cy + radio_d / 2.0 + m.dp(20.0);
+    c.fill_round_rect(card_x, top, card_w, bottom - top, m.card_radius, t.pal.card);
+    let modes = [(["浅色", "淺色", "Light"], false), (["黑暗", "黑暗", "Dark"], true)];
     let mut rects = Vec::new();
-    let modes = [(["浅色模式", "淺色模式", "Light mode"], false), (["深色模式", "深色模式", "Dark mode"], true)];
     for (i, (label, dark)) in modes.map(|(label, dark)| (l.pick(label), dark)).into_iter().enumerate() {
-        let sx = m.margin + (slot_w + gap) * i as f32;
-        let on = t.dark == dark;
-        if on {
-            let r = m.dp(26.0) - ring / 2.0;
-            c.stroke_round_rect(sx + ring / 2.0, top + ring / 2.0, slot_w - ring, slot_w - ring, r, ring, t.pal.accent);
-        }
-        theme_tile(c, t, sx + inset, top + inset, tile, tile, dark);
+        let cx = card_x + half * (i as f32 + 0.5);
+        theme_preview(c, t, cx - tile_w / 2.0, top + pad_top, dark);
         let w = c.text_width(&f.heading, label, label_px);
-        let color = if on { t.pal.accent } else { t.pal.info };
-        c.text(&f.heading, label, sx + (slot_w - w) / 2.0, caption_base, label_px, color, None);
-        rects.push(Rect::new(sx, top, slot_w, bottom - top));
+        c.text(&f.heading, label, cx - w / 2.0, label_top - ink_top, label_px, t.pal.info, None);
+        radio(c, t, cx, radio_cy, t.dark == dark);
+        rects.push(Rect::new(card_x + half * i as f32, top, half, bottom - top));
     }
     Block { bottom, rows: rects }
+}
+
+/// One UI's preview of the `dark` theme, its own 122 by 94 box at (`x`, `y`):
+/// the page, a settings card with two rows in it, and the next card's edge
+/// under it.
+const PREVIEW_W: f32 = 122.0;
+const PREVIEW_H: f32 = 94.0;
+
+fn theme_preview(c: &mut Canvas, t: &Theme, x: f32, y: f32, dark: bool) {
+    let m = &t.m;
+    let panel = if dark { Rgba::rgb(52, 58, 63) } else { Rgba::rgb(223, 227, 230) };
+    let card = if dark { Rgba::rgb(90, 98, 105) } else { Rgba::rgb(255, 255, 255) };
+    let bar = if dark { Rgba::rgb(137, 145, 151) } else { Rgba::rgb(211, 211, 211) };
+    let dots = [Rgba::rgb(82, 147, 236), Rgba::rgb(39, 152, 255)];
+    c.fill_round_rect(x + m.dp(4.7), y + m.dp(4.7), m.dp(112.0), m.dp(80.0), m.dp(8.7), panel);
+    c.fill_round_rect(x + m.dp(10.3), y + m.dp(21.0), m.dp(100.0), m.dp(47.0), m.dp(6.0), card);
+    c.fill_round_rect(x + m.dp(10.3), y + m.dp(82.3), m.dp(100.0), m.dp(2.4), m.dp(1.2), card);
+    for (i, at) in [34.0f32, 58.0].into_iter().enumerate() {
+        c.fill_circle(x + m.dp(24.0), y + m.dp(at), m.dp(5.85), dots[i]);
+        c.fill_round_rect(x + m.dp(40.7), y + m.dp(at - 2.85), m.dp(57.6), m.dp(5.7), m.dp(2.85), bar);
+    }
+}
+
+/// The dot that says which of two is taken, as the stock page draws it: a
+/// ring with a filled centre when taken, a plain ring when not.
+fn radio(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, on: bool) {
+    let m = &t.m;
+    let d = m.dp(17.8);
+    let stroke = m.dp(2.5);
+    if on {
+        c.stroke_circle(cx, cy, d / 2.0 - stroke / 2.0, stroke, t.pal.accent);
+        c.fill_circle(cx, cy, m.dp(4.0), t.pal.accent);
+    } else {
+        c.stroke_circle(cx, cy, d / 2.0 - stroke / 2.0, stroke, t.pal.switch_off);
+    }
 }
 
 /// The check of a choice centred on (`cx`, `cy`): an accent disc with a
@@ -2587,25 +2622,6 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
     }
     // A touch between keys belongs to the nearest one.
     keys.into_iter().map(|(r, cap)| (Rect::new(r.x - gx / 2.0, r.y - gy / 2.0, r.w + gx, r.h + gy), cap)).collect()
-}
-
-/// Miniature settings page: a blue backdrop with two cards of placeholder
-/// lines, light cards for the light theme and dark ones for the dark theme.
-fn theme_tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, w: f32, h: f32, dark: bool) {
-    let (top, bottom) = (Rgba::rgb(77, 113, 246), Rgba::rgb(115, 184, 249));
-    let grad = |py: f32| mix(top, bottom, (py - y) / h);
-    c.fill_round_rect_graded(x, y, w, h, t.m.dp(20.0), &grad);
-    let card = if dark { Rgba::rgb(0, 0, 0).with_alpha(51) } else { Rgba::rgb(255, 255, 255).with_alpha(51) };
-    let lw = h * 0.027;
-    for (c0, c1) in [(0.218f32, 0.472f32), (0.523, 0.779)] {
-        c.fill_round_rect(x + w * 0.069, y + h * c0, w * 0.86, h * (c1 - c0), w * 0.045, card);
-        for (at, end) in [(0.37f32, 0.841f32), (0.64, 0.622)] {
-            let ly = y + h * (c0 + (c1 - c0) * at);
-            let base = grad(ly);
-            let ink = if dark { mix(base, Rgba::rgb(180, 190, 190), 0.45) } else { mix(base, Rgba::rgb(0, 0, 0), 0.14) };
-            c.line(x + w * 0.162 + lw / 2.0, ly, x + w * end - lw / 2.0, ly, lw, ink);
-        }
-    }
 }
 
 #[cfg(test)]

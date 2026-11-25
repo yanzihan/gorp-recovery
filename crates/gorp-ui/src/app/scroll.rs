@@ -235,9 +235,9 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
-        app.touch(Touch::Down(700.0, 2400.0), &f, 1000);
-        app.touch(Touch::Move(700.0, 2200.0), &f, 1008);
-        app.touch(Touch::Move(700.0, 2000.0), &f, 1016);
+        app.touch(Touch::Down(700.0, 2000.0), &f, 1000);
+        app.touch(Touch::Move(700.0, 1800.0), &f, 1008);
+        app.touch(Touch::Move(700.0, 1600.0), &f, 1016);
         app.touch(Touch::Up, &f, 1100);
         assert!(app.fling.is_none());
         assert_eq!(app.top().1, 400.0);

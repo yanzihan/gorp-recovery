@@ -315,9 +315,9 @@ mod tests {
         let mut app = App::new(Screen::Home, W, H, PPD);
         tap(&mut app, &f, &i, Action::Open(Screen::Settings));
         app.frame(&f, &i);
-        app.touch(Touch::Down(700.0, 2400.0), &f, 0);
-        app.touch(Touch::Move(700.0, 2200.0), &f, 0);
-        app.touch(Touch::Move(700.0, 2100.0), &f, 0);
+        app.touch(Touch::Down(700.0, 2000.0), &f, 0);
+        app.touch(Touch::Move(700.0, 1800.0), &f, 0);
+        app.touch(Touch::Move(700.0, 1700.0), &f, 0);
         app.touch(Touch::Up, &f, 0);
         assert_eq!(app.top().1, 300.0);
         tap_back(&mut app, &f, &i, 0);
@@ -433,3 +433,4 @@ mod tests {
         }
     }
 }
+

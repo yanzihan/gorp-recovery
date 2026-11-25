@@ -152,9 +152,11 @@ pub(super) fn check_slide(mid: &Canvas, ahead: &Canvas, under: &Canvas, y: u32, 
 /// 8 ms five times and lifts 8 ms after its last move. Returns when it
 /// lifted.
 pub(super) fn flick(app: &mut App, f: &Fonts, start: u64, step: f32) -> u64 {
-    app.touch(Touch::Down(700.0, 2400.0), f, start);
+    // Down the page's margin, where nothing on it takes the finger.
+    let x = app.theme().m.margin / 2.0;
+    app.touch(Touch::Down(x, 2400.0), f, start);
     for k in 1..=5u64 {
-        app.touch(Touch::Move(700.0, 2400.0 - step * k as f32), f, start + 8 * k);
+        app.touch(Touch::Move(x, 2400.0 - step * k as f32), f, start + 8 * k);
     }
     let lift = start + 48;
     app.touch(Touch::Up, f, lift);
