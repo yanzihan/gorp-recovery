@@ -58,15 +58,13 @@ pub struct Palette {
 /// bar's are, so they sit on whatever page is under them.
 #[derive(Clone, Copy)]
 pub struct BatteryInk {
-    /// What the level fills while the cable is in, charging or full.
-    pub charging: Rgba,
     /// What a low level fills with the cable out.
     pub low: Rgba,
-    /// What any other level fills; the digits are cut out of it.
+    /// What any other level fills the pill with, from its left end.
     pub level: Rgba,
-    /// The empty part, cap included.
+    /// The part the level does not reach, as One UI 9 thins the bar's own
+    /// ink for it.
     pub empty: Rgba,
-    pub bolt: Rgba,
 }
 
 /// The About page in a theme: the moving field behind it, the version
@@ -266,12 +264,10 @@ const LIGHT: Palette = Palette {
     status: Rgba::rgb(61, 61, 61),
     // The stock status bar's dark icons, sampled over light pages.
     battery: BatteryInk {
-        charging: Rgba::rgb(29, 205, 58),
         low: Rgba::rgb(250, 56, 46),
         level: Rgba::rgb(0, 0, 0).with_alpha(180),
-        empty: Rgba::rgb(0, 0, 0).with_alpha(77),
-        // The bolt inside the battery, as One UI 9 draws it while charging.
-        bolt: Rgba::rgb(29, 205, 58),
+        // The ink at 46%, as One UI 9 leaves the part the level misses.
+        empty: Rgba::rgb(0, 0, 0).with_alpha(117),
     },
     mono_icon: Rgba::rgb(179, 179, 179),
     danger: Rgba::rgb(230, 66, 60),
@@ -318,14 +314,10 @@ const DARK: Palette = Palette {
     // The stock status bar's light icons, sampled over black and over the
     // lock screen's wallpaper.
     battery: BatteryInk {
-        // As the stock Settings fill it over black and over a dark grey: the
-        // green they fill with over light pages too.
-        charging: Rgba::rgb(29, 205, 58),
         low: Rgba::rgb(230, 75, 59),
         level: Rgba::rgb(255, 255, 255),
-        empty: Rgba::rgb(255, 255, 255).with_alpha(94),
-        // Green over black too, as One UI 9 draws it while charging.
-        bolt: Rgba::rgb(29, 205, 58),
+        // As the light theme's, white at 46%.
+        empty: Rgba::rgb(255, 255, 255).with_alpha(117),
     },
     mono_icon: Rgba::rgb(110, 110, 110),
     danger: Rgba::rgb(255, 92, 84),

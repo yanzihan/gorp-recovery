@@ -347,8 +347,8 @@ const BATTERY_PAD_DP: f32 = 2.67;
 const BATTERY_DIGITS_DP: f32 = 9.6;
 /// The bolt inside the pill while the cable is in: how tall it stands, and
 /// the room after it.
-const BATTERY_BOLT_DP: f32 = 7.8;
-const BATTERY_BOLT_GAP_DP: f32 = 1.2;
+const BATTERY_BOLT_DP: f32 = 7.0;
+const BATTERY_BOLT_GAP_DP: f32 = 2.67;
 
 /// A piece of an outline from where the last one ended: a line to a point,
 /// or a cubic through two control points to one.
@@ -419,8 +419,8 @@ const QUICK_BOLT: Contour = (
 );
 
 /// The stock bar's bolt of `kind`, `height` pixels tall, as its own canvas
-/// in the bolt's ink, and how wide it stands: its drawing, held tight.
-fn bolt(t: &Theme, kind: Bolt, height: f32) -> (Canvas, f32) {
+/// in `ink`, and how wide it stands: its drawing, held tight.
+fn bolt(kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
     let (start, pieces) = match kind {
         Bolt::Charging => BOLT,
         Bolt::Quick => QUICK_BOLT,
@@ -446,7 +446,6 @@ fn bolt(t: &Theme, kind: Bolt, height: f32) -> (Canvas, f32) {
         };
     }
     fill.draw_line(from, at(start));
-    let ink = t.pal.battery.bolt;
     let mut art = Canvas::new(w, h);
     fill.for_each_pixel_2d(|px, py, cover| {
         let i = ((py * w + px) * 4) as usize;
@@ -457,9 +456,11 @@ fn bolt(t: &Theme, kind: Bolt, height: f32) -> (Canvas, f32) {
 }
 
 /// The battery ending at `right`, centred on `cy`, as its own canvas, where
-/// it goes, and how wide it stands: One UI 9's pill, the level in it, white
-/// over a charging or low fill and the pill's own ink any other time, and
-/// while the cable is in, the bolt inside its left end.
+/// it goes, and how wide it stands: One UI 9's pill, which is the battery
+/// itself. Its ink fills it from the left as far as the level reaches and
+/// the rest is that ink thinned; the figures stand in the ink the pill's
+/// background is not, and while the cable is in the bolt stands before them,
+/// inside the pill.
 fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32, cy: f32) -> (Canvas, i32, i32, f32) {
     let m = &t.m;
     let ink = t.pal.battery;
@@ -467,9 +468,12 @@ fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32,
     let px = m.dp(BATTERY_DIGITS_DP);
     let text = level.to_string();
     let tw = Canvas::new(1, 1).text_width(&f.strong, &text, px);
+    // The figures are white in the light theme's dark pill, and dark in the
+    // dark theme's light one, as One UI 9 draws them.
+    let digits = if t.dark { Rgba::rgb(0x4d, 0x4d, 0x52) } else { Rgba::rgb(255, 255, 255) };
     let (mark, mark_w) = match bolt_kind {
         Some(kind) => {
-            let (art, w) = bolt(t, kind, m.dp(BATTERY_BOLT_DP));
+            let (art, w) = bolt(kind, m.dp(BATTERY_BOLT_DP), digits);
             (Some((art, w)), w + m.dp(BATTERY_BOLT_GAP_DP))
         }
         None => (None, 0.0),
@@ -480,14 +484,20 @@ fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32,
     let (w, h) = ((right - ox + 1.0).ceil() as u32, (cy + bh / 2.0 - oy + 1.0).ceil() as u32);
     let (x, top, mid) = (left - ox, cy - bh / 2.0 - oy, cy - oy);
     let low = bolt_kind.is_none() && level < LOW_BATTERY;
-    // One UI 9 keeps the pill's colour while the cable is in; only a low
-    // battery reddens it, and the bolt inside tells of the charge.
     let fill = if low { ink.low } else { ink.level };
-    // The level is white in the light theme's dark pill, and dark in the
-    // dark theme's light one, as One UI 9 draws it.
-    let digits = if t.dark { Rgba::rgb(0x4d, 0x4d, 0x52) } else { Rgba::rgb(255, 255, 255) };
     let mut art = Canvas::new(w, h);
-    art.fill_round_rect(x, top, bw, bh, bh / 2.0, fill);
+    art.fill_round_rect(x, top, bw, bh, bh / 2.0, ink.empty);
+    let filled = bw * (level.min(100) as f32 / 100.0);
+    if filled >= bw {
+        art.fill_round_rect(x, top, bw, bh, bh / 2.0, fill);
+    } else if filled > 0.0 {
+        let radius = (bh / 2.0).min(filled / 2.0);
+        art.fill_round_rect(x, top, filled, bh, radius, fill);
+        if filled > bh {
+            // Past the round end the level's edge is square.
+            art.fill_rect(x + bh / 2.0, top, filled - bh / 2.0, bh, fill);
+        }
+    }
     if let Some((mark, _)) = &mark {
         let mark_h = mark.h as f32;
         art.lay(mark, (x + pad).round() as i32, (mid - mark_h / 2.0).round() as i32, 1.0);
@@ -2650,22 +2660,27 @@ mod tests {
             c
         };
         let all = Rect::new(1000.0, 30.0, 180.0, 100.0);
-        // The dark theme's pill is white and its bolt green, either side of
-        // the dark figures inside it.
-        let white = |p: &[u8]| p[0] > 200 && p[1] > 200 && p[2] > 200;
-        let green = |p: &[u8]| p[1] > 120 && p[0] < 100;
-        let pill = ink_box(&draw(None), all, white);
+        // The dark theme's pill is white, thinned where the level misses;
+        // the figures and the bolt share the dark ink.
+        let pill = |p: &[u8]| p[0] > 60 && p[1] > 60 && p[2] > 60;
+        let ink = |p: &[u8]| p[0] < 100 && p[1] < 100 && p[2] < 100;
+        let plain = draw(None);
+        let body = ink_box(&plain, all, pill);
+        let figures = ink_box(&plain, Rect::new(body.0, body.1, body.2 - body.0 + 1.0, body.3 - body.1 + 1.0), ink);
         for (kind, name) in [(Bolt::Charging, "charging"), (Bolt::Quick, "quick")] {
             let c = draw(Some(kind));
-            let lit = ink_box(&c, all, white);
-            assert!((lit.2 - pill.2).abs() <= 1.0, "{name}: the pill still ends where it did: {lit:?} vs {pill:?}");
-            assert!(lit.0 < pill.0 - 5.0, "{name}: the pill grew at its left end for the bolt: {lit:?} vs {pill:?}");
-            let mark = ink_box(&c, all, green);
-            let inside = mark.0 >= lit.0 && mark.2 <= lit.2 && mark.1 >= lit.1 && mark.3 <= lit.3;
-            assert!(inside, "{name}: the bolt stands inside the pill: {mark:?} in {lit:?}");
-            assert!(mark.2 < (lit.0 + lit.2) / 2.0, "{name}: at its left end: {mark:?}");
-            let (h, mid) = (mark.3 - mark.1, (mark.1 + mark.3) / 2.0);
-            assert!((h - t.m.dp(BATTERY_BOLT_DP)).abs() <= 1.5 && (mid - t.m.status_cy).abs() <= 1.0, "{name}: as tall as the pill's figures, centred: {mark:?}");
+            let lit = ink_box(&c, all, pill);
+            assert!((lit.2 - body.2).abs() <= 1.0, "{name}: the pill still ends where it did: {lit:?} vs {body:?}");
+            assert!(lit.0 < body.0 - 5.0, "{name}: the pill grew at its left end for the bolt: {lit:?} vs {body:?}");
+            // The pill's own antialiased edge is as dark as the ink, so the
+            // marks are looked for well inside it.
+            let inner = Rect::new(lit.0 + 8.0, lit.1 + 7.0, lit.2 - lit.0 - 16.0, lit.3 - lit.1 - 14.0);
+            let marks = ink_box(&c, inner, ink);
+            let inside = marks.0 >= lit.0 && marks.2 <= lit.2 && marks.1 >= lit.1 && marks.3 <= lit.3;
+            assert!(inside, "{name}: the bolt and figures stand inside the pill: {marks:?} in {lit:?}");
+            assert!(marks.0 < figures.0 - 5.0, "{name}: the bolt stands before the figures: {marks:?} vs {figures:?}");
+            let (h, mid) = (marks.3 - marks.1, (marks.1 + marks.3) / 2.0);
+            assert!((h - 21.0).abs() <= 2.0 && (mid - t.m.status_cy).abs() <= 1.0, "{name}: as tall as the figures, centred: {marks:?}");
         }
     }
 
@@ -2740,20 +2755,28 @@ mod tests {
     }
 
     #[test]
-    fn the_battery_is_one_ui_9s_pill_with_its_level_in_white() {
+    fn the_battery_is_one_ui_9s_pill_filled_as_far_as_its_level_reaches() {
         let f = crate::font::bundled();
         let t = Theme::light(1200, 2608, 3.0);
         let ink = t.pal.battery;
         let (right, cy) = (1000.0, 77.0);
-        let rgba = |c: Rgba| [c.r, c.g, c.b, c.a];
-        // A pixel inside the pill, clear of its rounded ends and digits.
+        let alpha = |art: &(Canvas, i32, i32, f32), x: f32| pixel(art, x, cy)[3];
+        // Half full: the ink fills the pill's left end and thins beyond it.
         let half = battery(&t, &f, 50, None, right, cy);
-        assert_eq!(pixel(&half, right - 4.0, cy), rgba(ink.level), "the pill is its level's colour");
+        let left = right - half.3;
+        let filled = alpha(&half, left + 3.0);
+        assert!(filled > ink.empty.a + 30, "the level fills from the left: {filled}");
+        assert_eq!(alpha(&half, right - 4.0), ink.empty.a, "and the rest is the ink thinned");
+        // Full: the level reaches the pill's end.
+        let full = battery(&t, &f, 100, None, right, cy);
+        assert_eq!(alpha(&full, right - 4.0), filled, "a full battery fills the pill whole");
+        // The bolt stands inside the pill, which grows for it.
         let charging = battery(&t, &f, 50, Some(Bolt::Charging), right, cy);
-        assert_eq!(pixel(&charging, right - 4.0, cy), rgba(ink.level), "the cable in leaves the pill its colour, as One UI 9 does");
-        assert!(charging.3 > half.3, "the bolt stands inside the pill, which grows for it: {}..{}", half.3, charging.3);
+        assert!(charging.3 > half.3 + 10.0, "the bolt widens the pill: {}..{}", half.3, charging.3);
+        // Low and unplugged, the fill reddens.
         let low = battery(&t, &f, 15, None, right, cy);
-        assert_eq!(pixel(&low, right - 4.0, cy), rgba(ink.low), "low and unplugged fills red");
+        let p = pixel(&low, right - low.3 + 3.0, cy);
+        assert!(p[0] > 150 && p[1] < 100 && p[2] < 100, "low and unplugged fills red: {p:?}");
         // The level is written white in the pill.
         let mut white = 0;
         for y in (cy - 18.0) as i32..(cy + 18.0) as i32 {

@@ -195,6 +195,36 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
+        // The status bar's battery through its levels and both themes, on
+        // the Flip4's own 1080 by 2640, for the figures to be measured.
+        Some("--battery") => {
+            let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
+            let (w, h) = (b4q.display.width, b4q.display.height);
+            let ppd = b4q.display.density as f32 / 160.0;
+            let states = [
+                ("05", None),
+                ("30", Some(Bolt::Charging)),
+                ("55", Some(Bolt::Charging)),
+                ("80", None),
+                ("100", None),
+            ];
+            for dark in [false, true] {
+                let t = if dark { Theme::dark(w, h, ppd) } else { Theme::light(w, h, ppd) };
+                let strip = (t.m.status_cy * 2.0).ceil() as u32 + 8;
+                let mut c = Canvas::filled(w, strip * states.len() as u32, t.pal.bg);
+                for (k, (level, bolt)) in states.iter().enumerate() {
+                    let mut row = Canvas::filled(w, strip, t.pal.bg);
+                    let bar = Bar { clock: "12:34", battery: Some((level.parse()?, *bolt)), wlan: None, data: None, temp: None };
+                    widgets::status_bar(&mut row, &t, &fonts, &bar, t.pal.status);
+                    c.lay(&row, 0, (k as u32 * strip) as i32, 1.0);
+                }
+                let name = if dark { "battery-dark.png" } else { "battery-light.png" };
+                let path = out.join(name);
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         // The home and settings pages on the Flip4, at the size its One UI 9
         // shows them: 1080 pixels wide at 480 dpi.
         Some("--b4q") => {

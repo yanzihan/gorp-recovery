@@ -12,7 +12,9 @@ impl App {
         let battery = info.battery.as_ref();
         Bar {
             clock,
-            battery: battery.map(|b| (b.level, b.charging().then_some(if b.quick { Bolt::Quick } else { Bolt::Charging }))),
+            // The bolt stands inside the pill while the charger charges, and
+            // goes once the battery is full, as One UI 9 keeps it.
+            battery: battery.map(|b| (b.level, (b.charge == gorp_info::Charge::Charging).then_some(if b.quick { Bolt::Quick } else { Bolt::Charging }))),
             wlan: self.wlan_mark(),
             data: match self.state.data {
                 Data::Erased => None,
