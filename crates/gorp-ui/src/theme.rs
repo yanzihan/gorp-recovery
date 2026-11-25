@@ -236,9 +236,10 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
     }
 }
 
-// Sampled from the stock Settings on a Galaxy S20+ 5G.
+// Sampled from the stock Settings on the Flip4's One UI 9, the cards and
+// the page they stand on taken from a capture of it.
 const LIGHT: Palette = Palette {
-    bg: Rgba::rgb(243, 243, 243),
+    bg: Rgba::rgb(243, 243, 245),
     // One UI 9's settings cards, a hair off white.
     card: Rgba::rgb(252, 252, 255),
     text: Rgba::rgb(0, 0, 0),
