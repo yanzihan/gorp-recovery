@@ -277,44 +277,49 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
 }
 
 // The network's marks in the status bar, as One UI 9 draws them, in dp: the
-// fan's size and how far above the bar's middle it stands; the two arrows at
-// its lower right, each their width and height, the room between them, how
-// far below the middle they sit, and how round their corners are.
-const FAN_GLYPH_DP: f32 = 17.0;
-const FAN_LIFT_DP: f32 = 1.0;
-const ARROW_W_DP: f32 = 5.0;
+// fan's point, the dot under it and the three bands over it, which sit this
+// far from the point either side of straight up; and the two arrows at the
+// fan's lower right, each their width and height, the room between them, how
+// far below the bar's middle they sit, and how round their corners are.
+const FAN_HALF: f32 = std::f32::consts::FRAC_PI_4;
+const FAN_POINT_DP: f32 = 4.4;
+const FAN_DOT_DP: f32 = 1.5;
+const FAN_BANDS: [(f32, f32); 3] = [(3.4, 5.2), (6.4, 8.2), (9.4, 11.2)];
+const ARROW_W_DP: f32 = 5.4;
 const ARROW_H_DP: f32 = 4.7;
-const ARROW_GAP_DP: f32 = 0.4;
+const ARROW_GAP_DP: f32 = 0.3;
 const ARROW_DROP_DP: f32 = 2.4;
 const ARROW_ROUND_DP: (f32, f32) = (0.7, 0.45);
-const ARROW_STEM_DP: f32 = 1.4;
+const ARROW_STEM_DP: f32 = 1.5;
 
 /// The network joined, left of `right` and on the bar's middle `cy`: the
-/// fan, lit once a network is joined, and the arrows out and in side by
-/// side at its lower right, each lit while data goes that way. Returns
-/// where it starts.
+/// fan, its bands lit as far as the signal reaches, and the arrows out and
+/// in side by side at its lower right, each lit while data goes that way.
+/// Returns where it starts.
 fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: Rgba) -> f32 {
     let m = &t.m;
     let dim = t.pal.battery.empty;
-    let (fan, aw, ah) = (m.dp(FAN_GLYPH_DP), m.dp(ARROW_W_DP), m.dp(ARROW_H_DP));
-    let gap = m.dp(ARROW_GAP_DP);
-    let fx = right - (fan / 2.0 + aw * 2.0 + gap);
-    icons::glyph(c, Icon::Wlan, fx, cy - m.dp(FAN_LIFT_DP), fan, if w.level > 0 { ink } else { dim });
-    // The arrows, side by side under the fan's right, a stem with its head:
+    let (aw, gap) = (m.dp(ARROW_W_DP), m.dp(ARROW_GAP_DP));
+    let ax = right - (aw * 2.0 + gap);
+    let (fx, fy) = (ax, cy + m.dp(FAN_POINT_DP));
+    c.fill_circle(fx, fy, m.dp(FAN_DOT_DP), ink);
+    for (k, (from, to)) in FAN_BANDS.iter().enumerate() {
+        c.fill_sector(fx, fy, m.dp(*from), m.dp(*to), FAN_HALF, if w.level as usize > k { ink } else { dim });
+    }
+    // The arrows, side by side under the fan's right, a stem under a head:
     // out first, then in.
-    let (ax, top) = (fx + m.dp(0.7), cy + m.dp(ARROW_DROP_DP) - ah / 2.0);
+    let (ah, top) = (m.dp(ARROW_H_DP), cy + m.dp(ARROW_DROP_DP) - m.dp(ARROW_H_DP) / 2.0);
     let (tip, corner) = (m.dp(ARROW_ROUND_DP.0), m.dp(ARROW_ROUND_DP.1));
     let (head, stem) = (ah * 0.55, m.dp(ARROW_STEM_DP));
     for (at, out) in [(ax, true), (ax + aw + gap, false)] {
-        let lit = if out { w.sending } else { w.receiving };
-        let color = if lit { ink } else { dim };
+        let color = if out { if w.sending { ink } else { dim } } else if w.receiving { ink } else { dim };
         let (mid, x0, x1) = (at + aw / 2.0, at, at + aw);
         let (point, base) = if out { (top + ah, top + ah - head) } else { (top, top + head) };
         round_triangle(c, [(x0, base), (x1, base), (mid, point)], [corner, corner, tip], color);
         let (from, to) = if out { (top + m.dp(0.2), base + 0.5) } else { (point + 0.5, top + ah - m.dp(0.2)) };
         c.line(mid, from, mid, to, stem, color);
     }
-    fx - fan / 2.0
+    fx - m.dp(FAN_BANDS[2].1) * FAN_HALF.sin()
 }
 
 /// A triangle with each corner rounded to its own radius in `radii`.
@@ -857,12 +862,13 @@ pub fn search_pill(t: &Theme, f: &Fonts, hint: &str) -> (Canvas, Rect) {
     }
     c.fill_round_rect(r.x, r.y, r.w, r.h, r.h / 2.0, t.pal.pill);
     let cy = r.y + r.h / 2.0;
-    // The magnifier at its left end, and what it searches under.
-    let (icx, icy, ring, sw) = (r.x + m.dp(27.3), cy - m.dp(1.0), m.dp(7.3), m.dp(1.9));
-    c.stroke_circle(icx, icy, ring, sw, t.pal.search_icon);
+    // The magnifier at its left end, and what it searches under: One UI 9's
+    // ring, thin and small, its handle a little past it.
+    let (icx, ring, sw) = (r.x + m.dp(25.2), m.dp(6.2), m.dp(1.3));
+    c.stroke_circle(icx, cy, ring, sw, t.pal.search_icon);
     let k = ring * std::f32::consts::FRAC_1_SQRT_2;
-    c.line(icx + k, icy + k, icx + m.dp(11.3), icy + m.dp(11.0), sw, t.pal.search_icon);
-    c.text_vc(&f.heading, hint, r.x + m.dp(45.7), cy, m.dp(18.3), t.pal.placeholder, None);
+    c.line(icx + k, cy + k, icx + m.dp(8.4), cy + m.dp(8.2), sw, t.pal.search_icon);
+    c.text_vc(&f.heading, hint, r.x + m.dp(45.7), cy, m.dp(17.0), t.pal.placeholder, None);
     (c, r)
 }
 
