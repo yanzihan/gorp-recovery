@@ -287,8 +287,10 @@ const FAN_DOT_DP: f32 = 1.5;
 const FAN_BANDS: [(f32, f32); 3] = [(3.4, 5.2), (6.4, 8.2), (9.4, 11.2)];
 const ARROW_W_DP: f32 = 5.4;
 const ARROW_H_DP: f32 = 4.7;
-const ARROW_GAP_DP: f32 = 0.3;
-const ARROW_DROP_DP: f32 = 2.4;
+const ARROW_GAP_DP: f32 = 0.1;
+/// The room between the fan's point and the arrows' left edge.
+const FAN_ARROW_GAP_DP: f32 = 2.0;
+const ARROW_DROP_DP: f32 = 4.0;
 const ARROW_ROUND_DP: (f32, f32) = (0.7, 0.45);
 const ARROW_STEM_DP: f32 = 1.5;
 
@@ -301,7 +303,7 @@ fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: 
     let dim = t.pal.battery.empty;
     let (aw, gap) = (m.dp(ARROW_W_DP), m.dp(ARROW_GAP_DP));
     let ax = right - (aw * 2.0 + gap);
-    let (fx, fy) = (ax, cy + m.dp(FAN_POINT_DP));
+    let (fx, fy) = (ax - m.dp(FAN_ARROW_GAP_DP), cy + m.dp(FAN_POINT_DP));
     c.fill_circle(fx, fy, m.dp(FAN_DOT_DP), ink);
     for (k, (from, to)) in FAN_BANDS.iter().enumerate() {
         c.fill_sector(fx, fy, m.dp(*from), m.dp(*to), FAN_HALF, if w.level as usize > k { ink } else { dim });
