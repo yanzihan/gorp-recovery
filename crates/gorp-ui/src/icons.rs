@@ -23,6 +23,12 @@ pub enum Icon {
     /// A ring running back round to where it started, with a clock's
     /// hands inside.
     Restore,
+    /// The information sign: a dot over a stem, as One UI 9's about phone
+    /// draws it.
+    Info,
+    /// A ring running forward round to where it started, an arrow at its
+    /// head: what updates.
+    Update,
     /// A memory card, its corner cut and its contacts along its top.
     Mount,
     /// A bin with two slots cut in it, its lid and the lid's handle.
@@ -150,6 +156,20 @@ const RESTORE: &[Part] = &[
     add(Shape::Fill("M4.95,9.2L10.65,9.55L7.95,13.95Z")),
     add(Shape::Line("M4.95,9.2L10.65,9.55L7.95,13.95Z", 1.0)),
     add(Shape::Line("M14.9,10.2V14.3L17.6,15.9", 2.1)),
+];
+
+const INFO: &[Part] = &[
+    // The dot, and the stem under it.
+    add(Shape::Fill("M16.17,5.55A2.17,2.17 0 1 1 11.83,5.55A2.17,2.17 0 1 1 16.17,5.55Z")),
+    add(Shape::Fill("M12.35,11.85A1.65,1.65 0 0 1 15.65,11.85V21.55A1.65,1.65 0 0 1 12.35,21.55Z")),
+];
+
+const UPDATE: &[Part] = &[
+    // The ring, open at the upper right, and the arrow running forward out
+    // of the opening.
+    add(Shape::Line("M19.75,11.1A7.3,7.3 0 1 0 19.7,17.6", 2.3)),
+    add(Shape::Fill("M23.05,9.2L17.35,9.55L20.05,13.95Z")),
+    add(Shape::Line("M23.05,9.2L17.35,9.55L20.05,13.95Z", 1.0)),
 ];
 
 const MOUNT: &[Part] = &[
@@ -338,6 +358,8 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
         Icon::Install => (INSTALL, 1.0),
         Icon::Backup => (BACKUP, 1.0),
         Icon::Restore => (RESTORE, 1.0),
+        Icon::Info => (INFO, 1.0),
+        Icon::Update => (UPDATE, 1.0),
         Icon::Mount => (MOUNT, 1.0),
         Icon::Wipe => (WIPE, 1.0),
         Icon::Gear => (GEAR, 1.0),
@@ -475,10 +497,12 @@ fn path(d: &str) -> tiny_skia::Path {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 21] = [
+    const ALL: [Icon; 23] = [
         Icon::Install,
         Icon::Backup,
         Icon::Restore,
+        Icon::Info,
+        Icon::Update,
         Icon::Mount,
         Icon::Wipe,
         Icon::Gear,

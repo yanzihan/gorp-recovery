@@ -58,7 +58,7 @@ impl App {
             Ok(newest) => GorpCheck::Answered(newest),
             Err(why) => GorpCheck::Failed(why),
         };
-        if matches!(self.screen(), Screen::Settings | Screen::GorpUpdate) {
+        if matches!(self.screen(), Screen::Home | Screen::GorpUpdate) {
             self.refresh();
         }
     }
@@ -106,10 +106,18 @@ mod tests {
         }
     }
 
+    /// The home page scrolled to its foot, where the update and about rows
+    /// stand.
+    fn at_foot(app: &mut App, f: &Fonts, i: &DeviceInfo, now: u64) {
+        let t = app.theme();
+        let foot = (app.frame(f, i).height(&t) - H as f32).max(0.0);
+        scroll_to(app, f, foot, now);
+    }
+
     #[test]
     fn gorp_updates_from_its_newest_release_and_its_page_stays_until_the_build_is_in() {
         let (f, i) = (fonts(), info());
-        let mut app = App::new(Screen::Settings, W, H, PPD);
+        let mut app = App::new(Screen::Home, W, H, PPD);
         app.refresh();
         let offered = |app: &mut App| app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Open(Screen::GorpUpdate));
         assert!(!offered(&mut app), "a phone whose WLAN the recovery does not bring up");
@@ -118,6 +126,7 @@ mod tests {
         assert!(!offered(&mut app), "a phone that keeps no recovery partition");
         app.state.recovery_partitions = true;
         app.refresh();
+        at_foot(&mut app, &f, &i, 0);
         assert!(tap(&mut app, &f, &i, Action::Open(Screen::GorpUpdate)).is_empty(), "nothing is asked without a network");
         assert!(tap(&mut app, &f, &i, Action::CheckGORP).is_empty());
         assert_eq!(app.screen(), Screen::Wlan, "asking takes a network, which the WLAN page joins");
@@ -146,25 +155,28 @@ mod tests {
         app.gorp_ended(GorpEnd::Updated, 3000);
         assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::Recovery), 5000), vec![Effect::Reboot(Target::Recovery)]);
         app.key(Key::Back, 5100);
-        assert_eq!(app.screen(), Screen::Settings);
+        assert_eq!(app.screen(), Screen::Home);
     }
 
     #[test]
     fn the_gorp_page_asks_github_as_it_opens_once_a_network_is_joined() {
         let (f, i) = (fonts(), info());
-        let mut app = App::new(Screen::Settings, W, H, PPD);
+        let mut app = App::new(Screen::Home, W, H, PPD);
         app.state.wlan = Some(connected("GORP"));
         app.state.recovery_partitions = true;
         app.refresh();
+        at_foot(&mut app, &f, &i, 0);
         assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::GorpUpdate)), vec![Effect::CheckGORP]);
         app.gorp_checked(Err(Unanswered::Failed("GitHub answered 403 Forbidden: API rate limit exceeded".into())));
         app.key(Key::Back, 0);
+        at_foot(&mut app, &f, &i, 0);
         assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::GorpUpdate)), vec![Effect::CheckGORP], "a failed check is tried again");
         app.gorp_checked(Ok(gorp_newest(false)));
         assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == Action::UpdateGORP), "nothing newer to update to");
         assert_eq!(tap(&mut app, &f, &i, Action::CheckGORP), vec![Effect::CheckGORP], "and can be asked for again without leaving the page");
         app.gorp_checked(Ok(gorp_newest(false)));
         app.key(Key::Back, 0);
+        at_foot(&mut app, &f, &i, 0);
         assert!(tap(&mut app, &f, &i, Action::Open(Screen::GorpUpdate)).is_empty(), "an answer heard is not asked again");
     }
 }

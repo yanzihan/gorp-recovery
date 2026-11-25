@@ -268,8 +268,25 @@ pub fn home(cx: &Ctx) -> Frame {
         Action::Open(Screen::Settings),
         Action::Open(Screen::Reboot),
     ]));
+    // What the recovery is and what it updates to, by themselves at the
+    // foot of the page.
+    y = system.bottom + t.m.card_gap;
+    let mut rows = Vec::new();
+    let mut opens = Vec::new();
+    if cx.state.offers(Screen::GorpUpdate) {
+        let row = Row::new(l.pick(GORP_UPDATE)).icon(BLUE, Icon::Update);
+        rows.push(match gorp_value(cx) {
+            Some(value) => row.trail(Trail::Value(value)),
+            None => row,
+        });
+        opens.push(Action::Open(Screen::GorpUpdate));
+    }
+    rows.push(Row::new(l.pick(ABOUT)).icon(PURPLE, Icon::Info).trail(Trail::Value(VERSION)));
+    opens.push(Action::Open(Screen::About));
+    let about = widgets::list(&mut c, t, f, y, &rows);
+    out.extend(hits(&about.rows, &opens));
     // The page keeps the pill's strip clear under its end.
-    let height = fitted(t, system.bottom + dock.canvas.h as f32);
+    let height = fitted(t, about.bottom + dock.canvas.h as f32);
     Frame { back: false, dock: Some(dock), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
 }
 
@@ -314,20 +331,7 @@ pub fn settings(cx: &Ctx) -> Frame {
     y = widgets::section(&mut c, t, f, y, l.pick(["调试", "偵錯", "Debugging"]));
     let debug = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(TERMINAL)).icon(SLATE, Icon::Terminal)]);
     out.extend(hits(&debug.rows, &[Action::Open(Screen::Terminal)]));
-    y = widgets::section(&mut c, t, f, debug.bottom, l.pick(["关于", "關於", "About"]));
-    let mut rows = vec![Row::new(l.pick(ABOUT)).trail(Trail::Value(VERSION))];
-    let mut opens = vec![Action::Open(Screen::About)];
-    if s.offers(Screen::GorpUpdate) {
-        let row = Row::new(l.pick(GORP_UPDATE));
-        rows.push(match gorp_value(cx) {
-            Some(value) => row.trail(Trail::Value(value)),
-            None => row,
-        });
-        opens.push(Action::Open(Screen::GorpUpdate));
-    }
-    let about = widgets::list(&mut c, t, f, y, &rows);
-    out.extend(hits(&about.rows, &opens));
-    Frame::new(t, fit(c, t, about.bottom), out, l.pick(SETTINGS), top)
+    Frame::new(t, fit(c, t, debug.bottom), out, l.pick(SETTINGS), top)
 }
 
 /// What the settings page says beside its GORP update entry: an update

@@ -203,7 +203,7 @@ fn main() -> Result<()> {
             let ppd = b4q.display.density as f32 / 160.0;
             let states = [
                 ("05", None),
-                ("30", Some(Bolt::Charging)),
+                ("50", None),
                 ("55", Some(Bolt::Charging)),
                 ("80", None),
                 ("100", None),
@@ -245,6 +245,10 @@ fn main() -> Result<()> {
                 app.state.lang = lang;
                 app.state.dark = dark;
                 app.state.data = Data::Open;
+                // The Flip4's recovery brings its WLAN up and keeps a
+                // recovery partition, so the page offers GORP's update.
+                app.state.wlan = Some(Wlan::default());
+                app.state.recovery_partitions = true;
                 let path = out.join(format!("{name}.png"));
                 write_png(&path, &whole_page(&mut app, &fonts, &info))?;
                 println!("wrote {}", path.display());
