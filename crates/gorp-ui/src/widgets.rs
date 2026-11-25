@@ -291,8 +291,10 @@ const ARROW_GAP_DP: f32 = 0.05;
 /// The room between the fan's point and the arrows' left edge.
 const FAN_ARROW_GAP_DP: f32 = 1.8;
 const ARROW_DROP_DP: f32 = 3.0;
-const ARROW_ROUND_DP: (f32, f32) = (0.7, 0.45);
+const ARROW_ROUND_DP: (f32, f32) = (0.2, 0.45);
 const ARROW_STEM_DP: f32 = 1.4;
+/// How much a pointed end's ink falls short of a stem's, in dp.
+const ARROW_TIP_SHORT_DP: f32 = 0.3;
 
 /// The network joined, left of `right` and on the bar's middle `cy`: the
 /// fan, its bands lit as far as the signal reaches, and the arrows out and
@@ -319,6 +321,10 @@ fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: 
     let cap = stem / 2.0;
     for (at, out) in [(ax, true), (ax + aw + gap, false)] {
         let color = if out { if w.sending { ink } else { dim } } else if w.receiving { ink } else { dim };
+        // A point's ink starts a pixel in from where a stem's does, so the
+        // one going in, its head at the top, is lifted by that much for the
+        // two to read level.
+        let top = if out { top } else { top - m.dp(ARROW_TIP_SHORT_DP) };
         let (mid, x0, x1) = (at + aw / 2.0, at, at + aw);
         let (point, base) = if out { (top + ah, top + ah - head) } else { (top, top + head) };
         round_triangle(c, [(x0, base), (x1, base), (mid, point)], [corner, corner, tip], color);
