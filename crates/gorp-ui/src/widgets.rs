@@ -1116,15 +1116,15 @@ pub fn caret_over(at: Rect, draw: impl FnOnce(&mut Canvas, f32, f32)) -> Caret {
 /// above (or the content top for the first section). Returns the next card top.
 pub fn section(c: &mut Canvas, t: &Theme, f: &Fonts, prev_bottom: f32, label: &str) -> f32 {
     let m = &t.m;
-    let ink_top = prev_bottom + m.section_label_top;
-    c.text_top(&f.label, label, m.margin + m.inner, ink_top, m.label_px, t.pal.section, None);
-    prev_bottom + m.section_block
+    let _ = (c, f, label);
+    // One UI 9 keeps no caption over its cards: one card follows another
+    // with the room between cards, and nothing over it.
+    prev_bottom + m.card_gap
 }
 
 /// First section on a page, directly under the content top.
 pub fn section_first(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, label: &str) -> f32 {
-    let m = &t.m;
-    section(c, t, f, top - m.section_label_top + m.dp(2.0), label)
+    section(c, t, f, top, label)
 }
 
 /// Grey explanatory text below a card, wrapped to the content width.
@@ -2117,13 +2117,18 @@ const NOTES_PITCH: f32 = 18.0;
 /// the WLAN page's「刷新」: where the word can be touched.
 pub fn section_action(c: &mut Canvas, t: &Theme, f: &Fonts, prev_bottom: f32, label: &str, action: &str) -> (f32, Rect) {
     let m = &t.m;
-    let y = section(c, t, f, prev_bottom, label);
-    let ink_top = prev_bottom + m.section_label_top;
+    // A list's own header, not a card's caption: the name of what is listed
+    // on the left and what refreshes it on the right, on a row of their own
+    // above the list so a touch on one never lands in the other.
+    let top = prev_bottom + m.card_gap / 2.0;
+    let h = m.label_px + m.dp(26.0);
+    let ink_top = top + (h - m.label_px) / 2.0;
+    c.text_top(&f.label, label, m.margin + m.inner, ink_top, m.label_px, t.pal.section, None);
     let w = c.text_width(&f.label, action, m.label_px);
     let x = m.w as f32 - m.margin - m.inner - w;
     c.text_top(&f.label, action, x, ink_top, m.label_px, t.pal.accent, None);
     let reach = m.dp(12.0);
-    (y, Rect::new(x - reach, ink_top - reach, w + reach + m.margin + m.inner, m.label_px + reach * 2.0))
+    (top + h + m.dp(6.0), Rect::new(x - reach, top, w + reach + m.margin + m.inner, h))
 }
 
 /// Centred lettering with its cap line at `cap_top`, as ink whose colour

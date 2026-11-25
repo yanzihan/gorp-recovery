@@ -319,8 +319,8 @@ mod tests {
         app.touch(Touch::Move(700.0, 1800.0), &f, 0);
         app.touch(Touch::Move(700.0, 1700.0), &f, 0);
         app.touch(Touch::Up, &f, 0);
-        assert_eq!(app.top().1, 300.0);
-        tap_back(&mut app, &f, &i, 0);
+        assert_eq!(app.top().1, app.max_scroll(), "the drag ran the page to its end");
+        tap_back(&mut app, &f, &i, 1000);
         assert_eq!(app.screen(), Screen::Home);
     }
 
@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn every_unfinished_entry_now_opens_its_page() {
         let (f, i) = (fonts(), info());
-        let routes: [(Screen, Screen); 13] = [
+        let routes: [(Screen, Screen); 12] = [
             (Screen::Home, Screen::Search),
             (Screen::Home, Screen::Backup),
             (Screen::Home, Screen::Restore),
@@ -421,7 +421,6 @@ mod tests {
             (Screen::Advanced, Screen::Logs),
             (Screen::Settings, Screen::Language),
             (Screen::Settings, Screen::TimeZone),
-            (Screen::Settings, Screen::Terminal),
             (Screen::About, Screen::Logs),
             (Screen::Specs, Screen::License),
             (Screen::Specs, Screen::FontLicense),

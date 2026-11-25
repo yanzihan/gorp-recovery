@@ -323,7 +323,7 @@ impl Editor {
 /// saying where the file is, which stands as a page's first section does.
 pub fn layout(t: &Theme, f: &Fonts) -> Layout {
     let m = &t.m;
-    term::layout(t, f, m.content_top - m.section_label_top + m.dp(2.0) + m.section_block)
+    term::layout(t, f, m.content_top + m.card_gap)
 }
 
 /// Draw where the file is as the caption over the card: a path too long
@@ -538,7 +538,7 @@ mod tests {
         let f = crate::font::bundled();
         let mut c = Canvas::new(t.m.w, t.m.h);
         let l = layout(&t, &f);
-        assert_eq!(widgets::section_first(&mut c, &t, &f, t.m.content_top, "/a"), l.card.y);
+        assert_eq!(widgets::section_first(&mut c, &t, &f, t.m.content_top, "/a"), t.m.content_top + t.m.card_gap);
         caption(&mut c, &t, &f, &"/very/long".repeat(40));
         let mut ed = Editor::new("/system/build.prop".into(), "ro.a=1\n", l.cols as usize, l.rows as usize);
         let caret = draw(&mut c, &t, &f, &l, &ed).expect("the cursor is in view");

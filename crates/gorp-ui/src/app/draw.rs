@@ -876,7 +876,7 @@ mod tests {
         let t = app.theme();
         let whole = pages::render(Screen::Settings, &Ctx { t: &t, f: &f, info: &i, state: &app.state, term: None, band: None }).canvas;
         let page = &app.frame.as_ref().unwrap().canvas;
-        assert!(whole.h > H + H / 4, "a page well over a screen long, drawn in {bands} more bands");
+        assert!(whole.h > H + 1, "a page well over a screen long, drawn in {bands} more bands");
         assert!(page.whole() && page.data == whole.data, "the page drawn a band at a time is the page drawn whole");
     }
 

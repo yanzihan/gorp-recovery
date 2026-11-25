@@ -169,6 +169,7 @@ pub(super) fn flick(app: &mut App, f: &Fonts, start: u64, step: f32) -> u64 {
 /// margin, clear of the sliders, which a finger landing on moves
 /// instead of the page.
 pub(super) fn scroll_to(app: &mut App, f: &Fonts, to: f32, now: u64) {
+    let to = to.min(app.max_scroll());
     let (from, x) = (app.top().1, app.theme().m.margin / 2.0);
     app.touch(Touch::Down(x, 2400.0), f, now);
     app.touch(Touch::Move(x, 2300.0), f, now + 200);

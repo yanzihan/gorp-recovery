@@ -367,6 +367,7 @@ mod tests {
         let nearby = vec![network("GORP", -34, Security::Psk), network("GORP-Open", -72, Security::Open)];
         app.state.wlan = Some(Wlan { power: Power::On, networks: nearby, joined: None });
         app.act(Action::Open(Screen::Wlan), 0);
+        app.frame(&f, &i);
         assert_eq!(tap(&mut app, &f, &i, Action::Rescan), vec![Effect::ScanWlan]);
         tap(&mut app, &f, &i, Action::NetworkDetails(1));
         assert_eq!(app.screen(), Screen::WlanNetwork);
