@@ -428,7 +428,7 @@ const MARK_GAP_DP: f32 = 4.33;
 
 // The data partition's lock, in dp: how tall One UI 9's padlock stands in
 // the bar.
-const LOCK_MARK_DP: f32 = 12.5;
+const LOCK_MARK_DP: f32 = 15.0;
 
 /// The data partition's lock in `ink`, shut, or open with its shackle risen
 /// off the body, ending at `right` on the bar's middle `cy`: One UI 9's own
