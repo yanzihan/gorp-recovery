@@ -18,6 +18,7 @@ pub mod search;
 pub mod settings;
 pub mod sprite;
 pub mod surface;
+pub mod wlan_icon;
 pub mod term;
 pub mod theme;
 pub mod widgets;

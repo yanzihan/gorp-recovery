@@ -7,6 +7,7 @@ use crate::icons::{self, Icon};
 use crate::lang::Lang;
 use crate::sprite::Sprite;
 use crate::theme::Theme;
+use crate::wlan_icon;
 use std::f32::consts::FRAC_PI_4;
 
 /// Where a drawn card ends and where each of its rows lies, for hit testing.
@@ -240,6 +241,9 @@ pub struct WlanMark {
     pub sending: bool,
     pub speed: String,
     pub unit: &'static str,
+    /// Which generation of Wi-Fi the link is, where the supplicant says:
+    /// the small figure One UI 9 puts over the mark's arrows.
+    pub generation: Option<u8>,
 }
 
 /// Below this level the battery fills red while the cable is out.
@@ -266,7 +270,9 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     let gap = m.dp(MARK_GAP_DP);
     let mut left = right;
     if let Some(w) = &bar.wlan {
-        left = wlan_mark(c, t, w, right, cy, ink);
+        // The mark stands a mark's gap off the battery, as every mark on the
+        // bar stands off the one right of it.
+        left = wlan_mark(c, t, f, w, right - gap, cy, ink) - gap;
     }
     if let Some(open) = bar.data {
         left -= gap + lock_mark(c, t, open, left - gap, cy, ink);
@@ -276,99 +282,40 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     }
 }
 
-// The network's marks in the status bar, as One UI 9 draws them, in dp: the
-// fan's point, the dot under it and the three bands over it, which sit this
-// far from the point either side of straight up; and the two arrows at the
-// fan's lower right, each their width and height, the room between them, how
-// far below the bar's middle they sit, and how round their corners are.
-const FAN_HALF: f32 = std::f32::consts::FRAC_PI_4;
-const FAN_POINT_DP: f32 = 4.4;
-const FAN_DOT_DP: f32 = 1.4;
-const FAN_BANDS: [(f32, f32); 3] = [(3.2, 4.9), (6.0, 7.7), (8.8, 10.5)];
-const ARROW_W_DP: f32 = 5.0;
-const ARROW_H_DP: f32 = 4.3;
-const ARROW_GAP_DP: f32 = 0.05;
-/// The room between the fan's point and the arrows' left edge.
-const FAN_ARROW_GAP_DP: f32 = 1.8;
-const ARROW_DROP_DP: f32 = 3.0;
-const ARROW_ROUND_DP: (f32, f32) = (0.2, 0.45);
-const ARROW_STEM_DP: f32 = 1.4;
-/// How much a pointed end's ink falls short of a stem's, in dp.
-const ARROW_TIP_SHORT_DP: f32 = 0.3;
+// The network's mark in the status bar, as One UI 9 draws it: the mark's
+// own box a dp across, the figure saying which generation of Wi-Fi over its
+// arrows where and how big, and the room between the mark and the battery.
+const WLAN_ICON_DP: f32 = 15.67;
+const WLAN_GEN_DP: f32 = 5.2;
+const WLAN_GEN_X_DP: f32 = 12.8;
+const WLAN_GEN_Y_DP: f32 = 2.2;
 
-/// The network joined, left of `right` and on the bar's middle `cy`: the
-/// fan, its bands lit as far as the signal reaches, and the arrows out and
-/// in side by side at its lower right, each lit while data goes that way.
-/// Returns where it starts.
-fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: Rgba) -> f32 {
+/// The network joined, left of `right` and on the bar's middle `cy`: One UI
+/// 9's own mark, its bands lit as far as the signal reaches and the arrows
+/// out and in as data goes that way, with the link's generation over the
+/// arrows where the supplicant tells it. Returns where it starts.
+fn wlan_mark(c: &mut Canvas, t: &Theme, f: &Fonts, w: &WlanMark, right: f32, cy: f32, ink: Rgba) -> f32 {
     let m = &t.m;
     let dim = t.pal.battery.empty;
-    let (aw, gap) = (m.dp(ARROW_W_DP), m.dp(ARROW_GAP_DP));
-    let ax = right - (aw * 2.0 + gap);
-    let (fx, fy) = (ax - m.dp(FAN_ARROW_GAP_DP), cy + m.dp(FAN_POINT_DP));
-    c.fill_circle(fx, fy, m.dp(FAN_DOT_DP), ink);
-    for (k, (from, to)) in FAN_BANDS.iter().enumerate() {
-        c.fill_sector(fx, fy, m.dp(*from), m.dp(*to), FAN_HALF, if w.level as usize > k { ink } else { dim });
+    let across = m.dp(WLAN_ICON_DP);
+    let scale = across / wlan_icon::WIDTH;
+    let left = right - across;
+    let top = cy - across * wlan_icon::HEIGHT / wlan_icon::WIDTH / 2.0;
+    // The bands light as far as the signal reaches, the dot always; the
+    // arrows light as data goes out and in.
+    for (part, at) in [(wlan_icon::BAND1, 3), (wlan_icon::BAND2, 2), (wlan_icon::BAND3, 1)] {
+        wlan_icon::draw(c, part, left, top, scale, if w.level as usize >= at { ink } else { dim });
     }
-    // The arrows, side by side under the fan's right, a stem under a head:
-    // out first, then in.
-    let (ah, top) = (m.dp(ARROW_H_DP), cy + m.dp(ARROW_DROP_DP) - m.dp(ARROW_H_DP) / 2.0);
-    let (tip, corner) = (m.dp(ARROW_ROUND_DP.0), m.dp(ARROW_ROUND_DP.1));
-    let (head, stem) = (ah * 0.55, m.dp(ARROW_STEM_DP));
-    // Both arrows run from `top` to `top + ah`, the one out its head at the
-    // bottom and the one in its head at the top, so their ends meet the same
-    // lines as one another.
-    let cap = stem / 2.0;
-    for (at, out) in [(ax, true), (ax + aw + gap, false)] {
-        let color = if out { if w.sending { ink } else { dim } } else if w.receiving { ink } else { dim };
-        // A point's ink starts a pixel in from where a stem's does, so the
-        // one going in, its head at the top, is lifted by that much for the
-        // two to read level.
-        let top = if out { top } else { top - m.dp(ARROW_TIP_SHORT_DP) };
-        let (mid, x0, x1) = (at + aw / 2.0, at, at + aw);
-        let (point, base) = if out { (top + ah, top + ah - head) } else { (top, top + head) };
-        round_triangle(c, [(x0, base), (x1, base), (mid, point)], [corner, corner, tip], color);
-        // The stem ends inside its head, so the head reads as a point and
-        // not as a bar through it.
-        let (from, to) = if out { (top + cap, base + cap) } else { (base - cap, top + ah - cap) };
-        c.line(mid, from, mid, to, stem, color);
+    wlan_icon::draw(c, wlan_icon::DOT, left, top, scale, ink);
+    wlan_icon::draw(c, wlan_icon::DOWN, left, top, scale, if w.sending { ink } else { dim });
+    wlan_icon::draw(c, wlan_icon::UP, left, top, scale, if w.receiving { ink } else { dim });
+    if let Some(generation) = w.generation {
+        let at = (left + m.dp(WLAN_GEN_X_DP), top + m.dp(WLAN_GEN_Y_DP));
+        c.text_center(&f.speed, &generation.to_string(), at.0, at.1, m.dp(WLAN_GEN_DP), ink);
     }
-    fx - m.dp(FAN_BANDS[2].1) * FAN_HALF.sin()
+    left
 }
 
-/// A triangle with each corner rounded to its own radius in `radii`.
-fn round_triangle(c: &mut Canvas, corners: [(f32, f32); 3], radii: [f32; 3], color: Rgba) {
-    let centre = ((corners[0].0 + corners[1].0 + corners[2].0) / 3.0, (corners[0].1 + corners[1].1 + corners[2].1) / 3.0);
-    // The normal of the edge from `p` to `q` that points away from the
-    // middle.
-    let outward = |p: (f32, f32), q: (f32, f32)| {
-        let (ex, ey) = (q.0 - p.0, q.1 - p.1);
-        let len = ex.hypot(ey);
-        let n = (ey / len, -ex / len);
-        let mid = ((p.0 + q.0) / 2.0 - centre.0, (p.1 + q.1) / 2.0 - centre.1);
-        if n.0 * mid.0 + n.1 * mid.1 < 0.0 {
-            (-n.0, -n.1)
-        } else {
-            n
-        }
-    };
-    let mut outline = Vec::new();
-    for (i, r) in radii.into_iter().enumerate() {
-        let (p, v, q) = (corners[(i + 2) % 3], corners[i], corners[(i + 1) % 3]);
-        let (a, b) = (outward(p, v), outward(v, q));
-        // The corner's circle sits `r` in from both its edges.
-        let (sx, sy) = (a.0 + b.0, a.1 + b.1);
-        let k = 2.0 * r / (sx * sx + sy * sy);
-        let (ox, oy) = (v.0 - sx * k, v.1 - sy * k);
-        let (from, to) = (a.1.atan2(a.0), b.1.atan2(b.0));
-        let turn = (to - from + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        for s in 0..=4 {
-            let at = from + turn * s as f32 / 4.0;
-            outline.push((ox + r * at.cos(), oy + r * at.sin()));
-        }
-    }
-    c.fill_convex(&outline, color);
-}
 
 /// The battery pill One UI 9 draws in its status bar: as tall as the bar's
 /// icons, and as wide whatever figures it holds, one or three, which stand
