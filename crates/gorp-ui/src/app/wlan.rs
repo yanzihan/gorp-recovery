@@ -93,7 +93,11 @@ impl App {
         let Some(Joined { stage: Joining::Connected(link), .. }) = self.state.wlan.as_ref()?.joined.as_ref() else { return None };
         let t = self.state.traffic;
         let (speed, unit) = fmt::speed(t.rx + t.tx);
-        Some(WlanMark { level: fmt::signal_level(link.signal), receiving: t.rx > 0, sending: t.tx > 0, speed, unit, generation: link.generation })
+        // The figure over the mark is the link's generation, and One UI 9
+        // keeps it for the bands from 5 GHz up: a 2.4 GHz link, 802.11n in
+        // practice, carries none.
+        let generation = if link.frequency >= 4900 { link.generation } else { None };
+        Some(WlanMark { level: fmt::signal_level(link.signal), receiving: t.rx > 0, sending: t.tx > 0, speed, unit, generation })
     }
 
     /// Open the password page for `network`, empty.
@@ -111,6 +115,20 @@ mod tests {
     use super::*;
     use crate::app::testing::*;
     use crate::color::over;
+
+    #[test]
+    fn the_status_bar_states_the_generation_only_from_5_ghz_up() {
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.set_wlan(connected("GORP"));
+        assert_eq!(app.wlan_mark().unwrap().generation, Some(5), "a 5 GHz link says its generation");
+        let mut wlan = connected("GORP");
+        if let Some(Joined { stage: Joining::Connected(link), .. }) = &mut wlan.joined {
+            link.frequency = 2412;
+            link.generation = Some(6);
+        }
+        app.set_wlan(wlan);
+        assert_eq!(app.wlan_mark().unwrap().generation, None, "a 2.4 GHz link carries no figure");
+    }
 
     #[test]
     fn the_wlan_page_joins_a_network_with_its_password_and_leaves_it() {
