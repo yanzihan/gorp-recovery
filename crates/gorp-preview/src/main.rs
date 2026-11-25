@@ -1435,6 +1435,11 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
     if let Some(p) = &frame.pinned {
         c.put(&p.canvas, p.top.round() as i32);
     }
+    // The page's large title stands over it, as the panel shows it; a hero
+    // page keeps its own.
+    if frame.hero.is_none() {
+        widgets::big_title(&t, f, frame.title).draw(&mut c, 0.0, 0.0, t.pal.text, 1.0);
+    }
     if let Some(d) = &frame.dock {
         c.lay(&d.canvas, 0, (c.h - d.canvas.h) as i32, 1.0);
     }
