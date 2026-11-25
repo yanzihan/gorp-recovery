@@ -556,7 +556,10 @@ impl App {
             shine(out, Group::Strip);
         }
         if let Some(d) = &frame.dock {
-            out.put(&d.canvas, (out.h - d.canvas.h) as i32);
+            // The dock's canvas is see-through but for what it holds, so it
+            // is laid over the page: putting it would black out the page
+            // showing through.
+            out.lay(&d.canvas, 0, (out.h - d.canvas.h) as i32, 1.0);
             shine(out, Group::Dock);
         }
         if frame.back {

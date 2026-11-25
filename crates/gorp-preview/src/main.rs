@@ -1375,7 +1375,7 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
         c.put(&p.canvas, p.top.round() as i32);
     }
     if let Some(d) = &frame.dock {
-        c.put(&d.canvas, (c.h - d.canvas.h) as i32);
+        c.lay(&d.canvas, 0, (c.h - d.canvas.h) as i32, 1.0);
     }
     widgets::status_bar(&mut c, &t, f, &app.bar(CLOCK, info), t.pal.status);
     c
