@@ -19,8 +19,9 @@ lang = "zh-CN"
 [display]
 width = 1440
 height = 3200
-# WQHD+ 模式的密度;真机上按系统实际 lcd_density 校准
-density = 500
+# 真机 One UI 的界面画布是 1080x2400@450dpi(384dp 宽);GORP 直接按 1440x3200
+# 面板渲染,密度取 600(1440/3.75=384dp),图标和字号才和系统一样大。
+density = 600
 diagonal = 6.8
 # S21 Ultra 的圆角半径(1440 宽下);按真机效果微调
 corner_radius = 60
