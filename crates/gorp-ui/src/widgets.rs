@@ -286,11 +286,11 @@ const FAN_POINT_DP: f32 = 4.4;
 const FAN_DOT_DP: f32 = 1.4;
 const FAN_BANDS: [(f32, f32); 3] = [(3.2, 4.9), (6.0, 7.7), (8.8, 10.5)];
 const ARROW_W_DP: f32 = 5.0;
-const ARROW_H_DP: f32 = 4.4;
+const ARROW_H_DP: f32 = 4.3;
 const ARROW_GAP_DP: f32 = 0.05;
 /// The room between the fan's point and the arrows' left edge.
 const FAN_ARROW_GAP_DP: f32 = 1.8;
-const ARROW_DROP_DP: f32 = 3.2;
+const ARROW_DROP_DP: f32 = 3.0;
 const ARROW_ROUND_DP: (f32, f32) = (0.7, 0.45);
 const ARROW_STEM_DP: f32 = 1.4;
 
@@ -313,12 +313,18 @@ fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: 
     let (ah, top) = (m.dp(ARROW_H_DP), cy + m.dp(ARROW_DROP_DP) - m.dp(ARROW_H_DP) / 2.0);
     let (tip, corner) = (m.dp(ARROW_ROUND_DP.0), m.dp(ARROW_ROUND_DP.1));
     let (head, stem) = (ah * 0.55, m.dp(ARROW_STEM_DP));
+    // Both arrows run from `top` to `top + ah`, the one out its head at the
+    // bottom and the one in its head at the top, so their ends meet the same
+    // lines as one another.
+    let cap = stem / 2.0;
     for (at, out) in [(ax, true), (ax + aw + gap, false)] {
         let color = if out { if w.sending { ink } else { dim } } else if w.receiving { ink } else { dim };
         let (mid, x0, x1) = (at + aw / 2.0, at, at + aw);
         let (point, base) = if out { (top + ah, top + ah - head) } else { (top, top + head) };
         round_triangle(c, [(x0, base), (x1, base), (mid, point)], [corner, corner, tip], color);
-        let (from, to) = if out { (top + m.dp(0.2), base + 0.5) } else { (point + 0.5, top + ah - m.dp(0.2)) };
+        // The stem ends inside its head, so the head reads as a point and
+        // not as a bar through it.
+        let (from, to) = if out { (top + cap, base + cap) } else { (base - cap, top + ah - cap) };
         c.line(mid, from, mid, to, stem, color);
     }
     fx - m.dp(FAN_BANDS[2].1) * FAN_HALF.sin()
