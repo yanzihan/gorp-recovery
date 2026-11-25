@@ -563,7 +563,7 @@ impl App {
             // what it holds, is laid over it — putting it would black out
             // the page showing through.
             let top = out.h - d.canvas.h;
-            widgets::foot_mask(out, t, frame.bg, 1.0, top as f32);
+            widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
             out.lay(&d.canvas, 0, top as i32, 1.0);
             shine(out, Group::Dock);
         }

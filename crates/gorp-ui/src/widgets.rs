@@ -256,7 +256,7 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     c.text(&f.status, bar.clock, m.status_x, cy + m.status_px * 0.36, m.status_px, ink, None);
     let mut right = m.w as f32 - m.status_right;
     if let Some((level, bolt_kind)) = bar.battery {
-        let (art, ox, oy, bw) = battery(t, f, level, bolt_kind, right, cy);
+        let (art, ox, oy, bw) = battery(t, f, level, bolt_kind, right, cy - m.dp(BATTERY_LIFT_DP));
         c.lay(&art, ox, oy, 1.0);
         right -= bw;
     }
@@ -349,6 +349,9 @@ const BATTERY_DIGITS_DP: f32 = 9.6;
 /// and the room after it.
 const BATTERY_BOLT_DP: f32 = 7.0;
 const BATTERY_BOLT_GAP_DP: f32 = 1.33;
+/// How far above the bar's middle the pill stands: One UI 9 keeps it a
+/// little above the clock's, whose ink is shorter than the pill is tall.
+const BATTERY_LIFT_DP: f32 = 0.5;
 
 /// A piece of an outline from where the last one ended: a line to a point.
 #[derive(Clone, Copy)]
@@ -632,18 +635,21 @@ fn mask(c: &mut Canvas, h: f32, stops: &[(f32, f32)], color: Rgba, level: f32, s
     }
 }
 
-/// How far above the search pill the page thins out into its own colour, in
-/// dp.
+/// How far above the search pill the page starts to thin out into its own
+/// colour, in dp.
 const FOOT_FADE_DP: f32 = 28.0;
 
-/// The page fading into `color` towards the screen's foot, nothing
-/// [`FOOT_FADE_DP`] above `from` and solid from it on: what the search pill
-/// stands on, as the bar's mask is what the title stands on at the top.
-pub fn foot_mask(c: &mut Canvas, t: &Theme, color: Rgba, level: f32, from: f32) {
+/// The page fading into `color` under the search pill, whose strip `dock`
+/// pixels tall stands at the screen's foot: it thins from [`FOOT_FADE_DP`]
+/// above the pill and is solid from the pill's middle down, so the fade
+/// runs through the pill's own top rather than ending above it.
+pub fn foot_mask(c: &mut Canvas, t: &Theme, color: Rgba, level: f32, dock: f32) {
     assert!(c.whole(), "the mask lies over a whole screen");
-    let band = t.m.dp(FOOT_FADE_DP);
-    let top = (from - band).max(0.0);
-    let solid = from.max(0.0);
+    let m = &t.m;
+    let foot = c.h as f32 - dock;
+    let top = (foot - m.dp(FOOT_FADE_DP)).max(0.0);
+    let solid = (foot + m.dp(PILL_ABOVE_DP) + m.dp(PILL_H_DP) / 2.0).max(top + 1.0);
+    let band = solid - top;
     for y in top as u32..c.h {
         let f = if (y as f32) < solid { ((y as f32 + 0.5 - top) / band).clamp(0.0, 1.0) } else { 1.0 };
         // Smooth in and out, so neither end of the fade shows its edge.
