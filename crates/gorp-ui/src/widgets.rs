@@ -286,9 +286,6 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
 // own box a dp across, the figure saying which generation of Wi-Fi over its
 // arrows where and how big, and the room between the mark and the battery.
 const WLAN_ICON_DP: f32 = 15.67;
-const WLAN_GEN_DP: f32 = 5.2;
-const WLAN_GEN_X_DP: f32 = 12.8;
-const WLAN_GEN_Y_DP: f32 = 2.2;
 
 /// The network joined, left of `right` and on the bar's middle `cy`: One UI
 /// 9's own mark, its bands lit as far as the signal reaches and the arrows
