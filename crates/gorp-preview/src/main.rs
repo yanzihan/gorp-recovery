@@ -225,6 +225,34 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
+        // The home page scrolled a little, so a card stands under the search
+        // pill and the page's fade into the page's colour shows.
+        Some("--fade") => {
+            let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
+            let (w, h) = (b4q.display.width, b4q.display.height);
+            let ppd = b4q.display.density as f32 / 160.0;
+            let mut info = p3q(&b4q);
+            info.model = "Galaxy Z Flip4 5G".into();
+            info.codename = "b4q".into();
+            for dark in [false, true] {
+                let mut app = App::new(Screen::Home, w, h, ppd);
+                app.state.lang = lang;
+                app.state.dark = dark;
+                app.state.data = Data::Open;
+                app.state.wlan = Some(Wlan::default());
+                app.state.recovery_partitions = true;
+                app.frame(&fonts, &info);
+                app.tick(0);
+                let now = drag(&mut app, &fonts, 2100.0, 1500.0);
+                let mut c = Canvas::new(w, h);
+                app.compose(&mut c, &fonts, &info, CLOCK, now);
+                let name = if dark { "fade-dark.png" } else { "fade-light.png" };
+                let path = out.join(name);
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         // The home and settings pages on the Flip4, at the size its One UI 9
         // shows them: 1080 pixels wide at 480 dpi.
         Some("--b4q") => {

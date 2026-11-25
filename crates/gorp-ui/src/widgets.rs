@@ -641,14 +641,14 @@ const FOOT_FADE_DP: f32 = 28.0;
 
 /// The page fading into `color` under the search pill, whose strip `dock`
 /// pixels tall stands at the screen's foot: it thins from [`FOOT_FADE_DP`]
-/// above the pill and is solid from the pill's middle down, so the fade
-/// runs through the pill's own top rather than ending above it.
+/// above the pill and is solid from the pill's foot down, so the page fades
+/// the whole way through the pill rather than ending above it.
 pub fn foot_mask(c: &mut Canvas, t: &Theme, color: Rgba, level: f32, dock: f32) {
     assert!(c.whole(), "the mask lies over a whole screen");
     let m = &t.m;
     let foot = c.h as f32 - dock;
     let top = (foot - m.dp(FOOT_FADE_DP)).max(0.0);
-    let solid = (foot + m.dp(PILL_ABOVE_DP) + m.dp(PILL_H_DP) / 2.0).max(top + 1.0);
+    let solid = (foot + m.dp(PILL_ABOVE_DP) + m.dp(PILL_H_DP)).max(top + 1.0);
     let band = solid - top;
     for y in top as u32..c.h {
         let f = if (y as f32) < solid { ((y as f32 + 0.5 - top) / band).clamp(0.0, 1.0) } else { 1.0 };
