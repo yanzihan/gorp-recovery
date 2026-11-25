@@ -283,16 +283,16 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
 // far below the bar's middle they sit, and how round their corners are.
 const FAN_HALF: f32 = std::f32::consts::FRAC_PI_4;
 const FAN_POINT_DP: f32 = 4.4;
-const FAN_DOT_DP: f32 = 1.5;
-const FAN_BANDS: [(f32, f32); 3] = [(3.4, 5.2), (6.4, 8.2), (9.4, 11.2)];
-const ARROW_W_DP: f32 = 5.4;
-const ARROW_H_DP: f32 = 4.7;
-const ARROW_GAP_DP: f32 = 0.1;
+const FAN_DOT_DP: f32 = 1.4;
+const FAN_BANDS: [(f32, f32); 3] = [(3.2, 4.9), (6.0, 7.7), (8.8, 10.5)];
+const ARROW_W_DP: f32 = 5.0;
+const ARROW_H_DP: f32 = 4.4;
+const ARROW_GAP_DP: f32 = 0.05;
 /// The room between the fan's point and the arrows' left edge.
-const FAN_ARROW_GAP_DP: f32 = 2.0;
-const ARROW_DROP_DP: f32 = 4.0;
+const FAN_ARROW_GAP_DP: f32 = 1.8;
+const ARROW_DROP_DP: f32 = 3.2;
 const ARROW_ROUND_DP: (f32, f32) = (0.7, 0.45);
-const ARROW_STEM_DP: f32 = 1.5;
+const ARROW_STEM_DP: f32 = 1.4;
 
 /// The network joined, left of `right` and on the bar's middle `cy`: the
 /// fan, its bands lit as far as the signal reaches, and the arrows out and
