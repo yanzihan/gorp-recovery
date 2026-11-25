@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 /// What starts every area: what it is, and which one.
 pub const HEADER: u64 = 4096;
-const MAGIC: &[u8; 16] = b"SKYWARD AREA\0\0\0\x01";
+const MAGIC: &[u8; 16] = b"GORP AREA\0\0\0\0\0\0\x01";
 const SECTOR: u64 = 512;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

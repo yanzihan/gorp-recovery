@@ -17,9 +17,9 @@ use tar::{Archive, Builder, EntryType, Header};
 
 /// How the archive's extended headers name what a tar header leaves out.
 const XATTR: &str = "SCHILY.xattr.";
-const PROJECT: &str = "SKYWARD.project";
-const INHERITS: &str = "SKYWARD.project-inherit";
-const KEY_ROOT: &str = "SKYWARD.key-root";
+const PROJECT: &str = "GORP.project";
+const INHERITS: &str = "GORP.project-inherit";
+const KEY_ROOT: &str = "GORP.key-root";
 const MTIME: &str = "mtime";
 
 /// Paths in a folder left out of its archive and left alone when an

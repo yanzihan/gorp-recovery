@@ -538,8 +538,8 @@ const BATTERY_CAPACITY: Text = ["电池容量", "電池容量", "Battery capacit
 const SCREEN_SIZE: Text = ["屏幕尺寸", "螢幕尺寸", "Screen size"];
 const RESOLUTION: Text = ["分辨率", "解析度", "Resolution"];
 const OS_VERSION: Text = ["OS 版本", "OS 版本", "OS version"];
-const SKYWARD_VERSION: Text = ["GORP 版本", "GORP 版本", "GORP version"];
-const SKYWARD_AUTHOR: Text = ["GORP 作者", "GORP 作者", "GORP author"];
+const GORP_VERSION: Text = ["GORP 版本", "GORP 版本", "GORP version"];
+const GORP_AUTHOR: Text = ["GORP 作者", "GORP 作者", "GORP author"];
 const MAINTAINER: Text = ["GORP 维护者", "GORP 維護者", "GORP maintainer"];
 const ANDROID_VERSION: Text = ["Android 版本", "Android 版本", "Android version"];
 const FIRMWARE: Text = ["固件版本", "韌體版本", "Firmware version"];
@@ -585,8 +585,8 @@ fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
         f,
         summary.bottom + m.card_gap,
         &[
-            Fact { title: l.pick(SKYWARD_VERSION), value: VERSION.to_string(), link: false },
-            Fact { title: l.pick(SKYWARD_AUTHOR), value: AUTHOR.to_string(), link: false },
+            Fact { title: l.pick(GORP_VERSION), value: VERSION.to_string(), link: false },
+            Fact { title: l.pick(GORP_AUTHOR), value: AUTHOR.to_string(), link: false },
             Fact { title: l.pick(MAINTAINER), value: "YanJiaMian".to_string(), link: false },
         ],
         &tone,

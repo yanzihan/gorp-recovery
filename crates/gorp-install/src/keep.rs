@@ -95,8 +95,8 @@ mod tests {
     use super::*;
     use crate::image::samples::recovery;
 
-    const SKYWARD: Held = Held { digest: [1; 32], gorp: true };
-    const OWN: [u8; 32] = SKYWARD.digest;
+    const GORP: Held = Held { digest: [1; 32], gorp: true };
+    const OWN: [u8; 32] = GORP.digest;
     /// Another build of GORP.
     const OTHER_BUILD: Held = Held { digest: [4; 32], gorp: true };
     const STOCK: Held = Held { digest: [2; 32], gorp: false };
@@ -104,18 +104,18 @@ mod tests {
 
     #[test]
     fn the_slot_that_starts_next_gets_this_build() {
-        assert_eq!(restore([SKYWARD, OLD], [SKYWARD, STOCK], OWN, Slot::B), [Slot::B], "an update or a package that went to slot B");
-        assert_eq!(restore([SKYWARD, OLD], [SKYWARD, OLD], OWN, Slot::B), [Slot::B], "an older recovery there, left alone by the install");
-        assert_eq!(restore([SKYWARD, OTHER_BUILD], [SKYWARD, OTHER_BUILD], OWN, Slot::B), [Slot::B], "another build of GORP there");
-        assert!(restore([SKYWARD, SKYWARD], [SKYWARD, SKYWARD], OWN, Slot::A).is_empty(), "this recovery is there already");
+        assert_eq!(restore([GORP, OLD], [GORP, STOCK], OWN, Slot::B), [Slot::B], "an update or a package that went to slot B");
+        assert_eq!(restore([GORP, OLD], [GORP, OLD], OWN, Slot::B), [Slot::B], "an older recovery there, left alone by the install");
+        assert_eq!(restore([GORP, OTHER_BUILD], [GORP, OTHER_BUILD], OWN, Slot::B), [Slot::B], "another build of GORP there");
+        assert!(restore([GORP, GORP], [GORP, GORP], OWN, Slot::A).is_empty(), "this recovery is there already");
     }
 
     #[test]
     fn elsewhere_it_goes_back_only_where_the_install_wrote_something_else() {
-        assert!(restore([SKYWARD, OLD], [SKYWARD, OLD], OWN, Slot::A).is_empty(), "a package that left recovery alone, such as a root installer");
-        assert_eq!(restore([SKYWARD, OLD], [SKYWARD, STOCK], OWN, Slot::A), [Slot::B]);
-        assert_eq!(restore([SKYWARD, OLD], [STOCK, STOCK], OWN, Slot::A), [Slot::A, Slot::B]);
-        assert!(restore([SKYWARD, OLD], [SKYWARD, OTHER_BUILD], OWN, Slot::A).is_empty(), "a package that put another build of GORP in");
+        assert!(restore([GORP, OLD], [GORP, OLD], OWN, Slot::A).is_empty(), "a package that left recovery alone, such as a root installer");
+        assert_eq!(restore([GORP, OLD], [GORP, STOCK], OWN, Slot::A), [Slot::B]);
+        assert_eq!(restore([GORP, OLD], [STOCK, STOCK], OWN, Slot::A), [Slot::A, Slot::B]);
+        assert!(restore([GORP, OLD], [GORP, OTHER_BUILD], OWN, Slot::A).is_empty(), "a package that put another build of GORP in");
     }
 
     /// Recovery partitions of `size` bytes holding `a` and `b`.
