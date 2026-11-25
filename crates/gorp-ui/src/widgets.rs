@@ -285,7 +285,7 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
 // The network's mark in the status bar, as One UI 9 draws it: the mark's
 // own box a dp across, the figure saying which generation of Wi-Fi over its
 // arrows where and how big, and the room between the mark and the battery.
-const WLAN_ICON_DP: f32 = 15.67;
+const WLAN_ICON_DP: f32 = 24.0;
 
 /// The network joined, left of `right` and on the bar's middle `cy`: One UI
 /// 9's own mark, its bands lit as far as the signal reaches and the arrows
