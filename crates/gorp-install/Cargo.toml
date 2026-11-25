@@ -21,7 +21,6 @@ gorp-block = { path = "../gorp-block" }
 gorp-config = { path = "../gorp-config" }
 gorp-info = { path = "../gorp-info" }
 gorp-sys = { path = "../gorp-sys" }
-gorp-systems = { path = "../gorp-systems" }
 gorp-vab = { path = "../gorp-vab" }
 x509-cert = "0.2.5"
 zerocopy = { version = "0.8.63", features = ["derive"] }

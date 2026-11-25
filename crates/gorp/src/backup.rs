@@ -46,10 +46,9 @@ const RESTORE_ORDER: [Part; 4] = [Part::Boot, Part::System, Part::Efs, Part::Dat
 /// restore leaves as it is: internal storage, which is the user's own; the
 /// keys the partition opens with, and what the lock screen and the key
 /// service bind to the secure world, which an older copy would not open;
-/// what the system makes again, its caches, compiled code and the updates
-/// it downloaded; and the second system, which lies where /metadata keeps
-/// it.
-const DATA_SKIPPED: [&str; 21] = [
+/// and what the system makes again, its caches, compiled code and the
+/// updates it downloaded.
+const DATA_SKIPPED: [&str; 20] = [
     "media",
     "lost+found",
     "per_boot",
@@ -70,7 +69,6 @@ const DATA_SKIPPED: [&str; 21] = [
     "cache",
     "ota",
     "ota_package",
-    "gorp/systems",
 ];
 
 /// What of the data partition backups leave out on this phone: what every
@@ -326,9 +324,6 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
     // the data partition's archive headers.
     let mut needed = 0;
     if boot {
-        // The boot partitions are backed up as the installed system's,
-        // whose boot set goes back into them first.
-        gorp_systems::install::ensure_installed()?;
         for name in BOOT {
             let device = partition(&gorp_vab::partition_name(name, slot)?);
             if device.exists() {
@@ -513,12 +508,6 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     }
     if system {
         (t.detach)().context("take the slot's partitions off before writing over them")?;
-    }
-    // The boot partitions are restored as the installed system's, whose
-    // boot set goes back into them first, so that the second system's is
-    // not left kept as being there.
-    if items.iter().any(|i| i.part == Part::Boot) {
-        gorp_systems::install::ensure_installed()?;
     }
     // Once anything is written, the restore goes on to its end.
     let go_on = AtomicBool::new(false);

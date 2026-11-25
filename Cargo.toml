@@ -22,8 +22,6 @@ members = [
     "crates/gorp-sys",
     "crates/gorp-lp",
     "crates/gorp-bootimg",
-    "crates/gorp-systems",
-    "crates/gorp-system-init",
 ]
 
 [workspace.package]

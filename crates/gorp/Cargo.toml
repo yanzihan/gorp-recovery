@@ -39,6 +39,5 @@ gorp-ui = { path = "../gorp-ui" }
 gorp-mtp = { path = "../gorp-mtp" }
 gorp-omapi = { path = "../gorp-omapi" }
 gorp-programs = { path = "../gorp-programs" }
-gorp-systems = { path = "../gorp-systems" }
 gorp-net = { path = "../gorp-net" }
 ureq = { version = "=3.5.0", default-features = false }

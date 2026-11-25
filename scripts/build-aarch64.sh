@@ -10,4 +10,4 @@ export AR_aarch64_linux_android="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
 cd /home/yanzihan/build2/gorp
 cargo build --release --target aarch64-linux-android -p gorp
-echo "SKYWARD_EXIT_$?"
+echo "GORP_EXIT_$?"

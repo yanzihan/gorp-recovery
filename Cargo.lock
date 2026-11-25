@@ -1008,7 +1008,6 @@ dependencies = [
  "gorp-omapi",
  "gorp-programs",
  "gorp-sys",
- "gorp-systems",
  "gorp-ui",
  "gorp-vab",
  "hex",
@@ -1131,7 +1130,6 @@ dependencies = [
  "gorp-config",
  "gorp-info",
  "gorp-sys",
- "gorp-systems",
  "gorp-vab",
  "libc",
  "lz4_flex 0.14.0",
@@ -1233,7 +1231,6 @@ dependencies = [
  "gorp-info",
  "gorp-install",
  "gorp-net",
- "gorp-systems",
  "gorp-ui",
  "gorp-vab",
  "png",
@@ -1263,38 +1260,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gorp-system-init"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "gorp-block",
- "gorp-bootimg",
- "gorp-modules",
- "gorp-sys",
- "gorp-systems",
- "libc",
-]
-
-[[package]]
-name = "gorp-systems"
-version = "0.4.1"
-dependencies = [
- "abootimg-oxide",
- "anyhow",
- "gorp-block",
- "gorp-bootimg",
- "gorp-config",
- "gorp-vab",
- "hex",
- "libc",
- "serde",
- "sha2 0.10.9",
- "tempfile",
- "toml",
- "zip 8.6.0",
-]
-
-[[package]]
 name = "gorp-ui"
 version = "0.4.1"
 dependencies = [
@@ -1306,7 +1271,6 @@ dependencies = [
  "gorp-info",
  "gorp-install",
  "gorp-net",
- "gorp-systems",
  "gorp-vab",
  "hex",
  "icu_locale_core",

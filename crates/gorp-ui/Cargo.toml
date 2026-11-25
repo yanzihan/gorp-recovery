@@ -21,7 +21,6 @@ serde_json = "1.0.154"
 gorp-info = { path = "../gorp-info" }
 gorp-install = { path = "../gorp-install" }
 gorp-net = { path = "../gorp-net" }
-gorp-systems = { path = "../gorp-systems" }
 gorp-vab = { path = "../gorp-vab" }
 # The icons are outlines written as SVG path data, as the stock Settings
 # writes its own: filled by the nonzero or the even-odd rule, and stroked
