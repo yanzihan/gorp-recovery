@@ -264,10 +264,11 @@ const LIGHT: Palette = Palette {
     status: Rgba::rgb(61, 61, 61),
     // The stock status bar's dark icons, sampled over light pages.
     battery: BatteryInk {
-        low: Rgba::rgb(250, 56, 46),
-        level: Rgba::rgb(0, 0, 0).with_alpha(180),
+        // The red One UI 9 fills a low battery with, sampled.
+        low: Rgba::rgb(217, 62, 54),
+        level: Rgba::rgb(72, 72, 73),
         // The ink at 46%, as One UI 9 leaves the part the level misses.
-        empty: Rgba::rgb(0, 0, 0).with_alpha(117),
+        empty: Rgba::rgb(72, 72, 73).with_alpha(117),
     },
     mono_icon: Rgba::rgb(179, 179, 179),
     danger: Rgba::rgb(230, 66, 60),

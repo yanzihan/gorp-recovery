@@ -338,112 +338,61 @@ fn round_triangle(c: &mut Canvas, corners: [(f32, f32); 3], radii: [f32; 3], col
 }
 
 /// The battery pill One UI 9 draws in its status bar: as tall as the bar's
-/// icons, as wide as the figures it holds and the room either side of them
-/// need.
+/// icons, and as wide whatever figures it holds, one or three, which stand
+/// in its middle.
 const BATTERY_H_DP: f32 = 12.33;
-/// The room either side of the figures inside the pill, and the size the
-/// figures are set at: their ink 21 px of the pill's 37 at 480 dpi.
-const BATTERY_PAD_DP: f32 = 2.67;
+const BATTERY_W_DP: f32 = 21.0;
+/// The size the figures are set at: their ink 21 px of the pill's 37 at
+/// 480 dpi.
 const BATTERY_DIGITS_DP: f32 = 9.6;
-/// The bolt inside the pill while the cable is in: how tall it stands, and
-/// the room after it.
+/// The bolt that widens the pill while the cable is in: how tall it stands,
+/// and the room after it.
 const BATTERY_BOLT_DP: f32 = 7.0;
-const BATTERY_BOLT_GAP_DP: f32 = 2.67;
+const BATTERY_BOLT_GAP_DP: f32 = 1.33;
 
-/// A piece of an outline from where the last one ended: a line to a point,
-/// or a cubic through two control points to one.
+/// A piece of an outline from where the last one ended: a line to a point.
 #[derive(Clone, Copy)]
 enum Piece {
     Line(f32, f32),
-    Cubic(f32, f32, f32, f32, f32, f32),
 }
 
 /// A closed contour: where it starts, and its pieces round back to there.
 type Contour = ((f32, f32), &'static [Piece]);
 
-/// The stock bar's bolts as its SystemUI draws them, in their box a unit a
-/// dp: one step while charging, and two while a charger charges quickly.
+/// The bolt One UI 9 draws inside its battery while the cable is in, traced
+/// from a capture: a unit a dp in its own box, its height the box's, so a
+/// scale takes it to any size.
 const BOLT: Contour = (
-    (4.923, 4.722),
+    (0.226, 0.0),
     &[
-        Piece::Cubic(5.033, 4.722, 5.113, 4.827, 5.083, 4.933),
-        Piece::Line(3.902, 9.162),
-        Piece::Line(5.655, 9.162),
-        Piece::Cubic(5.902, 9.162, 6.026, 9.162, 6.091, 9.213),
-        Piece::Cubic(6.148, 9.258, 6.181, 9.325, 6.183, 9.397),
-        Piece::Cubic(6.185, 9.48, 6.11, 9.579, 5.962, 9.777),
-        Piece::Line(1.882, 15.217),
-        Piece::Cubic(1.853, 15.256, 1.808, 15.278, 1.761, 15.278),
-        Piece::Cubic(1.661, 15.278, 1.588, 15.182, 1.615, 15.086),
-        Piece::Line(2.81, 10.838),
-        Piece::Line(0.794, 10.838),
-        Piece::Cubic(0.54, 10.838, 0.413, 10.838, 0.347, 10.785),
-        Piece::Cubic(0.29, 10.74, 0.256, 10.671, 0.256, 10.598),
-        Piece::Cubic(0.256, 10.514, 0.335, 10.415, 0.493, 10.215),
-        Piece::Line(4.792, 4.785),
-        Piece::Cubic(4.823, 4.745, 4.872, 4.722, 4.923, 4.722),
-    ],
-);
-const QUICK_BOLT: Contour = (
-    (4.557, 5.191),
-    &[
-        Piece::Cubic(4.75, 4.68, 4.847, 4.425, 4.792, 4.348),
-        Piece::Cubic(4.763, 4.307, 4.718, 4.281, 4.668, 4.275),
-        Piece::Cubic(4.575, 4.265, 4.399, 4.474, 4.048, 4.893),
-        Piece::Line(0.652, 8.942),
-        Piece::Cubic(0.423, 9.215, 0.308, 9.352, 0.32, 9.468),
-        Piece::Cubic(0.326, 9.531, 0.354, 9.591, 0.398, 9.636),
-        Piece::Cubic(0.48, 9.719, 0.658, 9.719, 1.015, 9.719),
-        Piece::Line(2.404, 9.719),
-        Piece::Line(0.8, 12.061),
-        Piece::Cubic(0.619, 12.326, 0.529, 12.458, 0.546, 12.568),
-        Piece::Cubic(0.556, 12.628, 0.585, 12.683, 0.629, 12.725),
-        Piece::Cubic(0.71, 12.802, 0.87, 12.802, 1.191, 12.802),
-        Piece::Line(2.361, 12.802),
-        Piece::Line(1.604, 14.811),
-        Piece::Cubic(1.412, 15.321, 1.315, 15.576, 1.37, 15.653),
-        Piece::Cubic(1.399, 15.693, 1.444, 15.72, 1.494, 15.725),
-        Piece::Cubic(1.588, 15.735, 1.763, 15.526, 2.113, 15.108),
-        Piece::Line(5.509, 11.057),
-        Piece::Cubic(5.737, 10.784, 5.852, 10.648, 5.841, 10.532),
-        Piece::Cubic(5.834, 10.468, 5.807, 10.409, 5.762, 10.363),
-        Piece::Cubic(5.68, 10.28, 5.502, 10.28, 5.146, 10.28),
-        Piece::Line(3.761, 10.28),
-        Piece::Line(5.361, 7.938),
-        Piece::Cubic(5.542, 7.673, 5.632, 7.541, 5.614, 7.432),
-        Piece::Cubic(5.605, 7.371, 5.576, 7.316, 5.531, 7.274),
-        Piece::Cubic(5.451, 7.198, 5.291, 7.198, 4.971, 7.198),
-        Piece::Line(3.799, 7.198),
-        Piece::Line(4.557, 5.191),
+        Piece::Line(0.484, 0.0),
+        Piece::Line(0.516, 0.032),
+        Piece::Line(0.387, 0.29),
+        Piece::Line(0.71, 0.323),
+        Piece::Line(0.71, 0.387),
+        Piece::Line(0.129, 0.968),
+        Piece::Line(0.323, 0.516),
+        Piece::Line(0.0, 0.484),
+        Piece::Line(0.0, 0.419),
     ],
 );
 
+/// How wide the bolt's box stands against its height.
+const BOLT_ASPECT: f32 = 0.71;
+
 /// The stock bar's bolt of `kind`, `height` pixels tall, as its own canvas
 /// in `ink`, and how wide it stands: its drawing, held tight.
-fn bolt(kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
-    let (start, pieces) = match kind {
-        Bolt::Charging => BOLT,
-        Bolt::Quick => QUICK_BOLT,
-    };
-    // What the contour covers of its 8 by 20 dp box, and the stretch that
-    // makes it the height the caller wants.
-    let (x0, x1, y0, y1) = (0.256f32, 6.183, 4.722, 15.278);
-    let k = height / (y1 - y0);
-    let (w, h) = (((x1 - x0) * k).ceil() as u32, height.ceil() as u32);
-    let at = |(u, v): (f32, f32)| ab_glyph_rasterizer::point((u - x0) * k, (v - y0) * k);
+fn bolt(_kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
+    let (start, pieces) = BOLT;
+    let k = height;
+    let (w, h) = ((BOLT_ASPECT * k).ceil() as u32, height.ceil() as u32);
+    let at = |(u, v): (f32, f32)| ab_glyph_rasterizer::point(u * k, v * k);
     let mut fill = ab_glyph_rasterizer::Rasterizer::new(w as usize, h as usize);
     let mut from = at(start);
     for piece in pieces {
-        from = match *piece {
-            Piece::Line(u, v) => {
-                fill.draw_line(from, at((u, v)));
-                at((u, v))
-            }
-            Piece::Cubic(a, b, c, d, u, v) => {
-                fill.draw_cubic(from, at((a, b)), at((c, d)), at((u, v)));
-                at((u, v))
-            }
-        };
+        let Piece::Line(u, v) = *piece;
+        fill.draw_line(from, at((u, v)));
+        from = at((u, v));
     }
     fill.draw_line(from, at(start));
     let mut art = Canvas::new(w, h);
@@ -464,7 +413,7 @@ fn bolt(kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
 fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32, cy: f32) -> (Canvas, i32, i32, f32) {
     let m = &t.m;
     let ink = t.pal.battery;
-    let (bh, pad) = (m.dp(BATTERY_H_DP), m.dp(BATTERY_PAD_DP));
+    let (bh, bw0) = (m.dp(BATTERY_H_DP), m.dp(BATTERY_W_DP));
     let px = m.dp(BATTERY_DIGITS_DP);
     let text = level.to_string();
     let tw = Canvas::new(1, 1).text_width(&f.strong, &text, px);
@@ -478,7 +427,7 @@ fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32,
         }
         None => (None, 0.0),
     };
-    let bw = pad * 2.0 + mark_w + tw;
+    let bw = bw0 + mark_w;
     let left = right - bw;
     let (ox, oy) = ((left - 1.0).floor(), (cy - bh / 2.0 - 1.0).floor());
     let (w, h) = ((right - ox + 1.0).ceil() as u32, (cy + bh / 2.0 - oy + 1.0).ceil() as u32);
@@ -486,23 +435,29 @@ fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32,
     let low = bolt_kind.is_none() && level < LOW_BATTERY;
     let fill = if low { ink.low } else { ink.level };
     let mut art = Canvas::new(w, h);
-    art.fill_round_rect(x, top, bw, bh, bh / 2.0, ink.empty);
     let filled = bw * (level.min(100) as f32 / 100.0);
-    if filled >= bw {
-        art.fill_round_rect(x, top, bw, bh, bh / 2.0, fill);
-    } else if filled > 0.0 {
-        let radius = (bh / 2.0).min(filled / 2.0);
-        art.fill_round_rect(x, top, filled, bh, radius, fill);
-        if filled > bh {
-            // Past the round end the level's edge is square.
-            art.fill_rect(x + bh / 2.0, top, filled - bh / 2.0, bh, fill);
+    // The pill is the battery. Its ink fills it as far as the level reaches
+    // and is thinned for the rest, and both are cut to the pill's own
+    // outline, so the level's straight edge never shows past its round ends.
+    let mut pill = Canvas::new(w, h);
+    pill.fill_round_rect(x, top, bw, bh, bh / 2.0, Rgba::rgb(255, 255, 255));
+    let edge = x + filled;
+    for (i, at) in art.data.chunks_mut(4).enumerate() {
+        let cover = pill.data[i * 4 + 3] as u32;
+        if cover == 0 {
+            continue;
         }
+        let ink = if (i as u32 % w) as f32 + 0.5 <= edge { fill } else { ink.empty };
+        let alpha = ((u32::from(ink.a) * cover + 127) / 255) as u8;
+        at.copy_from_slice(&[ink.r, ink.g, ink.b, alpha]);
     }
+    // The bolt and the figures stand together in the pill's middle.
+    let tx = x + (bw - mark_w - tw).max(0.0) / 2.0;
     if let Some((mark, _)) = &mark {
         let mark_h = mark.h as f32;
-        art.lay(mark, (x + pad).round() as i32, (mid - mark_h / 2.0).round() as i32, 1.0);
+        art.lay(mark, tx.round() as i32, (mid - mark_h / 2.0).round() as i32, 1.0);
     }
-    art.text_center(&f.strong, &text, x + pad + mark_w + tw / 2.0, mid, px, digits);
+    art.text_center(&f.strong, &text, tx + mark_w + tw / 2.0, mid, px, digits);
     (art, ox as i32, oy as i32, bw)
 }
 
@@ -2651,36 +2606,32 @@ mod tests {
 
     #[test]
     fn the_bolt_stands_inside_the_pill_at_its_left_end() {
-        let t = Theme::dark(1200, 2608, 3.0);
         let f = crate::font::bundled();
-        let draw = |kind: Option<Bolt>| {
-            let mut c = Canvas::filled(1200, 160, Rgba::rgb(0, 0, 0));
-            let bar = Bar { clock: "01:27", battery: Some((64, kind)), wlan: None, data: None, temp: None };
-            status_bar(&mut c, &t, &f, &bar, t.pal.status);
-            c
+        let t = Theme::dark(1200, 2608, 3.0);
+        let (right, cy) = (1000.0, 77.0);
+        // In the bar's own canvas the pill is anything laid at all, and the
+        // figures and bolt are the ink laid whole on it.
+        let pill = |p: &[u8]| p[3] > 0;
+        let ink = |p: &[u8]| p[3] == 255 && p[0] < 100;
+        let boxed = |art: &Canvas| {
+            let all = Rect::new(0.0, 0.0, art.w as f32, art.h as f32);
+            let body = ink_box(art, all, pill);
+            let marks = ink_box(art, Rect::new(body.0, body.1, body.2 - body.0 + 1.0, body.3 - body.1 + 1.0), ink);
+            (body, marks)
         };
-        let all = Rect::new(1000.0, 30.0, 180.0, 100.0);
-        // The dark theme's pill is white, thinned where the level misses;
-        // the figures and the bolt share the dark ink.
-        let pill = |p: &[u8]| p[0] > 60 && p[1] > 60 && p[2] > 60;
-        let ink = |p: &[u8]| p[0] < 100 && p[1] < 100 && p[2] < 100;
-        let plain = draw(None);
-        let body = ink_box(&plain, all, pill);
-        let figures = ink_box(&plain, Rect::new(body.0, body.1, body.2 - body.0 + 1.0, body.3 - body.1 + 1.0), ink);
+        let (body, figures) = boxed(&battery(&t, &f, 64, None, right, cy).0);
+        // How far the figures stand from the pill's right end, and how tall
+        // they are.
+        let (figures_in, tall) = (body.2 - figures.0, figures.3 - figures.1);
         for (kind, name) in [(Bolt::Charging, "charging"), (Bolt::Quick, "quick")] {
-            let c = draw(Some(kind));
-            let lit = ink_box(&c, all, pill);
-            assert!((lit.2 - body.2).abs() <= 1.0, "{name}: the pill still ends where it did: {lit:?} vs {body:?}");
-            assert!(lit.0 < body.0 - 5.0, "{name}: the pill grew at its left end for the bolt: {lit:?} vs {body:?}");
-            // The pill's own antialiased edge is as dark as the ink, so the
-            // marks are looked for well inside it.
-            let inner = Rect::new(lit.0 + 8.0, lit.1 + 7.0, lit.2 - lit.0 - 16.0, lit.3 - lit.1 - 14.0);
-            let marks = ink_box(&c, inner, ink);
+            let (lit, marks) = boxed(&battery(&t, &f, 64, Some(kind), right, cy).0);
+            // The pill keeps its width but for the room the bolt takes.
+            let grown = (lit.2 - lit.0) - (body.2 - body.0);
+            assert!((10.0..24.0).contains(&grown), "{name}: the pill grew for the bolt: {grown} in {lit:?} vs {body:?}");
             let inside = marks.0 >= lit.0 && marks.2 <= lit.2 && marks.1 >= lit.1 && marks.3 <= lit.3;
             assert!(inside, "{name}: the bolt and figures stand inside the pill: {marks:?} in {lit:?}");
-            assert!(marks.0 < figures.0 - 5.0, "{name}: the bolt stands before the figures: {marks:?} vs {figures:?}");
-            let (h, mid) = (marks.3 - marks.1, (marks.1 + marks.3) / 2.0);
-            assert!((h - 21.0).abs() <= 2.0 && (mid - t.m.status_cy).abs() <= 1.0, "{name}: as tall as the figures, centred: {marks:?}");
+            assert!(lit.2 - marks.0 > figures_in + 10.0, "{name}: the bolt stands before the figures: {} vs {figures_in}", lit.2 - marks.0);
+            assert!((marks.3 - marks.1 - 21.0).abs() <= 2.0 && (marks.3 - marks.1 - tall).abs() <= 2.0, "{name}: as tall as the figures: {marks:?}");
         }
     }
 
