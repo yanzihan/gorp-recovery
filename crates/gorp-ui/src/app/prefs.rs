@@ -23,8 +23,7 @@ pub enum Switch {
     /// Run a zip's install script only if the zip was signed with one of
     /// the phone's update keys.
     Signature,
-    /// Write GORP back into the recovery partitions an install writes
-    /// over.
+    /// Write GORP back into the recovery partition an install writes over.
     KeepRecovery,
     Wlan,
     /// Show the password typed rather than a dot for each character.

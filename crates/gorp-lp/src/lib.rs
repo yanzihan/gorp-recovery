@@ -29,8 +29,6 @@ const VERSION_FOR_EXPANDED_HEADER: u16 = 2;
 const RESERVED_BYTES: u64 = 4096;
 const TARGET_LINEAR: u32 = 0;
 const TARGET_ZERO: u32 = 1;
-const GROUP_SLOT_SUFFIXED: u32 = 1 << 0;
-const BLOCK_DEVICE_SLOT_SUFFIXED: u32 = 1 << 0;
 const NAME_LEN: usize = 36;
 
 // On-disk structures, little-endian and packed.
@@ -202,10 +200,11 @@ impl Metadata {
     }
 }
 
-/// Read the metadata for `slot` (0 is _a, 1 is _b) from a super partition
-/// or an image of its start. A damaged primary geometry or metadata copy is
-/// replaced by its backup, and the damage is listed in `damaged`.
-pub fn read(super_dev: &Path, slot: u32) -> Result<Metadata> {
+/// Read the metadata of super's single slot (liblp slot 0) from a super
+/// partition or an image of its start. A damaged primary geometry or
+/// metadata copy is replaced by its backup, and the damage is listed in
+/// `damaged`.
+pub fn read(super_dev: &Path) -> Result<Metadata> {
     let file = File::open(super_dev).with_context(|| format!("open {}", super_dev.display()))?;
     let at = |offset: u64, len: usize| -> Result<Vec<u8>> {
         let mut buf = vec![0u8; len];
@@ -223,19 +222,14 @@ pub fn read(super_dev: &Path, slot: u32) -> Result<Metadata> {
                 .with_context(|| format!("both geometry copies are damaged; primary: {e:#}"))?
         }
     };
-    ensure!(
-        slot < geometry.metadata_slot_count,
-        "metadata slot {slot} does not exist; super keeps {}",
-        geometry.metadata_slot_count
-    );
 
     let size = geometry.metadata_max_size as usize;
-    let mut metadata = match parse_metadata(&geometry, &at(geometry.primary_offset(slot), size)?, Some(slot)) {
+    let mut metadata = match parse_metadata(&geometry, &at(geometry.primary_offset(0), size)?) {
         Ok(m) => m,
         Err(e) => {
-            damaged.push(format!("primary metadata for slot {slot}: {e:#}"));
-            parse_metadata(&geometry, &at(geometry.backup_offset(slot), size)?, Some(slot))
-                .with_context(|| format!("both metadata copies for slot {slot} are damaged; primary: {e:#}"))?
+            damaged.push(format!("primary metadata: {e:#}"));
+            parse_metadata(&geometry, &at(geometry.backup_offset(0), size)?)
+                .with_context(|| format!("both metadata copies are damaged; primary: {e:#}"))?
         }
     };
     metadata.damaged = damaged;
@@ -249,7 +243,7 @@ pub fn read_image(path: &Path) -> Result<Metadata> {
     let data = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     let geometry = data.get(..GEOMETRY_SIZE as usize).with_context(|| format!("{} ends inside its geometry", path.display()))?;
     let geometry = Geometry::parse(geometry).with_context(|| format!("read the geometry of {}", path.display()))?;
-    parse_metadata(&geometry, &data[GEOMETRY_SIZE as usize..], None).with_context(|| format!("read the metadata of {}", path.display()))
+    parse_metadata(&geometry, &data[GEOMETRY_SIZE as usize..]).with_context(|| format!("read the metadata of {}", path.display()))
 }
 
 impl Geometry {
@@ -319,21 +313,7 @@ fn name(field: &[u8; NAME_LEN]) -> Result<String> {
     String::from_utf8(field[..end].to_vec()).map_err(|_| anyhow!("name {:?} is not text", &field[..end]))
 }
 
-/// Names flagged as slot-suffixed (retrofit devices) get the suffix of the
-/// slot read, where one is.
-fn suffixed(name: String, flagged: bool, slot: Option<u32>) -> Result<String> {
-    let Some(slot) = slot.filter(|_| flagged) else { return Ok(name) };
-    let suffix = match slot {
-        0 => "_a",
-        1 => "_b",
-        _ => bail!("{name} needs a slot suffix, and slot {slot} has none"),
-    };
-    let full = name + suffix;
-    ensure!(full.len() <= NAME_LEN, "{full} is longer than {NAME_LEN} bytes");
-    Ok(full)
-}
-
-fn parse_metadata(geometry: &Geometry, buf: &[u8], slot: Option<u32>) -> Result<Metadata> {
+fn parse_metadata(geometry: &Geometry, buf: &[u8]) -> Result<Metadata> {
     ensure!(buf.len() >= size_of::<RawHeader>(), "short metadata copy");
     let mut header = RawHeader::new_zeroed();
     header.as_mut_bytes()[..HEADER_V1_0_SIZE].copy_from_slice(&buf[..HEADER_V1_0_SIZE]);
@@ -381,7 +361,7 @@ fn parse_metadata(geometry: &Geometry, buf: &[u8], slot: Option<u32>) -> Result<
         .iter()
         .map(|d| {
             Ok(BlockDevice {
-                partition_name: suffixed(name(&d.partition_name)?, d.flags.get() & BLOCK_DEVICE_SLOT_SUFFIXED != 0, slot)?,
+                partition_name: name(&d.partition_name)?,
                 first_logical_sector: d.first_logical_sector.get(),
                 alignment: d.alignment.get(),
                 alignment_offset: d.alignment_offset.get(),
@@ -420,7 +400,7 @@ fn parse_metadata(geometry: &Geometry, buf: &[u8], slot: Option<u32>) -> Result<
         .iter()
         .map(|g| {
             Ok(Group {
-                name: suffixed(name(&g.name)?, g.flags.get() & GROUP_SLOT_SUFFIXED != 0, slot)?,
+                name: name(&g.name)?,
                 maximum_size: g.maximum_size.get(),
             })
         })
@@ -444,7 +424,9 @@ fn parse_metadata(geometry: &Geometry, buf: &[u8], slot: Option<u32>) -> Result<
             let group = p.group_index.get() as usize;
             ensure!(group < groups.len(), "{name} is in group {group}");
             Ok(Partition {
-                name: suffixed(name, attributes & ATTR_SLOT_SUFFIXED != 0, slot)?,
+                // The flag only says the name should carry a slot's suffix,
+                // which this phone's names never do.
+                name,
                 attributes: attributes & !ATTR_SLOT_SUFFIXED,
                 group,
                 extents: extents[first..first + count].to_vec(),

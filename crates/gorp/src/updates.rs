@@ -1,5 +1,5 @@
 //! Asking GitHub for GORP's newest release, downloading its build for
-//! the phone and writing it into the recovery partitions: on a thread of
+//! the phone and writing it into the recovery partition: on a thread of
 //! its own that tells the screen how far it has come.
 
 use anyhow::Result;
@@ -9,7 +9,6 @@ use gorp_net::github::{self, Build, Newest};
 use gorp_net::http::{self, Servers};
 use gorp_net::reach::{self, Reach};
 use gorp_net::Unanswered;
-use gorp_vab::Slot;
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,8 +34,7 @@ pub enum Task {
     CheckGORP { probe: String, codename: String },
     /// Download `build` to `path`, check that its image is GORP for the
     /// phone `codename` names, and write the image into the recovery
-    /// partitions of the slot that starts next and of any other slot that
-    /// holds GORP.
+    /// partition.
     UpdateGORP { build: Build, codename: String, path: PathBuf },
 }
 
@@ -46,24 +44,24 @@ pub enum Event {
     /// How far the download has come, and how fast it goes, in bytes a
     /// second.
     Progress(Progress, u64),
-    /// GORP's build is written into the recovery partitions and read
-    /// back: bytes so far, of all.
+    /// GORP's build is written into the recovery partition and read back:
+    /// bytes so far, of all.
     Writing { done: u64, total: u64 },
     Ended(End),
 }
 
 pub enum End {
     Downloaded,
-    /// GORP's build is in the recovery partitions of these slots.
-    Updated(Vec<Slot>),
+    /// GORP's build is in the recovery partition.
+    Updated,
     Stopped,
     Failed(Failure),
     /// GORP's build could not go in, or where it goes could not be told:
     /// why. Nothing was written.
     NotWritten(String),
-    /// Writing GORP's build into the recovery partitions of these slots
-    /// failed, after some of it was written: why.
-    WriteFailed(Vec<Slot>, String),
+    /// Writing GORP's build into the recovery partition failed, after some
+    /// of it was written: why.
+    WriteFailed(String),
 }
 
 pub struct Worker {
@@ -275,37 +273,33 @@ fn fetch(
 }
 
 /// Write the image in the zip at `path`, once it is GORP for the phone
-/// `codename` names, into the recovery partitions of the slot that starts
-/// next and of any other slot that holds GORP, telling how far that has
+/// `codename` names, into the recovery partition, telling how far that has
 /// come.
 fn write(path: &Path, codename: &str, tell: &dyn Fn(Event)) -> End {
     let dir = Path::new(gorp_block::BY_NAME);
-    let ready = || -> Result<(Vec<u8>, Vec<Slot>)> {
+    let ready = || -> Result<Vec<u8>> {
         let image = upgrade::unzip(path)?;
         upgrade::check(&image, codename)?;
-        // A phone without slots has the single recovery partition, the one
-        // it runs from; A is the name this code gives it.
-        let next = gorp_vab::booted_slot()?;
-        Ok((image, upgrade::slots(dir, next)?))
+        Ok(image)
     };
-    let (image, slots) = match ready() {
-        Ok(ready) => ready,
+    let image = match ready() {
+        Ok(image) => image,
         Err(e) => return End::NotWritten(format!("{e:#}")),
     };
     let mut told: Option<Instant> = None;
-    let written = upgrade::write(dir, &image, &slots, &mut |done, total| {
+    let written = upgrade::write(dir, &image, &mut |done, total| {
         if done == total || told.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
             tell(Event::Writing { done, total });
             told = Some(Instant::now());
         }
     });
-    let _ = gorp_sys::kmsg(&format!("GORP's build written to {slots:?}: {written:?}"));
+    let _ = gorp_sys::kmsg(&format!("GORP's build written to the recovery partition: {written:?}"));
     match written {
-        Ok(()) => End::Updated(slots),
+        Ok(()) => End::Updated,
         // The first part written is told at once, so nothing told is
         // nothing written.
         Err(e) if told.is_none() => End::NotWritten(format!("{e:#}")),
-        Err(e) => End::WriteFailed(slots, format!("{e:#}")),
+        Err(e) => End::WriteFailed(format!("{e:#}")),
     }
 }
 

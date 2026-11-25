@@ -1,63 +1,53 @@
-//! Keeping this recovery in the recovery partitions an install writes
-//! over: this recovery as its partition holds it, what each slot's
-//! partition held before the install, and which slots get it back after.
+//! Keeping this recovery in the recovery partition an install writes
+//! over: this recovery as its partition holds it, what the partition held
+//! before the install, and whether it gets it back after.
 
 use crate::image;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
-use gorp_vab::Slot;
 use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 const PARTITION: &str = "recovery";
 
-/// What a slot's recovery partition holds: a digest of all of it, and
-/// whether that is GORP, any build of it.
+/// What the recovery partition holds: a digest of all of it, and whether
+/// that is GORP, any build of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Held {
     pub digest: [u8; 32],
     pub gorp: bool,
 }
 
-/// This recovery, held from the current slot's recovery partition before
-/// an install, and what each slot's partition held then, slot A first.
+/// This recovery, held from the recovery partition before an install.
 pub struct Kept {
     dir: PathBuf,
     image: Vec<u8>,
     own: [u8; 32],
-    before: [Held; 2],
 }
 
 impl Kept {
-    /// Hold this recovery from the recovery partitions among the links in
-    /// `dir`, before an install; none when the partition of the `current`
-    /// slot does not hold GORP, as when it was started without being
-    /// flashed.
-    pub fn hold(dir: &Path, current: Slot) -> Result<Option<Kept>> {
-        let (a, image_a) = read(&image::device(dir, PARTITION, Slot::A))?;
-        let (b, image_b) = read(&image::device(dir, PARTITION, Slot::B))?;
-        let (held, image) = match current {
-            Slot::A => (a, image_a),
-            Slot::B => (b, image_b),
-        };
-        Ok(held.gorp.then(|| Kept { dir: dir.to_path_buf(), image, own: held.digest, before: [a, b] }))
+    /// Hold this recovery from the recovery partition among the links in
+    /// `dir`, before an install; none when the partition does not hold
+    /// GORP, as when it was started without being flashed.
+    pub fn hold(dir: &Path) -> Result<Option<Kept>> {
+        let (held, image) = read(&image::device(dir, PARTITION))?;
+        Ok(held.gorp.then(|| Kept { dir: dir.to_path_buf(), image, own: held.digest }))
     }
 
-    /// The slots whose recovery partition gets this recovery back, by what
-    /// the partitions hold once the install is done; `next` is the slot
-    /// that starts next.
-    pub fn wanted(&self, next: Slot) -> Result<Vec<Slot>> {
-        let (a, _) = read(&image::device(&self.dir, PARTITION, Slot::A))?;
-        let (b, _) = read(&image::device(&self.dir, PARTITION, Slot::B))?;
-        Ok(restore(self.before, [a, b], self.own, next))
+    /// Whether this recovery goes back into the partition, by what it
+    /// holds once the install is done: it does unless the partition holds
+    /// this build already.
+    pub fn wanted(&self) -> Result<bool> {
+        let (after, _) = read(&image::device(&self.dir, PARTITION))?;
+        Ok(after.digest != self.own)
     }
 
-    /// Write this recovery into the recovery partitions of `slots` and read
-    /// each back; `progress` hears the bytes so far, of all.
-    pub fn write(&self, slots: &[Slot], progress: &mut dyn FnMut(u64, u64)) -> Result<()> {
-        let devices: Vec<PathBuf> = slots.iter().map(|&slot| image::device(&self.dir, PARTITION, slot)).collect();
-        image::flash(&mut Cursor::new(&self.image), self.image.len() as u64, &devices, progress)
+    /// Write this recovery into the recovery partition and read it back;
+    /// `progress` hears the bytes so far, of all.
+    pub fn write(&self, progress: &mut dyn FnMut(u64, u64)) -> Result<()> {
+        let device = image::device(&self.dir, PARTITION);
+        image::flash(&mut Cursor::new(&self.image), self.image.len() as u64, std::slice::from_ref(&device), progress)
     }
 }
 
@@ -72,91 +62,43 @@ fn read(path: &Path) -> Result<(Held, Vec<u8>)> {
     Ok((Held { digest: Sha256::digest(&bytes).into(), gorp }, bytes))
 }
 
-/// The slots whose recovery partition gets this recovery back once an
-/// install is done, by what each held `before` and `after` it, slot A
-/// first: the slot that starts next, `next`, unless it holds this build,
-/// whose digest is `own`; and any other the install wrote over with
-/// something that is not GORP.
-pub fn restore(before: [Held; 2], after: [Held; 2], own: [u8; 32], next: Slot) -> Vec<Slot> {
-    [Slot::A, Slot::B]
-        .into_iter()
-        .filter(|&slot| {
-            let k = slot.number() as usize;
-            match slot == next {
-                true => after[k].digest != own,
-                false => after[k].digest != before[k].digest && !after[k].gorp,
-            }
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::image::samples::recovery;
 
-    const GORP: Held = Held { digest: [1; 32], gorp: true };
-    const OWN: [u8; 32] = GORP.digest;
-    /// Another build of GORP.
-    const OTHER_BUILD: Held = Held { digest: [4; 32], gorp: true };
-    const STOCK: Held = Held { digest: [2; 32], gorp: false };
-    const OLD: Held = Held { digest: [3; 32], gorp: false };
-
-    #[test]
-    fn the_slot_that_starts_next_gets_this_build() {
-        assert_eq!(restore([GORP, OLD], [GORP, STOCK], OWN, Slot::B), [Slot::B], "an update or a package that went to slot B");
-        assert_eq!(restore([GORP, OLD], [GORP, OLD], OWN, Slot::B), [Slot::B], "an older recovery there, left alone by the install");
-        assert_eq!(restore([GORP, OTHER_BUILD], [GORP, OTHER_BUILD], OWN, Slot::B), [Slot::B], "another build of GORP there");
-        assert!(restore([GORP, GORP], [GORP, GORP], OWN, Slot::A).is_empty(), "this recovery is there already");
-    }
-
-    #[test]
-    fn elsewhere_it_goes_back_only_where_the_install_wrote_something_else() {
-        assert!(restore([GORP, OLD], [GORP, OLD], OWN, Slot::A).is_empty(), "a package that left recovery alone, such as a root installer");
-        assert_eq!(restore([GORP, OLD], [GORP, STOCK], OWN, Slot::A), [Slot::B]);
-        assert_eq!(restore([GORP, OLD], [STOCK, STOCK], OWN, Slot::A), [Slot::A, Slot::B]);
-        assert!(restore([GORP, OLD], [GORP, OTHER_BUILD], OWN, Slot::A).is_empty(), "a package that put another build of GORP in");
-    }
-
-    /// Recovery partitions of `size` bytes holding `a` and `b`.
-    fn partitions(a: &[u8], b: &[u8], size: usize) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        for (name, image) in [("recovery_a", a), ("recovery_b", b)] {
-            let mut bytes = image.to_vec();
-            bytes.resize(size, 0);
-            std::fs::write(dir.path().join(name), bytes).unwrap();
-        }
-        dir
-    }
-
     #[test]
     fn this_recovery_goes_back_where_an_install_wrote_over_it() {
+        let dir = tempfile::tempdir().unwrap();
         let (gorp, stock) = (recovery(true), recovery(false));
         let size = gorp.len().max(stock.len()) + 4096;
-        let dir = partitions(&gorp, &stock, size);
-        let kept = Kept::hold(dir.path(), Slot::A).unwrap().expect("slot A's partition holds GORP");
-        assert!(kept.wanted(Slot::A).unwrap().is_empty(), "nothing written over");
-        // A package puts the stock recovery in both slots.
+        let partition = dir.path().join("recovery");
+        let mut bytes = gorp.clone();
+        bytes.resize(size, 0);
+        std::fs::write(&partition, &bytes).unwrap();
+        let kept = Kept::hold(dir.path()).unwrap().expect("the recovery partition holds GORP");
+        assert!(!kept.wanted().unwrap(), "nothing written over");
+        // A package puts the stock recovery in the partition.
         let mut written = stock.clone();
         written.resize(size, 0);
-        std::fs::write(dir.path().join("recovery_a"), &written).unwrap();
-        assert_eq!(kept.wanted(Slot::A).unwrap(), [Slot::A], "slot B held the stock recovery already");
+        std::fs::write(&partition, &written).unwrap();
+        assert!(kept.wanted().unwrap(), "the install wrote over it");
         let mut told = Vec::new();
-        kept.write(&[Slot::A], &mut |done, total| told.push((done, total))).unwrap();
+        kept.write(&mut |done, total| told.push((done, total))).unwrap();
         assert_eq!(told.last(), Some(&(2 * size as u64, 2 * size as u64)), "written and read back");
-        let mut whole = gorp.clone();
-        whole.resize(size, 0);
-        assert_eq!(std::fs::read(dir.path().join("recovery_a")).unwrap(), whole);
-        assert!(kept.wanted(Slot::A).unwrap().is_empty());
-        assert_eq!(kept.wanted(Slot::B).unwrap(), [Slot::B], "an install that has slot B start next");
+        assert_eq!(std::fs::read(&partition).unwrap(), bytes);
+        assert!(!kept.wanted().unwrap());
     }
 
     #[test]
     fn nothing_is_kept_when_this_recovery_was_started_without_being_flashed() {
-        let dir = partitions(&recovery(false), &recovery(false), 1 << 20);
-        assert!(Kept::hold(dir.path(), Slot::B).unwrap().is_none());
-        let erased = partitions(&recovery(true), &[], 1 << 20);
-        assert!(Kept::hold(erased.path(), Slot::B).unwrap().is_none(), "an erased partition");
-        assert!(Kept::hold(erased.path(), Slot::A).unwrap().is_some());
+        let dir = tempfile::tempdir().unwrap();
+        let mut stock = recovery(false);
+        stock.resize(1 << 20, 0);
+        std::fs::write(dir.path().join("recovery"), &stock).unwrap();
+        assert!(Kept::hold(dir.path()).unwrap().is_none());
+        let erased = tempfile::tempdir().unwrap();
+        std::fs::write(erased.path().join("recovery"), vec![0u8; 1 << 20]).unwrap();
+        assert!(Kept::hold(erased.path()).unwrap().is_none(), "an erased partition");
     }
 }

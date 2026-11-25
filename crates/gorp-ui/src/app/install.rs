@@ -234,7 +234,6 @@ mod tests {
     use super::*;
     use crate::app::testing::*;
     use gorp_install::{Failure, Refusal};
-    use gorp_vab::Slot;
 
     #[test]
     fn leaving_while_waiting_cancels_and_the_end_clears_it() {
@@ -277,7 +276,7 @@ mod tests {
         assert_eq!(app.state.install, Install::Flashing { partition: "boot", stage: Some(Stage::Flashing { done: 10, total: 40 }) });
         app.key(Key::Back, 1000);
         assert_eq!(app.screen(), Screen::Installing, "a partition being written keeps the page");
-        app.install(Event::Finished(Outcome::Flashed { partition: "boot", slots: vec![Slot::A] }), 1000);
+        app.install(Event::Finished(Outcome::Flashed { partition: "boot" }), 1000);
         assert!(matches!(app.state.install, Install::Finished { damage: None, .. }), "a flash that worked broke nothing");
         assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::System), 2000), vec![Effect::Reboot(Target::System)]);
         app.key(Key::Back, 2000);
@@ -367,10 +366,10 @@ mod tests {
         app.install(Event::Script, 1000);
         app.state.install = Install::Scripting { stage: None, running: false };
         app.install(Event::Running, 1000);
-        app.install(Event::Print("! Could not write vendor_b".into()), 1000);
+        app.install(Event::Print("! Could not write vendor".into()), 1000);
         app.install(Event::Finished(Outcome::Failed(Failure::Script(1))), 1000);
         assert_eq!(app.state.install, Install::Finished { outcome: Outcome::Failed(Failure::Script(1)), damage: Some(Damage::Script) });
-        assert_eq!(app.state.script_output, ["! Could not write vendor_b"], "what it showed before it failed stays");
+        assert_eq!(app.state.script_output, ["! Could not write vendor"], "what it showed before it failed stays");
         assert_eq!(tap_at(&mut app, &f, &i, Action::Sideload, 2000), vec![Effect::Sideload]);
         assert!(app.state.script_output.is_empty(), "sending again starts afresh");
     }
@@ -451,9 +450,9 @@ mod tests {
         app.install(Event::Running, 1000);
         app.install(Event::Progress(Stage::Reflashing { done: 1, total: 2 }), 1000);
         assert!(matches!(app.state.install, Install::Scripting { stage: Some(Stage::Reflashing { .. }), .. }), "a script writes it back too");
-        app.install(Event::Reflashed(Reflash::Written(vec![Slot::A])), 1000);
+        app.install(Event::Reflashed(Reflash::Written), 1000);
         app.install(Event::Finished(Outcome::Ran { wipe_cache: false }), 1000);
-        assert_eq!(app.state.reflash, Some(Reflash::Written(vec![Slot::A])));
+        assert_eq!(app.state.reflash, Some(Reflash::Written));
     }
 
     #[test]
@@ -474,7 +473,7 @@ mod tests {
         assert_eq!((app.screen(), app.state.source), (Screen::Installing, Source::Rescue));
         app.install(Event::Waiting, 0);
         app.install(Event::Checking { size: 4096 }, 0);
-        app.install(Event::Done(Outcome::Flashed { partition: "boot", slots: vec![Slot::B] }), 0);
+        app.install(Event::Done(Outcome::Flashed { partition: "boot" }), 0);
         assert!(matches!(app.state.install, Install::Finished { .. }));
         app.rescue_wiping();
         app.key(Key::Back, 5000);

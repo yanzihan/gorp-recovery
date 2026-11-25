@@ -24,10 +24,10 @@ pub const FORMAT: u32 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
-    /// The slot's boot images, and the partitions that check what the
-    /// phone starts.
+    /// The boot images, and the partitions that check what the phone
+    /// starts.
     Boot,
-    /// The slot's partitions in super.
+    /// The logical partitions super holds.
     System,
     /// The data partition's files, all but internal storage.
     Data,
@@ -48,8 +48,6 @@ pub struct Manifest {
     pub device: String,
     /// When it was made, in Unix seconds.
     pub made: i64,
-    /// The slot it was made from, by its suffix.
-    pub slot: String,
     /// The system it was made from, as its version reads.
     pub system: Option<String>,
     /// With the data partition's files, the reference of the key the
@@ -64,7 +62,7 @@ pub struct Manifest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub part: Part,
-    /// The partition's name without its slot's suffix, or `data`.
+    /// The partition's name, or `data`.
     pub name: String,
     #[serde(flatten)]
     pub stored: store::Stored,
@@ -114,7 +112,6 @@ mod tests {
             format: FORMAT,
             device: "p3q".into(),
             made: 1_792_561_872,
-            slot: "_b".into(),
             system: Some("G9980ZHSGHZB1".into()),
             data_key: Some("00112233445566778899aabbccddeeff".into()),
             items: vec![

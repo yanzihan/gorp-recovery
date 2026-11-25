@@ -452,9 +452,9 @@ mod tests {
             Target::Linear { sectors: 4_078_120, device: (259, 29), offset: 2048 },
             Target::Zero { sectors: 8 },
         ];
-        let buf = table_load("odm_b", &targets, true).unwrap();
+        let buf = table_load("odm", &targets, true).unwrap();
         let (io, rest) = DmIoctl::read_from_prefix(&buf).unwrap();
-        assert_eq!(&io.name[..6], b"odm_b\0");
+        assert_eq!(&io.name[..4], b"odm\0");
         assert_eq!((io.data_start, io.data_size as usize, io.target_count), (312, buf.len(), 2));
         assert_eq!(io.flags, DM_READONLY_FLAG);
 
@@ -499,7 +499,7 @@ mod tests {
         let mut body = Vec::new();
         returned(&mut body, "snapshot-merge", 0, 1_780_392, "2048/233936 64");
         returned(&mut body, "linear", 1_780_392, 8, "253:3 2048");
-        let mut io = DmIoctl::new("system_b").unwrap();
+        let mut io = DmIoctl::new("system").unwrap();
         io.data_start = 312;
         io.data_size = (312 + body.len()) as u32;
         io.target_count = 2;

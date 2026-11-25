@@ -1,7 +1,6 @@
 //! The backup and restore pages, and the page that follows either at work.
 
 use super::*;
-use gorp_vab::Slot;
 
 /// What a backup can take, in the order the backup page lists it.
 pub const BACKUP_PARTS: [Text; 4] = [
@@ -31,11 +30,10 @@ pub struct Held {
     pub size: u64,
     /// Which of [`BACKUP_PARTS`] it holds.
     pub parts: [bool; 4],
-    /// The phone it was made on, by its codename, the system it ran, as
-    /// its version reads, and the slot it was made from.
+    /// The phone it was made on, by its codename, and the system it ran,
+    /// as its version reads.
     pub device: String,
     pub system: Option<String>,
-    pub slot: Option<Slot>,
 }
 
 /// Backing up or restoring, as its page shows it.
@@ -215,7 +213,6 @@ mod tests {
             parts,
             device: "p3q".into(),
             system: Some("G9980ZHSGHZB1".into()),
-            slot: Some(Slot::B),
         };
         BackupEntry { place, name: fmt::stamp(made, 0), held: Ok(held) }
     }

@@ -296,7 +296,6 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::testing::*;
-    use gorp_vab::Slot;
 
     #[test]
     fn rows_open_pages_and_back_returns() {
@@ -411,7 +410,7 @@ mod tests {
 
     #[test]
     fn every_unfinished_entry_now_opens_its_page() {
-        let (f, i) = (fonts(), DeviceInfo { slot: Some(Slot::B), ..info() });
+        let (f, i) = (fonts(), info());
         let routes: [(Screen, Screen); 13] = [
             (Screen::Home, Screen::Search),
             (Screen::Home, Screen::Backup),

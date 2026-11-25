@@ -52,9 +52,8 @@ const SYSTEM_CACHES: [&str; 3] = ["/data/system/package_cache", "/data/resource-
 
 /// Where ART keeps on the data partition what it compiles ahead of time:
 /// the system's own apps, what the ART module compiles for the boot
-/// classpath and the system server, and what is compiled for the slot an
-/// update was installed to. The system compiles all of it again as it
-/// needs it.
+/// classpath and the system server, and what is compiled when an update
+/// was installed. The system compiles all of it again as it needs it.
 const ART_CACHES: [&str; 3] = ["/data/dalvik-cache", "/data/misc/apexdata/com.android.art/dalvik-cache", "/data/ota"];
 
 /// Where every Android phone keeps logs and dumps: crashes, programs that

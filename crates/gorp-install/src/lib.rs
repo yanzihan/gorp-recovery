@@ -21,7 +21,6 @@ pub use image::{ImageKind, Ramdisk};
 #[cfg(target_os = "android")]
 pub use run::{Detach, Installer};
 use gorp_info::{Battery, Charge};
-use gorp_vab::Slot;
 
 /// The least charge to install on, without and with a charger, as
 /// Android's recovery asks.
@@ -53,7 +52,7 @@ pub const SCRIPT_LOG: &str = "/gorp/run/install-script.log";
 /// What the screen asks of an install besides the package.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options {
-    /// This recovery goes back into the recovery partitions an install
+    /// This recovery goes back into the recovery partition an install
     /// writes over.
     pub keep: bool,
     /// A zip with an install script runs only if it was signed with one of
@@ -81,7 +80,7 @@ pub enum Event {
     /// A line the install script shows.
     Print(String),
     Progress(Stage),
-    /// The install wrote over this recovery in the recovery partitions,
+    /// The install wrote over this recovery in the recovery partition,
     /// which the screen asked to keep: how writing it back went.
     Reflashed(Reflash),
     /// In rescue, the computer asked for all user data to be erased: the
@@ -97,12 +96,12 @@ pub enum Event {
     Finished(Outcome),
 }
 
-/// How this recovery went back into the recovery partitions an install
+/// How this recovery went back into the recovery partition an install
 /// wrote over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reflash {
-    /// Into those of these slots.
-    Written(Vec<Slot>),
+    /// It was written back.
+    Written,
     /// It could not be, for this reason.
     Failed(String),
 }
@@ -117,15 +116,15 @@ pub enum Stage {
     /// The zip's signature is checked: bytes read so far of what it is a
     /// signature of, and of all of that.
     Signature { done: u64, total: u64 },
-    /// This recovery is written back into the recovery partitions the
+    /// This recovery is written back into the recovery partition the
     /// install wrote over, and read back: bytes so far, of all.
     Reflashing { done: u64, total: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The image is in the partition of these slots.
-    Flashed { partition: &'static str, slots: Vec<Slot> },
+    /// The image is in the partition.
+    Flashed { partition: &'static str },
     /// The install script ran to its end; `wipe_cache` when it asked for
     /// the cache partition to be erased after.
     Ran { wipe_cache: bool },

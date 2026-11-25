@@ -5,7 +5,7 @@ use gorp_lp::{read, Extent, Geometry, ATTR_READONLY, HEADER_FLAG_OVERLAYS_ACTIVE
 use std::path::{Path, PathBuf};
 
 /// The first 274432 bytes of the super partition: both geometry copies and
-/// the two metadata slots with their backups.
+/// the metadata with its backup.
 fn fixture() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/p3q-super-metadata.bin"))
 }
@@ -25,7 +25,7 @@ const BACKUP_GEOMETRY: usize = 8192;
 
 #[test]
 fn reads_the_partitions_samsung_ships() {
-    let md = read(fixture(), 0).unwrap();
+    let md = read(fixture()).unwrap();
     assert_eq!(md.geometry, Geometry { metadata_max_size: 65536, metadata_slot_count: 2, logical_block_size: 4096 });
     assert_eq!((md.major_version, md.minor_version), (10, 2));
     assert_eq!(md.header_flags, HEADER_FLAG_OVERLAYS_ACTIVE);
@@ -52,15 +52,9 @@ fn reads_the_partitions_samsung_ships() {
 }
 
 #[test]
-fn a_slot_the_super_does_not_keep_is_refused() {
-    let err = read(fixture(), 3).unwrap_err();
-    assert!(format!("{err:#}").contains("slot 3"));
-}
-
-#[test]
 fn a_damaged_primary_geometry_is_passed_over_for_the_backup() {
     let path = damaged("geometry", &[PRIMARY_GEOMETRY + 10]);
-    let md = read(&path, 0).unwrap();
+    let md = read(&path).unwrap();
     assert_eq!(md.geometry.metadata_slot_count, 2);
     let _ = BACKUP_GEOMETRY;
 }

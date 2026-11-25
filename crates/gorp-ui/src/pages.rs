@@ -196,7 +196,7 @@ fn hits(rects: &[Rect], actions: &[Action]) -> Vec<Hit> {
 
 /// Recovery home, laid out like the Settings root: title, search, a device
 /// card, then grouped entries. The status bar carries the readings: the
-/// slot, the data partition's lock and the battery's temperature.
+/// data partition's lock and the battery's temperature.
 pub fn home(cx: &Ctx) -> Frame {
     let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
     let mut c = long_page(cx);
@@ -340,7 +340,7 @@ fn gorp_value(cx: &Ctx) -> Option<&'static str> {
         return Some(l.pick(["正在更新", "正在更新", "Updating"]));
     }
     match (s.gorp_newest(), &s.gorp_job) {
-        (_, Some(GorpJob { outcome: Some(GorpEnd::Updated(_)), .. })) => Some(l.pick(["已更新", "已更新", "Updated"])),
+        (_, Some(GorpJob { outcome: Some(GorpEnd::Updated), .. })) => Some(l.pick(["已更新", "已更新", "Updated"])),
         (Some(n), _) if n.newer && n.build.is_some() => Some(l.pick(["有新版本", "有新版本", "New version"])),
         _ => None,
     }
@@ -373,9 +373,9 @@ pub fn screen_off(cx: &Ctx) -> Frame {
     Frame::new(t, c, hits(&times.rows, &picks), l.pick(SCREEN_TIMEOUT), top)
 }
 
-/// Mount manager: the slot's partitions, each with a switch to mount it
-/// read-only or unmount it; one that programs are using says which, and
-/// stays.
+/// Mount manager: the logical partitions super holds, each with a switch to
+/// mount it read-only or unmount it; one that programs are using says
+/// which, and stays.
 pub fn mount(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);
@@ -422,18 +422,12 @@ pub fn mount(cx: &Ctx) -> Frame {
                 Some(failure) => widgets::footnote(&mut c, t, f, list.bottom, &fmt::mount_failure(l, failure)),
                 None => list.bottom,
             };
-            let about = match cx.info.slot.map(|s| s.letter()) {
-                Some(slot) => tr!(
-                    l,
-                    "仅显示当前槽位 {slot} 在 super 中的分区，挂载后均为只读。",
-                    "僅顯示目前槽位 {slot} 在 super 中的分割區，掛載後均為唯讀。",
-                    "Only the current slot {slot}'s partitions in super show here, all mounted read-only."
-                ),
-                None => l
-                    .pick(["仅显示 super 中的分区，挂载后均为只读。", "僅顯示 super 中的分割區，掛載後均為唯讀。", "Only partitions in super show here, all mounted read-only."])
-                    .into(),
-            };
-            widgets::footnote(&mut c, t, f, y, &about)
+            let about = l.pick([
+                "仅显示 super 中的分区，挂载后均为只读。",
+                "僅顯示 super 中的分割區，掛載後均為唯讀。",
+                "Only partitions in super show here, all mounted read-only.",
+            ]);
+            widgets::footnote(&mut c, t, f, y, about)
         }
     };
 
@@ -477,7 +471,6 @@ const GORP_AUTHOR: Text = ["GORP 作者", "GORP 作者", "GORP author"];
 const MAINTAINER: Text = ["GORP 维护者", "GORP 維護者", "GORP maintainer"];
 const ANDROID_VERSION: Text = ["Android 版本", "Android 版本", "Android version"];
 const FIRMWARE: Text = ["固件版本", "韌體版本", "Firmware version"];
-const CURRENT_SLOT: Text = ["当前槽位", "目前槽位", "Current slot"];
 const DATA_PART: Text = ["data 分区", "data 分割區", "data partition"];
 
 /// The phone's processor by its marketing name in `l`, from the phone's
@@ -584,9 +577,6 @@ pub fn specs(cx: &Ctx) -> Frame {
     ]);
 
     let mut boot = Vec::new();
-    if let Some(s) = i.slot {
-        boot.push((l.pick(CURRENT_SLOT), s.letter().to_string()));
-    }
     if let Some(unlocked) = i.boot.unlocked {
         let state = if unlocked { ["已解锁", "已解鎖", "Unlocked"] } else { ["已锁定", "已鎖定", "Locked"] };
         boot.push(("Bootloader", l.pick(state).to_string()));
@@ -849,7 +839,7 @@ pub fn install(cx: &Ctx) -> Frame {
         let note = l.pick([
             "开启后，安装刷机包时被覆盖的 recovery 分区将重新刷入 GORP。",
             "開啟後，安裝刷機包時被覆寫的 recovery 分割區將重新刷入 GORP。",
-            "When on, GORP goes back into the recovery partitions a flashable zip writes over.",
+            "When on, GORP goes back into the recovery partition a flashable zip writes over.",
         ]);
         y = widgets::footnote(&mut c, t, f, options.bottom, note);
     }
@@ -898,8 +888,8 @@ fn percent(share: f32) -> u32 {
 const REFLASHING: Text = ["正在重新刷入 GORP", "正在重新刷入 GORP", "Flashing GORP again"];
 
 /// What the card says while an install script runs, and how far it is: the
-/// last line the script showed and how far it says it is, then GORP
-/// going back into the recovery partitions it wrote over.
+/// last line the script showed and how far it says it is, then GORP going
+/// back into the recovery partition it wrote over.
 fn script_stage<'a>(l: Lang, stage: Option<&Stage>, said: &'a [String]) -> (&'a str, Option<f32>) {
     let running = l.pick(["正在运行安装脚本", "正在執行安裝指令碼", "Running the install script"]);
     let last = said.iter().rev().map(|line| line.trim()).find(|line| !line.is_empty()).unwrap_or(running);
@@ -910,22 +900,18 @@ fn script_stage<'a>(l: Lang, stage: Option<&Stage>, said: &'a [String]) -> (&'a 
     }
 }
 
-/// How GORP went back into the recovery partitions the install wrote
-/// over, where it did.
+/// How GORP went back into the recovery partition the install wrote over,
+/// where it did.
 fn reflashed(c: &mut Canvas, cx: &Ctx, y: f32) -> f32 {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     match &cx.state.reflash {
         None => y,
-        Some(Reflash::Written(written)) => {
-            let slots = fmt::slots(l, written);
-            let said = match (l, written.len()) {
-                (Lang::En, 1) => format!("GORP went back into {slots}'s recovery partition."),
-                _ => tr!(l, "已将 GORP 重新刷入{slots} 的 recovery 分区。", "已將 GORP 重新刷入{slots} 的 recovery 分割區。", "GORP went back into the recovery partitions of {slots}."),
-            };
-            widgets::footnote(c, t, f, y, &said)
+        Some(Reflash::Written) => {
+            let said = l.pick(["已将 GORP 重新刷入 recovery 分区。", "已將 GORP 重新刷入 recovery 分割區。", "GORP went back into the recovery partition."]);
+            widgets::footnote(c, t, f, y, said)
         }
         Some(Reflash::Failed(why)) => {
-            let note = l.pick(["未能将 GORP 重新刷入 recovery 分区。", "無法將 GORP 重新刷入 recovery 分割區。", "Couldn't flash GORP back into the recovery partitions."]);
+            let note = l.pick(["未能将 GORP 重新刷入 recovery 分区。", "無法將 GORP 重新刷入 recovery 分割區。", "Couldn't flash GORP back into the recovery partition."]);
             let y = widgets::footnote(c, t, f, y, note);
             widgets::footnote(c, t, f, y, why)
         }
@@ -1220,9 +1206,8 @@ fn finished(
     let installed = l.pick(["安装成功", "安裝成功", "Installed"]);
     let nothing_written = l.pick(["未写入任何内容。", "未寫入任何內容。", "Nothing was written."]);
     match outcome {
-        Outcome::Flashed { partition, slots } => {
-            let slots = fmt::slots(l, slots);
-            let detail = tr!(l, "{partition} 已刷入{slots}。", "{partition} 已刷入{slots}。", "Flashed to {partition} in {slots}.");
+        Outcome::Flashed { partition } => {
+            let detail = tr!(l, "{partition} 已刷入。", "{partition} 已刷入。", "Flashed to {partition}.");
             let y = widgets::list(c, t, f, top, &[standing(l.pick(["刷入成功", "刷入成功", "Flashed"]), GREEN, Icon::Install, &detail)]).bottom;
             let mut rows = vec![restart];
             let mut acts = vec![Action::RebootTo(Target::System)];
@@ -1503,7 +1488,7 @@ pub fn backup(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let top = t.m.content_top;
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["备份内容", "備份內容", "Contents"]));
-    let system = l.pick(["当前槽位在 super 中的分区", "目前槽位在 super 中的分割區", "The current slot's partitions in super"]);
+    let system = l.pick(["super 中的分区", "super 中的分割區", "Partitions in super"]);
     let data = l.pick(match s.data == Data::Open {
         true => ["应用、账户和设置，不包括内部存储、锁屏密码和指纹", "應用程式、帳戶和設定，不包括內部儲存空間、螢幕鎖定密碼和指紋", "Apps, accounts and settings, without internal storage, the screen lock or fingerprints"],
         false => [
@@ -1621,9 +1606,6 @@ pub fn restore_backup(cx: &Ctx) -> Frame {
             ];
             if let Some(system) = &held.system {
                 facts.push((l.pick(["系统版本", "系統版本", "System version"]), system.clone()));
-            }
-            if let Some(slot) = held.slot {
-                facts.push((l.pick(["槽位", "槽位", "Slot"]), slot.letter().to_string()));
             }
             let y = widgets::info_card(&mut c, t, f, top, &facts);
             if held.device != i.codename {
@@ -2227,12 +2209,12 @@ pub fn gorp_update(cx: &Ctx) -> Frame {
         l.pick([
             "新版本从 GitHub 下载，校验 SHA-256 后写入 recovery 分区，不会改动系统和用户数据。",
             "新版本從 GitHub 下載，驗證 SHA-256 後寫入 recovery 分割區，不會改動系統和使用者資料。",
-            "The new version is downloaded from GitHub and goes into the recovery partitions once its SHA-256 checks out. The system and user data are left as they are.",
+            "The new version is downloaded from GitHub and goes into the recovery partition once its SHA-256 checks out. The system and user data are left as they are.",
         ]),
         l.pick([
-            "新版本将写入下次启动所用槽位的 recovery 分区；另一个槽位装有 GORP 时，也会一并更新。",
-            "新版本將寫入下次啟動所用槽位的 recovery 分割區；另一個槽位裝有 GORP 時，也會一併更新。",
-            "The new version goes into the recovery partition of the slot that starts next, and into the other slot's where it holds GORP.",
+            "本机只有一个 recovery 分区，新版本直接写入其中。",
+            "本機只有一個 recovery 分割區，新版本直接寫入其中。",
+            "This phone has one recovery partition, and the new version goes into it.",
         ]),
         l.pick(["更新完成后，重启到恢复模式即可使用新版本。", "更新完成後，重新啟動到復原模式即可使用新版本。", "Once updated, reboot to recovery to use the new version."]),
     ];
@@ -2241,7 +2223,7 @@ pub fn gorp_update(cx: &Ctx) -> Frame {
 }
 
 /// Asking GitHub for GORP's newest release, then updating to it: its
-/// build for the phone downloaded and written into the recovery partitions,
+/// build for the phone downloaded and written into the recovery partition,
 /// how far that has come, and how it ended.
 fn gorp_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
@@ -2319,7 +2301,7 @@ fn gorp_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
                 Some(GorpStage::Write { done, total }) => {
                     let part = share(done, total);
                     let p = percent(part);
-                    (l.pick(["正在写入 recovery 分区", "正在寫入 recovery 分割區", "Writing the recovery partitions"]), tr!(l, "已完成 {p}%", "已完成 {p}%", "{p}% done"), Some(part))
+                    (l.pick(["正在写入 recovery 分区", "正在寫入 recovery 分割區", "Writing the recovery partition"]), tr!(l, "已完成 {p}%", "已完成 {p}%", "{p}% done"), Some(part))
                 }
             };
             let y = widgets::progress_card(c, t, f, y + gap, heading, &detail, share);
@@ -2332,17 +2314,13 @@ fn gorp_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
             }
             stop.bottom
         }
-        Some(GorpJob { outcome: Some(GorpEnd::Updated(slots)), .. }) => {
-            let names = fmt::slots(l, slots);
-            let detail = match (l, slots.len()) {
-                (Lang::En, 1) => format!("GORP {version} is in {names}'s recovery partition."),
-                _ => tr!(
-                    l,
-                    "已将 GORP {version} 刷入{names} 的 recovery 分区。",
-                    "已將 GORP {version} 刷入{names} 的 recovery 分割區。",
-                    "GORP {version} is in the recovery partitions of {names}."
-                ),
-            };
+        Some(GorpJob { outcome: Some(GorpEnd::Updated), .. }) => {
+            let detail = tr!(
+                l,
+                "已将 GORP {version} 刷入 recovery 分区。",
+                "已將 GORP {version} 刷入 recovery 分割區。",
+                "GORP {version} is in the recovery partition."
+            );
             let y = widgets::list(c, t, f, y + gap, &[standing(l.pick(["更新成功", "更新成功", "Updated"]), GREEN, Icon::Install, &detail)]).bottom;
             let restart = widgets::list(c, t, f, y + gap, &[Row::new(l.pick(["重启到恢复模式", "重新啟動到復原模式", "Reboot to recovery"])).icon(ORANGE, Icon::Power)]);
             out.extend(hits(&restart.rows, &[Action::RebootTo(Target::Recovery)]));
@@ -2357,24 +2335,16 @@ fn gorp_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
                     y = widgets::footnote(c, t, f, y, l.pick(["更新失败，未写入任何内容。", "更新失敗，未寫入任何內容。", "Couldn't update. Nothing was written."]));
                     y = widgets::footnote(c, t, f, y, why);
                 }
-                Some(GorpEnd::WriteFailed(slots, why)) => {
-                    let names = fmt::slots(l, slots);
-                    let warning = match (l, slots.len()) {
-                        (Lang::En, 1) => format!(
-                            "{}'s recovery partition was only partly written, so rebooting to recovery may not start GORP. Update again, and reboot once it's done.",
-                            capitalized(l, &names)
-                        ),
-                        _ => tr!(
-                            l,
-                            "{names} 的 recovery 分区仅写入了部分内容，重启到恢复模式可能无法进入 GORP。请重新更新，完成后再重启。",
-                            "{names} 的 recovery 分割區僅寫入了部分內容，重新啟動到復原模式可能無法進入 GORP。請重新更新，完成後再重新啟動。",
-                            "The recovery partitions of {names} were only partly written, so rebooting to recovery may not start GORP. Update again, and reboot once it's done."
-                        ),
-                    };
-                    y = widgets::footnote(c, t, f, y, &warning);
+                Some(GorpEnd::WriteFailed(why)) => {
+                    let warning = l.pick([
+                        "recovery 分区仅写入了部分内容，重启到恢复模式可能无法进入 GORP。请重新更新，完成后再重启。",
+                        "recovery 分割區僅寫入了部分內容，重新啟動到復原模式可能無法進入 GORP。請重新更新，完成後再重新啟動。",
+                        "The recovery partition was only partly written, so rebooting to recovery may not start GORP. Update again, and reboot once it's done.",
+                    ]);
+                    y = widgets::footnote(c, t, f, y, warning);
                     y = widgets::footnote(c, t, f, y, why);
                 }
-                Some(GorpEnd::Updated(_)) => unreachable!("an update that went in shows how it did"),
+                Some(GorpEnd::Updated) => unreachable!("an update that went in shows how it did"),
                 None => {}
             }
             let mut row = Row::new(l.pick(["下载并更新", "下載並更新", "Download and update"]));
@@ -3127,15 +3097,11 @@ pub fn fastboot(cx: &Ctx) -> Frame {
         UsbLink::Connecting => ["正在连接", "正在連線", "Connecting"],
         UsbLink::Unplugged => ["未连接电脑", "未連接電腦", "No computer"],
     });
-    let slot = i.slot.map(|s| s.letter());
-    let mut facts = vec![
+    let facts = vec![
         Row::new("fastbootd").trail(Trail::Text(running)),
         Row::new("USB").trail(Trail::Text(link)),
         Row::new(l.pick(["设备代号", "裝置代號", "Codename"])).trail(Trail::Text(&i.codename)),
     ];
-    if let Some(letter) = slot {
-        facts.push(Row::new(l.pick(CURRENT_SLOT)).trail(Trail::Text(letter)));
-    }
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["状态", "狀態", "Status"]));
     let state = widgets::list(&mut c, t, f, y, &facts);
     let note = l.pick([
@@ -3356,7 +3322,7 @@ mod tests {
         assert_eq!(states(&r), ["已校验", "正在校验 0%"]);
         r.at = Some(at(0, 200, 400, false));
         assert_eq!(states(&r), ["正在恢复 50%", "已校验"]);
-        r.outcome = Some(BackupEnd::Failed("write /dev/block/by-name/boot_b".into()));
+        r.outcome = Some(BackupEnd::Failed("write /dev/block/by-name/boot".into()));
         assert_eq!(states(&r), ["未完成", "未恢复"]);
         r.at = None;
         r.outcome = Some(BackupEnd::Refused(BackupRefusal::DataReset));

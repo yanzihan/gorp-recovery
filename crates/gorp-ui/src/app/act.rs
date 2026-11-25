@@ -487,7 +487,7 @@ impl App {
                     return vec![Effect::CheckGORP];
                 }
             }
-            // The build goes into the recovery partitions an install may
+            // The build goes into the recovery partition an install may
             // write too, so one waits for the other.
             Action::UpdateGORP => {
                 let build = self.state.gorp_newest().and_then(|n| n.build.clone()).expect("the update is offered for the newest release's build");

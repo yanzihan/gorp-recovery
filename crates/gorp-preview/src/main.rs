@@ -16,7 +16,6 @@ use gorp_ui::app::{
 };
 use gorp_ui::widgets::{self, Bar, Bolt, Cap, Layer};
 use gorp_ui::{editor, fmt, pages, Canvas, Ctx, Fonts, Lang, Theme};
-use gorp_vab::Slot;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -284,7 +283,7 @@ fn main() -> Result<()> {
         (
             "37-sideload-flashed-recovery-dark",
             true,
-            Install::Finished { outcome: Outcome::Flashed { partition: "recovery", slots: vec![Slot::A, Slot::B] }, damage: None },
+            Install::Finished { outcome: Outcome::Flashed { partition: "recovery" }, damage: None },
         ),
         (
             "38-sideload-refused",
@@ -334,7 +333,7 @@ fn main() -> Result<()> {
 
     // The pages the remaining features open, each with what it would show.
     let made = |place, made, size, parts, system: &str| {
-        let held = Held { made, size, parts, device: cfg.device.codename.clone(), system: Some(system.into()), slot: Some(Slot::B) };
+        let held = Held { made, size, parts, device: cfg.device.codename.clone(), system: Some(system.into()) };
         BackupEntry { place, name: fmt::stamp(made, 0), held: Ok(held) }
     };
     let backups = vec![
@@ -346,7 +345,7 @@ fn main() -> Result<()> {
             held: Err("read /sdcard/GORP/backups/20261020-221500/backup.toml: No such file or directory (os error 2)".into()),
         },
     ];
-    // What a backup of the slot's partitions and the baseband goes through.
+    // What a backup of the logical partitions and the baseband goes through.
     let plan = || -> Vec<(String, u64)> {
         [
             ("boot", 100_663_296),
@@ -397,14 +396,14 @@ fn main() -> Result<()> {
             " ",
             "- 正在检查设备型号",
             "- Mounting system and vendor",
-            "- Flashing boot to /dev/block/by-name/boot_b",
-            "- Flashing dtbo and vendor_boot to the inactive slot, which takes a few seconds on most devices",
+            "- Flashing boot to /dev/block/by-name/boot",
+            "- Flashing dtbo and vendor_boot, which takes a few seconds on most devices",
             "  Partition      Size       State",
-            "  system_b       1.17 GiB   written",
+            "  system         1.17 GiB   written",
         ];
         lines.extend(match failed {
-            false => ["  vendor_b       1.96 GiB   written", "- Cleaning up", "- Done"].as_slice(),
-            true => ["! Could not write vendor_b", "! Installation aborted"].as_slice(),
+            false => ["  vendor         1.96 GiB   written", "- Cleaning up", "- Done"].as_slice(),
+            true => ["! Could not write vendor", "! Installation aborted"].as_slice(),
         });
         lines.into_iter().map(String::from).collect()
     };
@@ -475,11 +474,11 @@ fn main() -> Result<()> {
         }),
         ("20-install-script-ran-reflashed-dark", Screen::Installing, true, &|app| {
             script(app, Install::Finished { outcome: Outcome::Ran { wipe_cache: false }, damage: None }, false);
-            app.state.reflash = Some(Reflash::Written(vec![Slot::A, Slot::B]));
+            app.state.reflash = Some(Reflash::Written);
         }),
         ("20-install-script-reflash-failed", Screen::Installing, false, &|app| {
             script(app, Install::Finished { outcome: Outcome::Failed(Failure::Script(1)), damage: Some(Damage::Script) }, true);
-            let why = "write /dev/block/by-name/recovery_a: Input/output error (os error 5)";
+            let why = "write /dev/block/by-name/recovery: Input/output error (os error 5)";
             app.state.reflash = Some(Reflash::Failed(why.into()));
         }),
         ("20-install-script-verifying", Screen::Installing, false, &|app| {
@@ -501,7 +500,7 @@ fn main() -> Result<()> {
         }),
         ("20-install-storage-installed-reflashed", Screen::Installing, false, &|app| {
             from_storage(app, Install::Finished { outcome: Outcome::Ran { wipe_cache: false }, damage: None });
-            app.state.reflash = Some(Reflash::Written(vec![Slot::A]));
+            app.state.reflash = Some(Reflash::Written);
         }),
         ("11-install-light-recovery-partitions", Screen::Install, false, &|app| app.state.recovery_partitions = true),
         ("41-search-light", Screen::Search, false, &|_| {}),
@@ -696,7 +695,7 @@ fn main() -> Result<()> {
         }),
         ("172-installing-light-rescue-installed", Screen::Home, false, &|app| {
             app.start_rescue();
-            app.install(gorp_install::Event::Done(Outcome::Flashed { partition: "boot", slots: vec![Slot::B] }), 0);
+            app.install(gorp_install::Event::Done(Outcome::Flashed { partition: "boot" }), 0);
         }),
         ("176-part-work-light-repair-failed", Screen::Filesystem, false, &|app| {
             app.set_filesystems(Ok(phone_filesystems(false)));
@@ -748,7 +747,7 @@ fn main() -> Result<()> {
         ("194-gorp-update-light-updated", Screen::GorpUpdate, false, &|app| {
             gorp_online(app);
             app.gorp_checked(Ok(gorp_newest()));
-            let outcome = Some(GorpEnd::Updated(vec![Slot::A, Slot::B]));
+            let outcome = Some(GorpEnd::Updated);
             app.state.gorp_job = Some(GorpJob { stage: None, rate: 0, outcome, stopping: false });
         }),
         ("195-gorp-update-dark-latest", Screen::GorpUpdate, true, &|app| {
@@ -758,8 +757,8 @@ fn main() -> Result<()> {
         ("196-gorp-update-light-write-failed", Screen::GorpUpdate, false, &|app| {
             gorp_online(app);
             app.gorp_checked(Ok(gorp_newest()));
-            let why = "/dev/block/by-name/recovery_a reads back different from what was written";
-            let outcome = Some(GorpEnd::WriteFailed(vec![Slot::A], why.into()));
+            let why = "/dev/block/by-name/recovery reads back different from what was written";
+            let outcome = Some(GorpEnd::WriteFailed(why.into()));
             app.state.gorp_job = Some(GorpJob { stage: None, rate: 0, outcome, stopping: false });
         }),
         ("197-gorp-update-light-unanswered", Screen::GorpUpdate, false, &|app| {
@@ -1005,8 +1004,7 @@ fn main() -> Result<()> {
     }
 
     // The home page's card with each notice it gives: a battery too low to
-    // install on, an update waiting to merge, and a restart into the other
-    // slot; the data partition still shut.
+    // install on; the data partition still shut.
     let battery = info.battery.clone().map(|b| Battery { level: 12, charge: Charge::Discharging, ..b });
     let wanting = DeviceInfo { battery, ..info.clone() };
     for (name, dark) in [("188-home-notices-light", false), ("189-home-notices-dark", true)] {
@@ -1038,7 +1036,7 @@ fn battery_states(f: &Fonts, t: &Theme) -> Canvas {
     for (k, &battery) in states.iter().enumerate() {
         let mut bar = Canvas::new(t.m.w, row);
         bar.clear(t.pal.bg);
-        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, battery: Some(battery), wlan: None, data: None, slot: None, temp: None }, t.pal.status);
+        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, battery: Some(battery), wlan: None, data: None, temp: None }, t.pal.status);
         sheet.put(&bar, (row as usize * k) as i32);
     }
     sheet
@@ -1136,9 +1134,9 @@ fn swipe_in(app: &mut App, f: &Fonts, info: &DeviceInfo, x: f32) -> u64 {
     64
 }
 
-/// The slot's partitions on a Galaxy S21 Ultra 5G, in the order super lists
-/// them and where the recovery mounts them, all mounted but `unmounted`.
-/// The phone's secure element service runs from vendor.
+/// The logical partitions super holds on a Galaxy S21 Ultra 5G, in the
+/// order super lists them and where the recovery mounts them, all mounted
+/// but `unmounted`. The phone's secure element service runs from vendor.
 fn sample_mounts(unmounted: &[&str]) -> Vec<MountRow> {
     let partitions = [("odm", "/odm"), ("product", "/mnt/product"), ("system", "/mnt/system"), ("vendor", "/vendor")];
     partitions
@@ -1337,8 +1335,7 @@ fn gorp_newest() -> Newest {
     }
 }
 
-/// A phone that keeps its recovery in a partition of each slot, on a
-/// network joined.
+/// A phone that keeps GORP in its recovery partition, on a network joined.
 fn gorp_online(app: &mut App) {
     app.state.recovery_partitions = true;
     app.state.wlan = Some(joined(Joining::Connected(router_link())));
@@ -1416,7 +1413,6 @@ fn p3q(cfg: &DeviceConfig) -> DeviceInfo {
             plugged: true,
             sources: Vec::new(),
         }),
-        slot: None,
         boot: Boot { unlocked: Some(true), verified: Some("orange".into()) },
     }
 }

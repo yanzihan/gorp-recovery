@@ -2,7 +2,6 @@
 //! updating to it.
 
 use super::*;
-use gorp_vab::Slot;
 
 /// How far asking GitHub for GORP's newest release has come.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -15,7 +14,7 @@ pub enum GorpCheck {
 }
 
 /// Updating GORP, as its page shows it: downloading the newest release's
-/// build for the phone, then writing it into the recovery partitions, how
+/// build for the phone, then writing it into the recovery partition, how
 /// far that has come, and how it ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GorpJob {
@@ -31,15 +30,15 @@ pub struct GorpJob {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GorpStage {
     Download(Progress),
-    /// The build is written into the recovery partitions and read back:
+    /// The build is written into the recovery partition and read back:
     /// bytes so far, of all.
     Write { done: u64, total: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GorpEnd {
-    /// The build is in the recovery partitions of these slots.
-    Updated(Vec<Slot>),
+    /// The build is in the recovery partition.
+    Updated,
     /// The download was stopped; what it downloaded is kept to go on from.
     Stopped,
     /// The download did not end with the build whole.
@@ -47,9 +46,9 @@ pub enum GorpEnd {
     /// The build could not go in, or where it goes could not be told: why.
     /// Nothing was written.
     NotWritten(String),
-    /// Writing it into the recovery partitions of these slots failed, after
-    /// some of it was written: why.
-    WriteFailed(Vec<Slot>, String),
+    /// Writing it into the recovery partition failed, after some of it was
+    /// written: why.
+    WriteFailed(String),
 }
 
 impl App {
@@ -116,7 +115,7 @@ mod tests {
         assert!(!offered(&mut app), "a phone whose WLAN the recovery does not bring up");
         app.state.wlan = Some(Wlan::default());
         app.refresh();
-        assert!(!offered(&mut app), "a phone that keeps no recovery partition in each slot");
+        assert!(!offered(&mut app), "a phone that keeps no recovery partition");
         app.state.recovery_partitions = true;
         app.refresh();
         assert!(tap(&mut app, &f, &i, Action::Open(Screen::GorpUpdate)).is_empty(), "nothing is asked without a network");
@@ -144,7 +143,7 @@ mod tests {
         assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == Action::StopGorpUpdate), "writing goes on to its end");
         app.key(Key::Back, 2100);
         assert_eq!(app.screen(), Screen::GorpUpdate, "nor is the page left while the build is written");
-        app.gorp_ended(GorpEnd::Updated(vec![Slot::A, Slot::B]), 3000);
+        app.gorp_ended(GorpEnd::Updated, 3000);
         assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::Recovery), 5000), vec![Effect::Reboot(Target::Recovery)]);
         app.key(Key::Back, 5100);
         assert_eq!(app.screen(), Screen::Settings);

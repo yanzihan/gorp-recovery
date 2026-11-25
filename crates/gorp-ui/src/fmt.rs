@@ -14,7 +14,6 @@ use gorp_net::reach::Reach;
 use gorp_net::Unanswered;
 use gorp_net::supplicant::Security;
 use gorp_net::wlan::{Bands, Joined, Power, Stage as WlanStage, Wlan};
-use gorp_vab::Slot;
 use std::sync::OnceLock;
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -671,17 +670,6 @@ pub fn partition_role(l: Lang, name: &str) -> &'static str {
     })
 }
 
-/// `槽位 B`, `槽位 A 和 B`, `slot B`, `slots A and B`
-pub fn slots(l: Lang, slots: &[Slot]) -> String {
-    let letters: Vec<&str> = slots.iter().map(|s| s.letter()).collect();
-    let joined = letters.join(l.pick([" 和 ", " 和 ", " and "]));
-    match (l, slots.len()) {
-        (Lang::En, 1) => format!("slot {joined}"),
-        (Lang::En, _) => format!("slots {joined}"),
-        _ => format!("槽位 {joined}"),
-    }
-}
-
 /// How long the screen stays on with nothing touched: `30 秒`, `2 分钟`,
 /// or `永不`.
 pub fn screen_off(l: Lang, after_ms: Option<u64>) -> String {
@@ -729,9 +717,9 @@ pub fn refusal(l: Lang, r: &Refusal, source: Source) -> String {
         ),
         Refusal::SuperForAb(name) => tr!(
             l,
-            "这个 super 镜像里的分区名为 {name}，是给 A/B 机型的；本机只有一个槽位，分区名不带后缀。请用本机型的 super 镜像。",
-            "這個 super 映像檔裡的分割區名為 {name}，是給 A/B 機型的；本機只有一個槽位，分割區名不帶後綴。請用本機型的 super 映像檔。",
-            "This super image names a partition {name}, which is how an A/B phone names it; this phone has one slot and bare names. Use a super image made for this phone."
+            "这个 super 镜像里的分区名为 {name}，是给 A/B 机型的；本机的分区名不带后缀。请用本机型的 super 镜像。",
+            "這個 super 映像檔裡的分割區名為 {name}，是給 A/B 機型的；本機的分割區名不帶後綴。請用本機型的 super 映像檔。",
+            "This super image names a partition {name}, which is how an A/B phone names it; this phone's partitions have bare names. Use a super image made for this phone."
         ),
         Refusal::SizeMismatch { image, partition } => tr!(
             l,
@@ -1150,10 +1138,6 @@ mod tests {
         assert_eq!(date(HANS, 1_709_164_800, 0), "2024年2月29日");
         assert_eq!(date(HANS, 1_709_164_800 - 8 * 3600 - 1, 0), "2024年2月28日");
         assert_eq!(patch(HANS, &PatchLevel { year: 2026, month: 4, day: 1 }), "2026年4月1日");
-        assert_eq!(slots(HANS, &[Slot::B]), "槽位 B");
-        assert_eq!(slots(HANS, &[Slot::A, Slot::B]), "槽位 A 和 B");
-        assert_eq!(slots(Lang::En, &[Slot::B]), "slot B");
-        assert_eq!(slots(Lang::En, &[Slot::A, Slot::B]), "slots A and B");
     }
 
     #[test]
@@ -1294,10 +1278,10 @@ mod tests {
         let mounting = MountFailure {
             mounting: true,
             base: "odm".into(),
-            detail: "mount odm_b: /dev/block/dm-8 holds none of erofs, ext4, f2fs".into(),
+            detail: "mount odm: /dev/block/dm-8 holds none of erofs, ext4, f2fs".into(),
         };
-        assert_eq!(mount_failure(HANS, &mounting), "挂载 odm 失败：mount odm_b: /dev/block/dm-8 holds none of erofs, ext4, f2fs");
-        assert_eq!(mount_failure(Lang::Hant, &mounting), "掛載 odm 失敗：mount odm_b: /dev/block/dm-8 holds none of erofs, ext4, f2fs");
+        assert_eq!(mount_failure(HANS, &mounting), "挂载 odm 失败：mount odm: /dev/block/dm-8 holds none of erofs, ext4, f2fs");
+        assert_eq!(mount_failure(Lang::Hant, &mounting), "掛載 odm 失敗：mount odm: /dev/block/dm-8 holds none of erofs, ext4, f2fs");
     }
 
     #[test]

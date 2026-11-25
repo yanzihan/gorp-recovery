@@ -15,7 +15,7 @@ use crate::{Command, Event, Failure, Options, Outcome, Reflash, Refusal, Stage, 
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use gorp_sys::worker::{Teller, Worker};
 use gorp_sys::{kmsg, prop};
-use gorp_vab::{Slot, SlotMaps};
+use gorp_vab::SlotMaps;
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
@@ -419,38 +419,37 @@ fn describe(package: &Package) -> String {
 }
 
 /// This recovery, held before an install writes, when the screen asked to
-/// keep it in the recovery partitions; none when it was started without
+/// keep it in the recovery partition; none when it was started without
 /// being flashed.
-fn hold(ctx: &Context, current: Slot) -> Result<Option<Kept>> {
+fn hold(ctx: &Context) -> Result<Option<Kept>> {
     if !ctx.options.keep {
         return Ok(None);
     }
-    let kept = Kept::hold(Path::new(gorp_block::BY_NAME), current).context("hold this recovery from its partition")?;
+    let kept = Kept::hold(Path::new(gorp_block::BY_NAME)).context("hold this recovery from its partition")?;
     if kept.is_none() {
         let _ = kmsg("install: the recovery partition does not hold GORP, so there is none to keep");
     }
     Ok(kept)
 }
 
-/// Write this recovery back into the recovery partitions the install wrote
-/// over and into that of `next`, the slot the phone runs from, telling the
-/// screen how far it is and then how it went.
-fn reflash(ctx: &Context, kept: &Kept, next: Result<Slot>) {
-    let slots = match next.and_then(|next| kept.wanted(next)) {
-        Ok(slots) if slots.is_empty() => return,
-        Ok(slots) => slots,
+/// Write this recovery back into the recovery partition the install wrote
+/// over, telling the screen how far it is and then how it went.
+fn reflash(ctx: &Context, kept: &Kept) {
+    match kept.wanted() {
+        Ok(true) => {}
+        Ok(false) => return,
         Err(e) => return ctx.send(Event::Reflashed(Reflash::Failed(format!("{e:#}")))),
-    };
+    }
     let mut told: Option<Instant> = None;
-    let written = kept.write(&slots, &mut |done, total| {
+    let written = kept.write(&mut |done, total| {
         if done == total || told.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
             ctx.send(Event::Progress(Stage::Reflashing { done, total }));
             told = Some(Instant::now());
         }
     });
-    let _ = kmsg(&format!("install: this recovery written back to {slots:?}: {written:?}"));
+    let _ = kmsg(&format!("install: this recovery written back to the recovery partition: {written:?}"));
     ctx.send(Event::Reflashed(match written {
-        Ok(()) => Reflash::Written(slots),
+        Ok(()) => Reflash::Written,
         Err(e) => Reflash::Failed(format!("{e:#}")),
     }));
 }
@@ -504,9 +503,6 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
         Ok(other) => bail!("an image waiting for its partition was told {other:?}"),
     };
     ensure!(partitions.contains(&partition), "{partition} is not among {partitions:?}");
-    // A phone without slots keeps one set of partitions, named without a
-    // suffix; A is only the name this code gives it.
-    let slot = gorp_vab::booted_slot()?;
     let mut file = BufReader::with_capacity(1 << 20, File::open(fuse::PACKAGE).context("open the package")?);
     let mut told: Option<Instant> = None;
     let mut progress = |done: u64, total: u64| {
@@ -537,7 +533,7 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
             // they read the blocks the image is about to overwrite, and
             // what runs from them (the recovery's key services keep the
             // installed system's libraries open) holds them busy.
-            gorp_vab::release_partitions(slot, &[]).context("unmount the slot's partitions")?;
+            gorp_vab::release_partitions(&[]).context("unmount the partitions in super")?;
             file = BufReader::with_capacity(1 << 20, File::open(fuse::PACKAGE).context("open the package")?);
             let (_, source) = image::opened(file).context("read the image")?;
             image::flash_plain(source, len, &[device], &mut progress)?;
@@ -549,8 +545,8 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
             // from it: its own mapping would otherwise read the blocks as
             // the old ones, and the mount cannot go while a program holds
             // it.
-            gorp_vab::release_one(slot, partition).with_context(|| format!("unmount {partition}"))?;
-            let whole = gorp_vab::map_whole(slot, partition, &format!("gorp-flash-{partition}"), false)?;
+            gorp_vab::release_one(partition).with_context(|| format!("unmount {partition}"))?;
+            let whole = gorp_vab::map_whole(partition, &format!("gorp-flash-{partition}"), false)?;
             let (len, source) = image::opened(file).context("read the image")?;
             let written = image::flash_plain(source, len, std::slice::from_ref(&whole.device), &mut progress);
             let unmapped = gorp_vab::unmap_whole(&whole);
@@ -558,17 +554,17 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
             unmapped?;
         }
         _ => {
-            let device = image::device(dir, partition, slot);
+            let device = image::device(dir, partition);
             image::flash(&mut file, size, std::slice::from_ref(&device), &mut progress)?;
         }
     }
-    Ok(Done::Decided(Outcome::Flashed { partition, slots: vec![slot] }))
+    Ok(Done::Decided(Outcome::Flashed { partition }))
 }
 
 /// Run the install script of the zip being served, `size` bytes, once the
 /// user agrees, or at once where the system asked for it, as Android's
 /// recovery runs one, among what the recoveries such scripts are written
-/// for give them: their shell at /sbin, and the slot's partitions mapped
+/// for give them: their shell at /sbin, and the partitions in super mapped
 /// writable and unmounted. Where the screen asked for it, the zip is first
 /// checked to be signed with one of the phone's update keys.
 fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
@@ -595,25 +591,20 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
         Ok(Command::Cancel) | Err(_) => return Ok(Done::Decided(Outcome::Cancelled)),
         Ok(other) => bail!("a script waiting to be agreed to was told {other:?}"),
     }
-    // A phone without slots has one boot set; A is only the name this
-    // code gives it, and the partition names carry no suffix.
-    let slot = gorp_vab::booted_slot()?;
     extract_script()?;
     shell_at_sbin()?;
-    let kept = hold(ctx, slot)?;
+    let kept = hold(ctx)?;
     detach_once(ctx)?;
-    let mapped = gorp_vab::map_slot(slot)?;
+    let mapped = gorp_vab::map_slot()?;
     let mounted = gorp_block::mount::mount_ids()?;
     let ran = run_binary(ctx);
     if let Err(e) = clean_up(&mounted, &mapped) {
         let _ = kmsg(&format!("install: not all the script left behind was taken away: {e:#}"));
     }
     // What the script wrote over goes back however it ended, and so does
-    // the recovery partition it may have written over. A phone with no
-    // slots has the single recovery partition it runs from, A.
+    // the recovery partition it may have written over.
     if let Some(kept) = &kept {
-        let next = Ok(gorp_vab::booted_slot()?);
-        reflash(ctx, kept, next);
+        reflash(ctx, kept);
     }
     let (code, wipe_cache) = ran?;
     Ok(Done::Script { code, wipe_cache })
@@ -841,7 +832,7 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
 }
 
 /// Take away what the script mounted and left mounted, the latest first,
-/// and undo how the slot's partitions were mapped for it; and mount
+/// and undo how the partitions in super were mapped for it; and mount
 /// /metadata again as the recovery keeps it, for a script that took it
 /// away.
 fn clean_up(before: &[(i32, PathBuf)], mapped: &SlotMaps) -> Result<()> {

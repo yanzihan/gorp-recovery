@@ -60,8 +60,6 @@ enum Cmd {
         #[arg(long)]
         config: String,
     },
-    /// Print the suffix of the slot the phone runs from.
-    Slot,
     /// List modules in dependency load order from a source directory.
     Modules {
         #[arg(long, default_value = "/vendor/lib/modules")]
@@ -86,9 +84,6 @@ enum Cmd {
         /// The super partition, or an image of its start.
         #[arg(long = "super", default_value = "/dev/block/by-name/super")]
         super_dev: PathBuf,
-        /// Metadata slot: 0 for _a, 1 for _b. Defaults to the booted slot.
-        #[arg(long)]
-        slot: Option<u32>,
     },
     /// Tell what a package or image is, the way the installer reads it.
     Identify { file: PathBuf },
@@ -100,7 +95,7 @@ enum Cmd {
     /// reset makes /metadata afresh.
     #[cfg(target_os = "android")]
     Mkfs { device: PathBuf, filesystem: String },
-    /// Map the booted slot's partitions from super and mount them read-only.
+    /// Map the partitions in super and mount them read-only.
     Mount,
     /// Unmount what `mount` mounted and remove its device-mapper devices.
     Umount,
@@ -283,7 +278,6 @@ fn main() -> Result<()> {
     }
     match Cli::parse().cmd {
         Cmd::Info { config } => info(&config),
-        Cmd::Slot => slot(),
         Cmd::Modules { source } => modules(&source),
         Cmd::Load { config, names } => {
             let cfg = DeviceConfig::load(&config)?;
@@ -309,10 +303,10 @@ fn main() -> Result<()> {
         Cmd::Discard { device } => gorp_block::erase::discard(&device),
         #[cfg(target_os = "android")]
         Cmd::Mkfs { device, filesystem } => gorp_block::erase::make(&device, &filesystem, &[], false),
-        Cmd::Lp { super_dev, slot } => lp(&super_dev, slot),
+        Cmd::Lp { super_dev } => lp(&super_dev),
         Cmd::Identify { file } => identify(&file),
         Cmd::Mount => {
-            let mounts = gorp_vab::mount_partitions(booted_slot()?)?;
+            let mounts = gorp_vab::mount_partitions()?;
             for d in &mounts.damaged {
                 println!("damaged: {d}");
             }
@@ -321,22 +315,21 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Umount => gorp_vab::unmount_partitions(booted_slot()?),
+        Cmd::Umount => gorp_vab::unmount_partitions(),
         #[cfg(target_os = "android")]
         Cmd::Services { config } => {
-            let slot = booted_slot()?;
-            let props = gorp_info::installed_props(slot)?;
+            let props = gorp_info::installed_props()?;
             let services: Vec<Started> = DeviceConfig::load(&config)?.services.into_iter().filter(|s| s.runs_on(&props)).map(Started::from).collect();
             let libraries = secure::libraries()?;
             services::start(&services, libraries.as_deref())?;
-            keys::start(&keys::found(slot, libraries.as_deref())?.steps?)?;
+            keys::start(&keys::found(libraries.as_deref())?.steps?)?;
             loop {
                 std::thread::park();
             }
         }
         #[cfg(target_os = "android")]
         Cmd::Keys => {
-            for line in keys::describe(&keys::found(booted_slot()?, secure::libraries()?.as_deref())?.steps?) {
+            for line in keys::describe(&keys::found(secure::libraries()?.as_deref())?.steps?) {
                 println!("{line}");
             }
             Ok(())
@@ -552,20 +545,13 @@ fn main() -> Result<()> {
             // keys are read from the partitions again, as it read them;
             // where they do not show, it started none.
             let mut programs = cfg.services.clone();
-            match booted_slot().and_then(|slot| keys::found(slot, secure::libraries()?.as_deref())?.steps) {
+            match keys::found(secure::libraries()?.as_deref()).and_then(|found| found.steps) {
                 Ok(steps) => programs.extend(keys::programs(&steps)),
                 Err(e) => eprintln!("the programs of the phone's keys are not known: {e:#}"),
             }
             ui::run(&cfg, &programs, &font, &mono, bcb::Request::default(), start, dump.as_deref(), None)
         }
     }
-}
-
-/// The slot the phone booted, or the one slot of a phone that is not A/B:
-/// its partitions carry no suffix, and super keeps its copy of the metadata
-/// first.
-fn booted_slot() -> Result<gorp_vab::Slot> {
-    Ok(gorp_vab::current_slot()?.unwrap_or(gorp_vab::Slot::A))
 }
 
 /// Ask init for the port's adb function and wait until it answers. The
@@ -617,14 +603,10 @@ fn bring_up_adb() -> Result<()> {
     Ok(())
 }
 
-fn lp(super_dev: &Path, slot: Option<u32>) -> Result<()> {
-    let slot = match slot {
-        Some(n) => n,
-        None => booted_slot()?.number(),
-    };
-    let md = gorp_lp::read(super_dev, slot)?;
+fn lp(super_dev: &Path) -> Result<()> {
+    let md = gorp_lp::read(super_dev)?;
     let g = md.geometry;
-    println!("slot {slot}: version {}.{}, flags {:#x}", md.major_version, md.minor_version, md.header_flags);
+    println!("version {}.{}, flags {:#x}", md.major_version, md.minor_version, md.header_flags);
     println!(
         "geometry: {} metadata slots of {} bytes, logical block {} bytes",
         g.metadata_slot_count, g.metadata_max_size, g.logical_block_size
@@ -679,10 +661,10 @@ fn load_modules(cfg: &DeviceConfig, names: &[String]) -> Result<Vec<PathBuf>> {
 /// among the phone's partitions: where what the partitions say could not
 /// be made out, the phone's devices are up before that is said.
 #[cfg(target_os = "android")]
-fn bring_up(cfg: &DeviceConfig, slot: gorp_vab::Slot, found: Result<keys::Found>) -> Result<()> {
+fn bring_up(cfg: &DeviceConfig, found: Result<keys::Found>) -> Result<()> {
     let nodes = gorp_sys::ueventd::apply()?;
     gorp_sys::kmsg(&format!("{nodes} device nodes given the owner their phone describes"))?;
-    let props = gorp_info::installed_props(slot)?;
+    let props = gorp_info::installed_props()?;
     adopt_installed_version(&props)?;
     // The phone's init carries the build's properties in its property area
     // before it starts anything, and the recovery starts with its own
@@ -1000,15 +982,15 @@ fn recovery() -> Result<()> {
         #[cfg(target_os = "android")]
         {
             use gorp_ui::app::Screen;
-            // fastbootd rewrites super, which it cannot do while the slot's
-            // partitions are mapped and mounted, so fastboot runs without
-            // them and without what runs from them.
+            // fastbootd rewrites super, which it cannot do while the
+            // partitions in super are mapped and mounted, so fastboot runs
+            // without them and without what runs from them.
             let mut programs = cfg.services.clone();
             if !matches!(request.work, bcb::Work::Fastboot) {
                 // What the installed system's partitions bring up may fail on
                 // a phone the recovery was not built for; the pages stay
                 // usable either way, and the reason goes to the kernel log.
-                match prepare(&cfg, booted_slot()?) {
+                match prepare(&cfg) {
                     Ok(prepared) => programs.extend(prepared),
                     Err(e) => gorp_sys::kmsg(&format!("the phone's programs were not prepared: {e:#}"))?,
                 }
@@ -1035,14 +1017,14 @@ fn recovery() -> Result<()> {
     })
 }
 
-/// Map and mount the slot's partitions from super, then bring up what runs
-/// from them, and give the programs the partitions name for the phone's
-/// keys, which the recovery keeps running from then on. Recovery has to
-/// stay usable when super cannot be mounted, as after it is wiped, so the
-/// reason goes to the kernel log instead.
+/// Map and mount the partitions in super, then bring up what runs from
+/// them, and give the programs the partitions name for the phone's keys,
+/// which the recovery keeps running from then on. Recovery has to stay
+/// usable when super cannot be mounted, as after it is wiped, so the reason
+/// goes to the kernel log instead.
 #[cfg(target_os = "android")]
-fn prepare(cfg: &DeviceConfig, slot: gorp_vab::Slot) -> Result<Vec<gorp_config::Service>> {
-    match gorp_vab::mount_partitions(slot) {
+fn prepare(cfg: &DeviceConfig) -> Result<Vec<gorp_config::Service>> {
+    match gorp_vab::mount_partitions() {
         Ok(mounts) => {
             for d in &mounts.damaged {
                 gorp_sys::kmsg(&format!("super: {d}"))?;
@@ -1056,12 +1038,12 @@ fn prepare(cfg: &DeviceConfig, slot: gorp_vab::Slot) -> Result<Vec<gorp_config::
             if let Err(e) = secure::start_directory() {
                 gorp_sys::kmsg(&format!("the service directory did not start: {e:#}"))?;
             }
-            let found = secure::libraries().and_then(|libraries| keys::found(slot, libraries.as_deref()));
+            let found = secure::libraries().and_then(|libraries| keys::found(libraries.as_deref()));
             let steps = found.as_ref().ok().and_then(|found| found.steps.as_deref().ok());
             let programs = steps.map(keys::programs).unwrap_or_default();
             // Without them the screen still shows and the keys still work,
             // so this reason goes to the kernel log as well.
-            if let Err(e) = bring_up(cfg, slot, found) {
+            if let Err(e) = bring_up(cfg, found) {
                 gorp_sys::kmsg(&format!("devices not brought up: {e:#}"))?;
             }
             Ok(programs)
@@ -1091,10 +1073,6 @@ fn info(config: &str) -> Result<()> {
     println!("battery       = {:?}", i.battery);
     println!("boot          = {:?}", i.boot);
     println!("recovery      = {}", gorp_info::VERSION);
-    match i.slot {
-        Some(s) => println!("current_slot  = {}", s.suffix()),
-        None => println!("current_slot  = (not A/B)"),
-    }
     let parts = gorp_block::list_by_name(gorp_block::BY_NAME)?;
     println!("partitions    = {} under {}", parts.len(), gorp_block::BY_NAME);
     Ok(())
@@ -1107,14 +1085,6 @@ fn identify(path: &Path) -> Result<()> {
         Package::Image(kind) => println!("{kind:?}, for {}", kind.partitions().join(" or ")),
         Package::Script => println!("a zip that installs itself with a script"),
         Package::Unknown => println!("nothing this recovery installs"),
-    }
-    Ok(())
-}
-
-fn slot() -> Result<()> {
-    match gorp_vab::current_slot()? {
-        Some(s) => println!("{}", s.suffix()),
-        None => println!("(not A/B)"),
     }
     Ok(())
 }

@@ -7,7 +7,6 @@ use abootimg_oxide::binrw::BinRead;
 use abootimg_oxide::{Header, VendorHeader};
 use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
-use gorp_vab::Slot;
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -171,11 +170,10 @@ fn super_geometry(head: &[u8]) -> bool {
 }
 
 /// The partitions the super a phone holds carries, in the order it lists
-/// them, without their slot's suffix where the phone is A/B.
+/// them.
 pub fn logical_partitions() -> Result<Vec<String>> {
-    let slot = gorp_vab::booted_slot()?;
     let mut out = Vec::new();
-    for (base, size) in gorp_vab::slot_sizes(slot)? {
+    for (base, size) in gorp_vab::super_sizes()? {
         if size > 0 {
             out.push(base);
         }
@@ -185,9 +183,9 @@ pub fn logical_partitions() -> Result<Vec<String>> {
 
 /// The partition names a whole super's own metadata lists, read from the
 /// image, so that a super made for another layout is refused before
-/// anything is written. Every name must be bare: a phone that is not A/B
-/// names its partitions without a slot's suffix, and a super that carries
-/// `_a` and `_b` names is made for one that is.
+/// anything is written. Every name must be bare: this phone names its
+/// partitions without a slot's suffix, and a super that carries `_a` and
+/// `_b` names is made for an A/B phone.
 pub fn super_partitions<R: Read>(image: &mut R, len: u64) -> Result<Vec<String>> {
     ensure!(
         len >= (LP_RESERVED_BYTES + LP_GEOMETRY_SIZE * 3) as u64,
@@ -308,28 +306,19 @@ pub fn device_config<R: Read + Seek>(file: &mut R) -> Result<Option<Vec<u8>>> {
     find(ramdisk, |name| name == gorp_config::ramdisk::CONFIG, read).context("read the ramdisk")
 }
 
-/// The path a partition has here: on a phone with slots, the slot's; on
-/// one without, the plain name the partition table gives it.
-pub fn device(dir: &Path, name: &str, slot: Slot) -> PathBuf {
-    let plain = dir.join(name);
-    if plain.exists() {
-        return plain;
-    }
-    dir.join(format!("{name}{}", slot.suffix()))
+/// The path a partition has here: the plain name the partition table gives
+/// it.
+pub fn device(dir: &Path, name: &str) -> PathBuf {
+    dir.join(name)
 }
 
 /// The partitions `kind` fits that this phone has, among the links in
-/// `dir`, the likeliest first. A phone with slots has each in both; one
-/// without has the plain names.
+/// `dir`, the likeliest first.
 pub fn partitions(kind: ImageKind, dir: &Path) -> Result<Vec<&'static str>> {
     let mut found = Vec::new();
     for name in kind.partitions() {
-        let mut has = true;
-        for slot in [Slot::A, Slot::B] {
-            let path = device(dir, name, slot);
-            has &= path.try_exists().with_context(|| format!("look for {}", path.display()))?;
-        }
-        if has {
+        let path = device(dir, name);
+        if path.try_exists().with_context(|| format!("look for {}", path.display()))? {
             found.push(*name);
         }
     }
@@ -351,7 +340,7 @@ pub fn flash<R: Read + Seek>(image: &mut R, len: u64, devices: &[PathBuf], progr
         outs.push((path, f, size));
     }
     let size = outs[0].2;
-    ensure!(outs.iter().all(|(_, _, s)| *s == size), "the partition differs in size between slots");
+    ensure!(outs.iter().all(|(_, _, s)| *s == size), "the partitions differ in size");
     ensure!(len <= size, "the image is {len} bytes, more than the {size} its partition holds");
 
     let mut footer = [0u8; FOOTER_LEN as usize];
@@ -709,27 +698,21 @@ mod tests {
     }
 
     #[test]
-    fn only_partitions_the_phone_has_in_both_slots_are_offered() {
+    fn only_partitions_the_phone_has_are_offered() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["boot_a", "boot_b", "recovery_a", "recovery_b", "init_boot_a", "init_boot_b", "vbmeta_a", "vbmeta_b", "vbmeta_system_a"] {
+        for name in ["boot", "recovery", "init_boot", "vbmeta", "vbmeta_system"] {
             std::fs::File::create(dir.path().join(name)).unwrap();
         }
         let both = ImageKind::Boot { kernel: true, ramdisk: Ramdisk::Recovery };
         assert_eq!(partitions(both, dir.path()).unwrap(), ["recovery", "boot"]);
-        assert_eq!(partitions(ImageKind::Vbmeta, dir.path()).unwrap(), ["vbmeta"]);
+        assert_eq!(partitions(ImageKind::Vbmeta, dir.path()).unwrap(), ["vbmeta", "vbmeta_system"]);
         assert!(partitions(ImageKind::Dtbo, dir.path()).unwrap().is_empty());
     }
 
     #[test]
-    fn a_phone_without_slots_is_offered_its_plain_partitions() {
+    fn a_partition_is_named_bare() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["boot", "recovery"] {
-            std::fs::File::create(dir.path().join(name)).unwrap();
-        }
-        let both = ImageKind::Boot { kernel: true, ramdisk: Ramdisk::Recovery };
-        assert_eq!(partitions(both, dir.path()).unwrap(), ["recovery", "boot"]);
-        assert_eq!(device(dir.path(), "recovery", Slot::A), dir.path().join("recovery"));
-        assert_eq!(device(dir.path(), "recovery", Slot::B), dir.path().join("recovery"));
+        assert_eq!(device(dir.path(), "recovery"), dir.path().join("recovery"));
     }
 
     /// A partition of `size` bytes filled with 0xAA, so untouched bytes
@@ -749,11 +732,11 @@ mod tests {
     #[test]
     fn an_unsigned_image_leaves_the_rest_of_the_partition_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let slots = [partition(dir.path(), "dtbo_a", 3 << 20), partition(dir.path(), "dtbo_b", 3 << 20)];
+        let partitions = [partition(dir.path(), "dtbo", 3 << 20), partition(dir.path(), "vendor_boot", 3 << 20)];
         let image: Vec<u8> = (0..(1 << 20) + 300).map(|i| (i % 251) as u8).collect();
-        let seen = flash_all(&image, &slots).unwrap();
-        for slot in &slots {
-            let got = std::fs::read(slot).unwrap();
+        let seen = flash_all(&image, &partitions).unwrap();
+        for partition in &partitions {
+            let got = std::fs::read(partition).unwrap();
             assert_eq!(&got[..image.len()], &image[..]);
             assert!(got[image.len()..].iter().all(|&b| b == 0xaa));
         }
@@ -766,13 +749,13 @@ mod tests {
     fn a_signed_image_has_its_footer_moved_to_the_partition_end() {
         let dir = tempfile::tempdir().unwrap();
         let size = 2 << 20;
-        let slots = [partition(dir.path(), "boot_a", size)];
+        let partitions = [partition(dir.path(), "boot", size)];
         let mut image = vec![0x11u8; 100_000];
         let mut footer = b"AVBf".to_vec();
         footer.resize(FOOTER_LEN as usize, 0x22);
         image.extend_from_slice(&footer);
-        flash_all(&image, &slots).unwrap();
-        let got = std::fs::read(&slots[0]).unwrap();
+        flash_all(&image, &partitions).unwrap();
+        let got = std::fs::read(&partitions[0]).unwrap();
         assert_eq!(&got[..image.len()], &image[..]);
         assert!(got[image.len()..size - 64].iter().all(|&b| b == 0));
         assert_eq!(&got[size - 64..], &footer[..]);
@@ -781,21 +764,21 @@ mod tests {
     #[test]
     fn an_image_the_size_of_its_partition_is_written_as_it_is() {
         let dir = tempfile::tempdir().unwrap();
-        let slots = [partition(dir.path(), "vbmeta_a", 8192)];
+        let partitions = [partition(dir.path(), "vbmeta", 8192)];
         let mut image = vec![0x33u8; 8192 - 64];
         image.extend_from_slice(b"AVBf");
         image.resize(8192, 0x44);
-        flash_all(&image, &slots).unwrap();
-        assert_eq!(std::fs::read(&slots[0]).unwrap(), image);
+        flash_all(&image, &partitions).unwrap();
+        assert_eq!(std::fs::read(&partitions[0]).unwrap(), image);
     }
 
     #[test]
     fn an_image_larger_than_its_partition_is_refused_before_writing() {
         let dir = tempfile::tempdir().unwrap();
-        let slots = [partition(dir.path(), "dtbo_a", 4096)];
-        let err = flash_all(&[1u8; 4097], &slots).unwrap_err();
+        let partitions = [partition(dir.path(), "dtbo", 4096)];
+        let err = flash_all(&[1u8; 4097], &partitions).unwrap_err();
         assert!(err.to_string().contains("4097"), "{err}");
-        assert!(std::fs::read(&slots[0]).unwrap().iter().all(|&b| b == 0xaa));
+        assert!(std::fs::read(&partitions[0]).unwrap().iter().all(|&b| b == 0xaa));
     }
 
     /// A sparse image of four blocks: one raw, one filled, two don't-care,

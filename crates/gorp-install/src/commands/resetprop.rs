@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn switches_come_first_and_a_value_may_start_with_a_dash() {
         assert_eq!(parsed(&["-n", "debug.offset", "-1"]), Ok(Asked::Set("debug.offset".into(), "-1".into())));
-        assert_eq!(parsed(&["-nv", "--verbose", "ro.boot.slot_suffix"]), Ok(Asked::Get("ro.boot.slot_suffix".into())));
+        assert_eq!(parsed(&["-nv", "--verbose", "ro.boot.hardware"]), Ok(Asked::Get("ro.boot.hardware".into())));
         assert_eq!(parsed(&["-v", "-"]), Ok(Asked::Get("-".into())));
         assert_eq!(parsed(&["-h"]), Ok(Asked::Help));
         assert_eq!(parsed(&["--help", "ro.x"]), Ok(Asked::Help));

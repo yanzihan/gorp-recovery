@@ -19,4 +19,3 @@ gorp-info = { path = "../gorp-info" }
 gorp-install = { path = "../gorp-install" }
 gorp-net = { path = "../gorp-net" }
 gorp-ui = { path = "../gorp-ui" }
-gorp-vab = { path = "../gorp-vab" }

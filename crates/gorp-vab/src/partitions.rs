@@ -1,4 +1,4 @@
-use crate::{Slot, METADATA};
+use crate::METADATA;
 use anyhow::{Context, Result};
 use gorp_block::{devnum, dm, mount, BY_NAME};
 use gorp_lp::{Extent, Metadata, Partition, ATTR_DISABLED};
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// A logical partition of super, mapped and mounted read-only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mounted {
-    /// The name in super, such as vendor_dlkm_b; also the device-mapper name.
+    /// The name in super, such as vendor; also the device-mapper name.
     pub partition: String,
     pub device: PathBuf,
     pub mount_point: PathBuf,
@@ -67,7 +67,7 @@ fn bytes(p: &Partition) -> u64 {
 
 /// Map partition `p` from super read-only with device-mapper and mount it
 /// over its point. A device that does not mount is removed again.
-fn map_and_mount(p: &Partition, devices: &[(u32, u32)], slot: Slot) -> Result<Mounted> {
+fn map_and_mount(p: &Partition, devices: &[(u32, u32)]) -> Result<Mounted> {
     // A third-party recovery's init maps super's partitions as it starts,
     // before any recovery program runs; a mapping already there is used as
     // it is, since making it again would fail with the device in use.
@@ -75,7 +75,7 @@ fn map_and_mount(p: &Partition, devices: &[(u32, u32)], slot: Slot) -> Result<Mo
         Some((_, minor)) => PathBuf::from(format!("/dev/block/dm-{minor}")),
         None => dm::create(&p.name, &targets(p, devices), true)?,
     };
-    let mount_point = mount_point(base(p, slot));
+    let mount_point = mount_point(&p.name);
     let mounted = (|| -> Result<String> {
         fs::create_dir_all(&mount_point).with_context(|| format!("create {}", mount_point.display()))?;
         Ok(mount::mount_ro_over(&device, &mount_point).with_context(|| format!("mount {}", p.name))?.to_string())
@@ -89,30 +89,19 @@ fn map_and_mount(p: &Partition, devices: &[(u32, u32)], slot: Slot) -> Result<Mo
     }
 }
 
-/// The slot's partitions that hold data. Copy-on-write partitions such as
-/// odm_b-cow end in -cow and stay out. On a phone that is not A/B the
-/// partitions carry no suffix at all, and the plain names are the slot's.
-fn slot_partitions(md: &Metadata, slot: Slot) -> Vec<&Partition> {
-    let usable = |p: &&Partition| !p.extents.is_empty() && p.attributes & ATTR_DISABLED == 0;
-    let suffixed: Vec<&Partition> = md.partitions.iter().filter(|p| p.name.ends_with(slot.suffix())).filter(usable).collect();
-    if !suffixed.is_empty() {
-        return suffixed;
-    }
+/// The logical partitions of super that hold data. Copy-on-write partitions
+/// such as odm-cow end in -cow and stay out.
+fn data_partitions(md: &Metadata) -> Vec<&Partition> {
     md.partitions
         .iter()
-        .filter(|p| !p.name.ends_with("_a") && !p.name.ends_with("_b") && !p.name.ends_with("-cow"))
-        .filter(usable)
+        .filter(|p| !p.name.ends_with("-cow") && !p.extents.is_empty() && p.attributes & ATTR_DISABLED == 0)
         .collect()
 }
 
-fn base(p: &Partition, slot: Slot) -> &str {
-    p.name.strip_suffix(slot.suffix()).unwrap_or(&p.name)
-}
-
-/// Mount /metadata, then map the slot's logical partitions from super and
-/// mount them, all read-only. A partition an earlier run of the recovery
-/// service mounted, and that still shows, is taken as it is.
-pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
+/// Mount /metadata, then map the logical partitions super holds and mount
+/// them, all read-only. A partition an earlier run of the recovery service
+/// mounted, and that still shows, is taken as it is.
+pub fn mount_partitions() -> Result<Mounts> {
     let metadata = Path::new(METADATA);
     if !mount::is_mount_point(metadata)? {
         // A third-party recovery's ramdisk may have no /metadata to mount on.
@@ -120,17 +109,17 @@ pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
         mount::mount_ro(&Path::new(BY_NAME).join("metadata"), metadata)?;
     }
     let super_dev = super_device();
-    let md = gorp_lp::read(&super_dev, slot.number())?;
+    let md = gorp_lp::read(&super_dev)?;
     let devices = block_devices(&md, &super_dev)?;
 
-    let shown = mounted_partitions(slot)?;
+    let shown = mounted_partitions()?;
     let mut mounts = Mounts { partitions: Vec::new(), damaged: md.damaged.clone() };
-    for p in slot_partitions(&md, slot) {
+    for p in data_partitions(&md) {
         if let Some(m) = shown.iter().find(|m| m.partition == p.name) {
             mounts.partitions.push(m.clone());
             continue;
         }
-        mounts.partitions.push(map_and_mount(p, &devices, slot)?);
+        mounts.partitions.push(map_and_mount(p, &devices)?);
     }
     // The firmware the drivers and the key services read lives on partitions
     // of its own, which the phone's table mounts as it starts: the modem's,
@@ -172,23 +161,23 @@ pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
     Ok(mounts)
 }
 
-/// The base names of the slot's logical partitions (such as `system`,
-/// `vendor`), in the order super lists them, whether or not they are mounted.
-pub fn slot_bases(slot: Slot) -> Result<Vec<String>> {
-    let md = gorp_lp::read(&super_device(), slot.number())?;
-    Ok(slot_partitions(&md, slot).into_iter().map(|p| base(p, slot).to_string()).collect())
+/// The names of the logical partitions super holds (such as `system`,
+/// `vendor`), in the order it lists them, whether or not they are mounted.
+pub fn super_bases() -> Result<Vec<String>> {
+    let md = gorp_lp::read(&super_device())?;
+    Ok(data_partitions(&md).into_iter().map(|p| p.name.clone()).collect())
 }
 
-/// The slot's logical partitions by base name with the bytes each holds, in
-/// the order super lists them.
-pub fn slot_sizes(slot: Slot) -> Result<Vec<(String, u64)>> {
-    let md = gorp_lp::read(&super_device(), slot.number())?;
-    Ok(slot_partitions(&md, slot).into_iter().map(|p| (base(p, slot).to_string(), bytes(p))).collect())
+/// The logical partitions super holds by name, with the bytes each holds,
+/// in the order super lists them.
+pub fn super_sizes() -> Result<Vec<(String, u64)>> {
+    let md = gorp_lp::read(&super_device())?;
+    Ok(data_partitions(&md).into_iter().map(|p| (p.name.clone(), bytes(p))).collect())
 }
 
-/// One of the slot's logical partitions mapped whole under a name of its
-/// own, beside the mapping the recovery mounts, for a backup to read it or
-/// a restore to write it.
+/// One of the logical partitions super holds, mapped whole under a name of
+/// its own beside the mapping the recovery mounts, for a backup to read it
+/// or a restore to write it.
 #[derive(Debug)]
 pub struct Whole {
     pub name: String,
@@ -196,16 +185,12 @@ pub struct Whole {
     pub size: u64,
 }
 
-/// Map the slot's logical partition `base_name` whole as `name`, read-only
-/// or not.
-pub fn map_whole(slot: Slot, base_name: &str, name: &str, readonly: bool) -> Result<Whole> {
+/// Map the logical partition `base_name` whole as `name`, read-only or not.
+pub fn map_whole(base_name: &str, name: &str, readonly: bool) -> Result<Whole> {
     let super_dev = super_device();
-    let md = gorp_lp::read(&super_dev, slot.number())?;
+    let md = gorp_lp::read(&super_dev)?;
     let devices = block_devices(&md, &super_dev)?;
-    // A phone that is not A/B names its partitions bare, and one that is
-    // names them with the slot's suffix.
-    let full = crate::partition_name(base_name, slot)?;
-    let p = slot_partitions(&md, slot).into_iter().find(|p| p.name == full).with_context(|| format!("super holds no {full}"))?;
+    let p = data_partitions(&md).into_iter().find(|p| p.name == base_name).with_context(|| format!("super holds no {base_name}"))?;
     let device = dm::create(name, &targets(p, &devices), readonly)?;
     Ok(Whole { name: name.into(), device, size: bytes(p) })
 }
@@ -215,25 +200,25 @@ pub fn unmap_whole(whole: &Whole) -> Result<()> {
     dm::remove(&whole.name)
 }
 
-/// What [`map_slot`] did to the slot's logical partitions, for
-/// [`unmap_slot`] to undo: those it mapped, and those the recovery had
-/// mapped read-only already, and still uses, that it made writable.
+/// What [`map_slot`] did to the logical partitions, for [`unmap_slot`] to
+/// undo: those it mapped, and those the recovery had mapped read-only
+/// already, and still uses, that it made writable.
 #[derive(Debug, Default)]
 pub struct SlotMaps {
     made: Vec<String>,
     opened: Vec<(String, Vec<dm::Target>)>,
 }
 
-/// Map each of the slot's logical partitions writable and under its own
-/// name, as recoveries map them for install scripts, which look for them
-/// at /dev/block/mapper/<name>. One the recovery has mapped read-only
+/// Map each of the logical partitions super holds writable and under its
+/// own name, as recoveries map them for install scripts, which look for
+/// them at /dev/block/mapper/<name>. One the recovery has mapped read-only
 /// already is made writable where it is, in use or not.
-pub fn map_slot(slot: Slot) -> Result<SlotMaps> {
+pub fn map_slot() -> Result<SlotMaps> {
     let super_dev = super_device();
-    let md = gorp_lp::read(&super_dev, slot.number())?;
+    let md = gorp_lp::read(&super_dev)?;
     let devices = block_devices(&md, &super_dev)?;
     let mut maps = SlotMaps::default();
-    for p in slot_partitions(&md, slot) {
+    for p in data_partitions(&md) {
         if let Err(e) = map_writable(p, targets(p, &devices), &mut maps) {
             return Err(match unmap_slot(&maps) {
                 Ok(()) => e,
@@ -269,19 +254,18 @@ pub fn unmap_slot(maps: &SlotMaps) -> Result<()> {
     Ok(())
 }
 
-/// Map and mount one of the slot's logical partitions read-only by its base
-/// name (such as `system` or `vendor`), from the mapping already there where
-/// it was only unmounted.
-pub fn mount_one(slot: Slot, base_name: &str) -> Result<Mounted> {
+/// Map and mount one of the logical partitions read-only by its name (such
+/// as `system` or `vendor`), from the mapping already there where it was
+/// only unmounted.
+pub fn mount_one(base_name: &str) -> Result<Mounted> {
     let super_dev = super_device();
-    let md = gorp_lp::read(&super_dev, slot.number())?;
+    let md = gorp_lp::read(&super_dev)?;
     let devices = block_devices(&md, &super_dev)?;
-    let name = crate::partition_name(base_name, slot)?;
-    let p = slot_partitions(&md, slot)
+    let p = data_partitions(&md)
         .into_iter()
-        .find(|p| p.name == name)
-        .with_context(|| format!("super holds no {name}"))?;
-    map_and_mount(p, &devices, slot)
+        .find(|p| p.name == base_name)
+        .with_context(|| format!("super holds no {base_name}"))?;
+    map_and_mount(p, &devices)
 }
 
 /// Unmount the partition mapped as `name` where its own device is what
@@ -295,12 +279,12 @@ fn unmap(name: &str, point: &Path) -> Result<()> {
     dm::remove(name)
 }
 
-/// Unmount one of the slot's logical partitions to write over it: anything
-/// still running from it is stopped first, as the recovery's key services
-/// keep the installed system's libraries open from it, and its loop mounts
-/// are let go, so the partition is really gone rather than left mapped
-/// under a detached mount.
-pub fn release_one(slot: Slot, base_name: &str) -> Result<()> {
+/// Unmount one of the logical partitions to write over it: anything still
+/// running from it is stopped first, as the recovery's key services keep
+/// the installed system's libraries open from it, and its loop mounts are
+/// let go, so the partition is really gone rather than left mapped under a
+/// detached mount.
+pub fn release_one(base_name: &str) -> Result<()> {
     let point = mount_point(base_name);
     stop_users(&point);
     if release_loops_on(&point)? {
@@ -308,7 +292,7 @@ pub fn release_one(slot: Slot, base_name: &str) -> Result<()> {
         return Ok(());
     }
     for _ in 0..20 {
-        match unmount_one(slot, base_name) {
+        match unmount_one(base_name) {
             Ok(()) => return Ok(()),
             Err(e) if is_busy(&e) => {
                 stop_users(&point);
@@ -321,17 +305,16 @@ pub fn release_one(slot: Slot, base_name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Unmount one of the slot's logical partitions by its base name and remove
-/// its device-mapper device.
-pub fn unmount_one(slot: Slot, base_name: &str) -> Result<()> {
-    let name = crate::partition_name(base_name, slot)?;
+/// Unmount one of the logical partitions by its name and remove its
+/// device-mapper device.
+pub fn unmount_one(base_name: &str) -> Result<()> {
     let point = mount_point(base_name);
-    unmap(&name, &point)
+    unmap(base_name, &point)
 }
 
-/// The slot's partitions that are mapped and show on their mount points, in
-/// the order they were mapped.
-pub fn mounted_partitions(slot: Slot) -> Result<Vec<Mounted>> {
+/// The partitions that are mapped and show on their mount points, in the
+/// order they were mapped.
+pub fn mounted_partitions() -> Result<Vec<Mounted>> {
     let mut found = Vec::new();
     for entry in fs::read_dir("/sys/block").context("read /sys/block")? {
         let entry = entry?;
@@ -340,15 +323,8 @@ pub fn mounted_partitions(slot: Slot) -> Result<Vec<Mounted>> {
         let name_file = entry.path().join("dm/name");
         let name = fs::read_to_string(&name_file).with_context(|| format!("read {}", name_file.display()))?;
         let name = name.trim();
-        // A phone that is not A/B names its mappings with no suffix at all.
-        let Some(base) = name
-            .strip_suffix(slot.suffix())
-            .or_else(|| (!name.ends_with("_a") && !name.ends_with("_b")).then_some(name))
-        else {
-            continue;
-        };
         let device = Path::new("/dev/block").join(&node);
-        let mount_point = mount_point(base);
+        let mount_point = mount_point(name);
         let Some(shown) = mount::visible(&mount_point)? else { continue };
         if shown.device != devnum(&device)? {
             continue;
@@ -360,15 +336,15 @@ pub fn mounted_partitions(slot: Slot) -> Result<Vec<Mounted>> {
     Ok(found.into_iter().map(|(_, m)| m).collect())
 }
 
-/// Take the slot's mounted partitions away before an install writes over
+/// Take the mounted logical partitions away before an install writes over
 /// them: unmount them and remove their device-mapper devices. Anything
 /// still running from a partition (the recovery's key services keep files
 /// there) is stopped first, so the partition is really gone rather than
 /// left mapped under a detached mount. /metadata stays mounted for the
 /// install.
-pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
+pub fn release_partitions(busy: &[PathBuf]) -> Result<()> {
     let _ = busy;
-    for m in mounted_partitions(slot)?.into_iter().rev() {
+    for m in mounted_partitions()?.into_iter().rev() {
         stop_users(&m.mount_point);
         // A recovery that starts a library from the installed system's
         // APEX mounts a loop device backed by a file on the partition,
@@ -508,13 +484,13 @@ fn stop_users(mount_point: &Path) {
     }
 }
 
-/// Undo `mount_partitions`: unmount the slot's partitions where their own
+/// Undo `mount_partitions`: unmount the logical partitions where their own
 /// device is what shows, remove their device-mapper devices, and unmount
 /// /metadata.
-pub fn unmount_partitions(slot: Slot) -> Result<()> {
-    let md = gorp_lp::read(&super_device(), slot.number())?;
-    for p in slot_partitions(&md, slot).into_iter().rev() {
-        unmap(&p.name, &mount_point(base(p, slot)))?;
+pub fn unmount_partitions() -> Result<()> {
+    let md = gorp_lp::read(&super_device())?;
+    for p in data_partitions(&md).into_iter().rev() {
+        unmap(&p.name, &mount_point(&p.name))?;
     }
     let metadata = Path::new(METADATA);
     let metadata_dev = devnum(Path::new(BY_NAME).join("metadata"))?;

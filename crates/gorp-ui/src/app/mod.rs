@@ -82,7 +82,7 @@ pub enum Screen {
     Settings,
     Reboot,
     Wipe,
-    /// Mounting and unmounting the slot's partitions.
+    /// Mounting and unmounting the logical partitions super holds.
     Mount,
     Install,
     /// A place's folders and the files in them that can be installed, to
@@ -134,7 +134,7 @@ pub enum Screen {
     /// Saving the logs, as a bug report asks for them.
     Logs,
     /// GORP's newest release, and updating to it: its build for the
-    /// phone downloaded and written into the recovery partitions.
+    /// phone downloaded and written into the recovery partition.
     GorpUpdate,
     /// GORP's own licence.
     License,
@@ -335,7 +335,7 @@ pub enum Action {
     /// Ask GitHub for GORP's newest release.
     CheckGORP,
     /// Download the newest release's build for the phone and write it into
-    /// the recovery partitions.
+    /// the recovery partition.
     UpdateGORP,
     /// Stop downloading the build.
     StopGorpUpdate,
@@ -399,11 +399,12 @@ pub enum Effect {
     /// Stop waiting for the computer, for where an image goes, or for a
     /// script to be agreed to.
     Cancel,
-    /// Read the slot's partitions for the mount page, which has just opened.
+    /// Read the logical partitions for the mount page, which has just
+    /// opened.
     ReadMounts,
-    /// Mount the slot's partition with this base name, such as `system`.
+    /// Mount the logical partition with this name, such as `system`.
     Mount(String),
-    /// Unmount the slot's partition with this base name.
+    /// Unmount the logical partition with this name.
     Unmount(String),
     /// List the folder at this path for the file manager.
     ReadDir(String),
@@ -419,7 +420,7 @@ pub enum Effect {
     /// did not open with [`App::unlock_failed`].
     Unlock { user: u32, code: String },
     /// Hand the USB port back from fastboot to adb, bring up what the
-    /// recovery runs from the slot's partitions, then show its pages with
+    /// recovery runs from the partitions in super, then show its pages with
     /// [`App::enter_recovery`].
     EnterRecovery,
     /// Erase all user data, as a factory reset does, telling how it goes
@@ -510,7 +511,7 @@ pub enum Effect {
     /// Ask GitHub for GORP's newest release, telling what it answered
     /// with [`App::gorp_checked`].
     CheckGORP,
-    /// Download `build` and write it into the recovery partitions, telling
+    /// Download `build` and write it into the recovery partition, telling
     /// how it goes with [`App::gorp_progress`] and
     /// [`App::gorp_ended`].
     UpdateGORP(Build),

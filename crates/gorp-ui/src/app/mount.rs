@@ -1,4 +1,4 @@
-//! The mount page: the slot's partitions, each mounted or not.
+//! The mount page: the logical partitions super holds, each mounted or not.
 
 use super::*;
 
@@ -105,7 +105,7 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Mount, &f, &i);
         app.set_mounts(Ok(vec![MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() }]));
-        let failure = MountFailure { mounting: true, base: "vendor".into(), detail: "mount vendor_b: no filesystem".into() };
+        let failure = MountFailure { mounting: true, base: "vendor".into(), detail: "mount vendor: no filesystem".into() };
         app.mount_failed(failure.clone());
         assert_eq!(app.state.mount_failure, Some(failure.clone()));
         assert_eq!(app.act(Action::MountToggle(0), 0), vec![Effect::Mount("vendor".into())]);
