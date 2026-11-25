@@ -625,33 +625,57 @@ pub fn strip_mask(c: &mut Canvas, t: &Theme, color: Rgba, level: f32, top: f32, 
 /// to bottom (1), with an ordered dither against banding; the rows in `skip`
 /// are left as they are.
 fn mask(c: &mut Canvas, h: f32, stops: &[(f32, f32)], color: Rgba, level: f32, skip: std::ops::Range<u32>) {
-    const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
     assert!(c.whole(), "the mask lies over a whole screen");
-    let ink = [color.r as u32, color.g as u32, color.b as u32];
-    let row_len = c.w as usize * 4;
     for y in (0..(h.ceil() as u32).min(c.h)).filter(|y| !skip.contains(y)) {
         let f = (y as f32 + 0.5) / h;
-        let a = ramp(stops, f) * level * 255.0;
-        if a <= 0.0 {
-            continue;
-        }
-        // The dither shifts the opacity by under half a step, in a 4×4
-        // pattern. Opacities run 0 to 256 so a shift divides by them.
-        let k: [u32; 4] = std::array::from_fn(|i| {
-            let k = (a + BAYER[y as usize % 4][i] as f32 / 16.0 - 0.5).clamp(0.0, 255.0).round() as u32;
-            k + (k >> 7)
-        });
-        // Each pixel as a word, its red and blue mixed towards the ink in
-        // one multiply, then its green; its alpha kept.
-        let lit: [(u32, u32, u32); 4] = k.map(|k| ((ink[0] | ink[2] << 16) * k + 0x0080_0080, ink[1] * k + 0x80, 256 - k));
-        let start = y as usize * row_len;
-        for quad in c.data[start..start + row_len].as_chunks_mut::<16>().0 {
-            for (px, &(lit_rb, lit_g, keep)) in quad.as_chunks_mut::<4>().0.iter_mut().zip(&lit) {
-                let v = u32::from_le_bytes(*px);
-                let rb = ((lit_rb + (v & 0x00ff_00ff) * keep) >> 8) & 0x00ff_00ff;
-                let g = ((lit_g + ((v >> 8) & 0xff) * keep) >> 8) & 0xff;
-                *px = (rb | (g << 8) | (v & 0xff00_0000)).to_le_bytes();
-            }
+        veil(c, y as usize, ramp(stops, f) * level, color);
+    }
+}
+
+/// How far above the search pill the page thins out into its own colour, in
+/// dp.
+const FOOT_FADE_DP: f32 = 28.0;
+
+/// The page fading into `color` towards the screen's foot, nothing
+/// [`FOOT_FADE_DP`] above `from` and solid from it on: what the search pill
+/// stands on, as the bar's mask is what the title stands on at the top.
+pub fn foot_mask(c: &mut Canvas, t: &Theme, color: Rgba, level: f32, from: f32) {
+    assert!(c.whole(), "the mask lies over a whole screen");
+    let band = t.m.dp(FOOT_FADE_DP);
+    let top = (from - band).max(0.0);
+    let solid = from.max(0.0);
+    for y in top as u32..c.h {
+        let f = if (y as f32) < solid { ((y as f32 + 0.5 - top) / band).clamp(0.0, 1.0) } else { 1.0 };
+        // Smooth in and out, so neither end of the fade shows its edge.
+        veil(c, y as usize, f * f * (3.0 - 2.0 * f) * level, color);
+    }
+}
+
+/// `color` laid over the row at `y` at the strength `strength`, from 0 to 1,
+/// with an ordered dither against banding.
+fn veil(c: &mut Canvas, y: usize, strength: f32, color: Rgba) {
+    const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    let a = strength * 255.0;
+    if a <= 0.0 {
+        return;
+    }
+    let (ink, row_len) = ([color.r as u32, color.g as u32, color.b as u32], c.w as usize * 4);
+    // The dither shifts the opacity by under half a step, in a 4×4 pattern.
+    // Opacities run 0 to 256 so a shift divides by them.
+    let k: [u32; 4] = std::array::from_fn(|i| {
+        let k = (a + BAYER[y % 4][i] as f32 / 16.0 - 0.5).clamp(0.0, 255.0).round() as u32;
+        k + (k >> 7)
+    });
+    // Each pixel as a word, its red and blue mixed towards the ink in one
+    // multiply, then its green; its alpha kept.
+    let lit: [(u32, u32, u32); 4] = k.map(|k| ((ink[0] | ink[2] << 16) * k + 0x0080_0080, ink[1] * k + 0x80, 256 - k));
+    let start = y * row_len;
+    for quad in c.data[start..start + row_len].as_chunks_mut::<16>().0 {
+        for (px, &(lit_rb, lit_g, keep)) in quad.as_chunks_mut::<4>().0.iter_mut().zip(&lit) {
+            let v = u32::from_le_bytes(*px);
+            let rb = ((lit_rb + (v & 0x00ff_00ff) * keep) >> 8) & 0x00ff_00ff;
+            let g = ((lit_g + ((v >> 8) & 0xff) * keep) >> 8) & 0xff;
+            *px = (rb | (g << 8) | (v & 0xff00_0000)).to_le_bytes();
         }
     }
 }

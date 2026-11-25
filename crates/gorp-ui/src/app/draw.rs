@@ -558,10 +558,13 @@ impl App {
             shine(out, Group::Strip);
         }
         if let Some(d) = &frame.dock {
-            // The dock's canvas is see-through but for what it holds, so it
-            // is laid over the page: putting it would black out the page
-            // showing through.
-            out.lay(&d.canvas, 0, (out.h - d.canvas.h) as i32, 1.0);
+            // The page thins into its colour under the pill, as it does
+            // under the bar at the top; then the dock, see-through but for
+            // what it holds, is laid over it — putting it would black out
+            // the page showing through.
+            let top = out.h - d.canvas.h;
+            widgets::foot_mask(out, t, frame.bg, 1.0, top as f32);
+            out.lay(&d.canvas, 0, top as i32, 1.0);
             shine(out, Group::Dock);
         }
         if frame.back {
@@ -585,7 +588,10 @@ impl App {
         if frame.back || frame.button.is_some() {
             shine(out, Group::Fixed);
         }
-        let level = view.title;
+        // The home page keeps its title at the head of the page alone:
+        // scrolled, its bar stays bare, while every other page names itself
+        // there.
+        let level = if screen == Screen::Home { 0.0 } else { view.title };
         let blur = if frame.hero.is_some() { 0.0 } else { (1.0 - level) * m.dp(TITLE_BLUR_DP) };
         draw_faded(out, small, 0.0, 0.0, t.pal.text, level, blur);
     }

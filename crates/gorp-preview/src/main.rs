@@ -1441,7 +1441,9 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
         widgets::big_title(&t, f, frame.title).draw(&mut c, 0.0, 0.0, t.pal.text, 1.0);
     }
     if let Some(d) = &frame.dock {
-        c.lay(&d.canvas, 0, (c.h - d.canvas.h) as i32, 1.0);
+        let top = c.h - d.canvas.h;
+        widgets::foot_mask(&mut c, &t, frame.bg, 1.0, top as f32);
+        c.lay(&d.canvas, 0, top as i32, 1.0);
     }
     widgets::status_bar(&mut c, &t, f, &app.bar(CLOCK, info), t.pal.status);
     c
