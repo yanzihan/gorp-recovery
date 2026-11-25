@@ -270,7 +270,7 @@ const LIGHT: Palette = Palette {
         low: Rgba::rgb(250, 56, 46),
         level: Rgba::rgb(0, 0, 0).with_alpha(180),
         empty: Rgba::rgb(0, 0, 0).with_alpha(77),
-        // The bolt past the battery, as One UI 9 draws it while charging.
+        // The bolt inside the battery, as One UI 9 draws it while charging.
         bolt: Rgba::rgb(29, 205, 58),
     },
     mono_icon: Rgba::rgb(179, 179, 179),

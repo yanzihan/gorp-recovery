@@ -222,8 +222,8 @@ pub struct Bar<'a> {
     pub temp: Option<i32>,
 }
 
-/// The bolt past the battery while the cable is in, as the stock bar draws
-/// it: one step, or two while a charger charges quickly.
+/// The bolt inside the battery while the cable is in, as the stock bar
+/// draws it: one step, or two while a charger charges quickly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bolt {
     Charging,
@@ -361,9 +361,8 @@ enum Piece {
 /// A closed contour: where it starts, and its pieces round back to there.
 type Contour = ((f32, f32), &'static [Piece]);
 
-/// The stock bar's bolts as its SystemUI draws them past the battery, in
-/// their box a unit a dp: one step while charging, and two while a charger
-/// charges quickly.
+/// The stock bar's bolts as its SystemUI draws them, in their box a unit a
+/// dp: one step while charging, and two while a charger charges quickly.
 const BOLT: Contour = (
     (4.923, 4.722),
     &[
