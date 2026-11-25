@@ -4,7 +4,6 @@ use gorp_config::{ramdisk, DeviceConfig};
 #[cfg(target_os = "android")]
 use gorp_programs::secure::Started;
 use gorp_sys::{bcb, Power};
-use gorp_vab::SnapshotState;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "android")]
@@ -19,8 +18,6 @@ mod haptics;
 mod input;
 #[cfg(target_os = "android")]
 mod keys;
-#[cfg(target_os = "android")]
-mod merge;
 #[cfg(target_os = "android")]
 mod partwork;
 #[cfg(target_os = "android")]
@@ -63,8 +60,7 @@ enum Cmd {
         #[arg(long)]
         config: String,
     },
-    /// Print the suffix of the slot the phone runs from and, where the
-    /// phone's boot control runs, what it holds of each slot.
+    /// Print the suffix of the slot the phone runs from.
     Slot,
     /// List modules in dependency load order from a source directory.
     Modules {
@@ -108,14 +104,6 @@ enum Cmd {
     Mount,
     /// Unmount what `mount` mounted and remove its device-mapper devices.
     Umount,
-    /// Print where an update stands: its state, the slot it came from, each
-    /// snapshot as libsnapshot keeps it and as the kernel maps it, and the
-    /// kernel's snapshot targets.
-    Update,
-    /// Merge the update into the slot the phone runs from, starting the
-    /// merge where it has not begun, and follow it to its end.
-    #[cfg(target_os = "android")]
-    Merge,
     /// Keep the configuration's programs that this phone runs, and those
     /// its partitions name for its keys, going until stopped.
     #[cfg(target_os = "android")]
@@ -322,15 +310,6 @@ fn main() -> Result<()> {
         #[cfg(target_os = "android")]
         Cmd::Mkfs { device, filesystem } => gorp_block::erase::make(&device, &filesystem, &[], false),
         Cmd::Lp { super_dev, slot } => lp(&super_dev, slot),
-        Cmd::Update => update(),
-        #[cfg(target_os = "android")]
-        Cmd::Merge => {
-            let slot = booted_slot()?;
-            let start = gorp_vab::standing(slot)? == gorp_vab::Standing::Waiting;
-            let end = merge::run(slot, start, &mut |m| println!("{m:?}"))?;
-            println!("ended {end:?}");
-            Ok(())
-        }
         Cmd::Identify { file } => identify(&file),
         Cmd::Mount => {
             let mounts = gorp_vab::mount_partitions(booted_slot()?)?;
@@ -992,17 +971,6 @@ fn recovery() -> Result<()> {
         if request.work == bcb::Work::Exit {
             return gorp_sys::power(if request.shutdown_after { Power::Off } else { Power::System });
         }
-        // An update the system asked for starts counting its starts in misc,
-        // as Android's own recovery counts them, so that one a restart cuts
-        // off is taken up again as a retry; one that follows the kernel
-        // stopping is not started at all.
-        #[cfg(target_os = "android")]
-        if let bcb::Work::Update(update) = &request.work
-            && update.retry == 0
-            && !ui::panicked()
-        {
-            bcb::write(&misc, &message.with_retry(1))?;
-        }
         // The kernel starts the clock from the RTC, days after 1970 on these
         // phones; the screen and the files written still work without the
         // real time, so a failure goes to the kernel log.
@@ -1034,12 +1002,9 @@ fn recovery() -> Result<()> {
             use gorp_ui::app::Screen;
             // fastbootd rewrites super, which it cannot do while the slot's
             // partitions are mapped and mounted, so fastboot runs without
-            // them and without what runs from them. So does work on whole
-            // partitions the system asks for, as in Android's own recovery:
-            // erasing them, which may take super with them, and undoing
-            // shared blocks, which writes to the slot's own.
+            // them and without what runs from them.
             let mut programs = cfg.services.clone();
-            if !matches!(request.work, bcb::Work::Fastboot | bcb::Work::WipeAb { .. } | bcb::Work::UnshareBlocks) {
+            if !matches!(request.work, bcb::Work::Fastboot) {
                 // What the installed system's partitions bring up may fail on
                 // a phone the recovery was not built for; the pages stay
                 // usable either way, and the reason goes to the kernel log.
@@ -1130,13 +1095,6 @@ fn info(config: &str) -> Result<()> {
         Some(s) => println!("current_slot  = {}", s.suffix()),
         None => println!("current_slot  = (not A/B)"),
     }
-    let snap = i.snapshot;
-    println!("snapshot      = {snap:?}");
-    match snap {
-        SnapshotState::None => {}
-        SnapshotState::Unknown => println!("  -> /metadata is not mounted; dynamic-partition writes stay refused"),
-        _ => println!("  -> dynamic-partition writes are refused while a snapshot is outstanding"),
-    }
     let parts = gorp_block::list_by_name(gorp_block::BY_NAME)?;
     println!("partitions    = {} under {}", parts.len(), gorp_block::BY_NAME);
     Ok(())
@@ -1146,18 +1104,6 @@ fn identify(path: &Path) -> Result<()> {
     use gorp_install::package::{self, Package};
     let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     match package::identify(std::io::BufReader::new(file))? {
-        Package::Update(u) => {
-            println!("an A/B update to {}", u.version().unwrap_or("an unnamed version"));
-            println!("payload.bin at byte {}, {} bytes", u.payload_offset, u.payload_size);
-            for key in ["ota-type", "pre-device", "post-build", "post-timestamp", "post-security-patch-level", "pre-build"] {
-                if let Some(v) = u.metadata.get(key) {
-                    println!("{key:<26} {v}");
-                }
-            }
-            if u.wipes() {
-                println!("all user data is erased once it is in, after the user agrees");
-            }
-        }
         Package::Image(kind) => println!("{kind:?}, for {}", kind.partitions().join(" or ")),
         Package::Script => println!("a zip that installs itself with a script"),
         Package::Unknown => println!("nothing this recovery installs"),
@@ -1169,64 +1115,6 @@ fn slot() -> Result<()> {
     match gorp_vab::current_slot()? {
         Some(s) => println!("{}", s.suffix()),
         None => println!("(not A/B)"),
-    }
-    #[cfg(target_os = "android")]
-    {
-        use gorp_vab::boot::BootControl;
-        let (binder, hardware) = (gorp_binder::driver::Binder::open()?, gorp_binder::driver::Binder::hardware()?);
-        let opened = BootControl::open(&binder, &hardware);
-        match opened {
-            Ok(control) => {
-                let slots = control.slots()?;
-                println!("next {}", slots.active.suffix());
-                for slot in [gorp_vab::Slot::A, gorp_vab::Slot::B] {
-                    let k = slot.number() as usize;
-                    println!("{} bootable {} successful {}", slot.suffix(), slots.bootable[k], slots.successful[k]);
-                }
-                println!("update {:?}", control.merge_status()?);
-            }
-            Err(e) => println!("{e:#}"),
-        }
-    }
-    Ok(())
-}
-
-fn update() -> Result<()> {
-    let slot = booted_slot()?;
-    println!("standing {:?}", gorp_vab::standing(slot)?);
-    for kind in ["snapshot", "snapshot-merge", "user"] {
-        println!("target {kind} {:?}", gorp_block::dm::target_version(kind)?);
-    }
-    let Some(snaps) = gorp_vab::snapshots::Snapshots::lock(false)? else {
-        println!("no update was ever applied");
-        return Ok(());
-    };
-    let u = snaps.update()?;
-    println!("state {:?} phase {:?} failure {:?}", snaps.state()?, u.merge_phase, u.merge_failure_code);
-    println!("snapuserd {} userspace {} allocated {} total {} metadata {}", u.using_snapuserd, u.userspace_snapshots, u.sectors_allocated, u.total_sectors, u.metadata_sectors);
-    println!("from {:?}, {:?} for {}, built {:?}", snaps.source()?, snaps.side(slot)?, slot.suffix(), u.source_build_fingerprint);
-    println!("needed {}", snaps.needed(slot)?);
-    for name in snaps.list()? {
-        let s = snaps.status(&name)?;
-        println!(
-            "{name}: {:?} device {} snapshot {} cow {} + {} allocated {} metadata {} snapuserd {} old {}",
-            s.part_state()?,
-            s.device_size,
-            s.snapshot_size,
-            s.cow_partition_size,
-            s.cow_file_size,
-            s.sectors_allocated,
-            s.metadata_sectors,
-            s.using_snapuserd,
-            s.old_partition_size
-        );
-        for dev in [name.clone(), format!("{name}-base"), format!("{name}-cow"), format!("{name}-cow-img")] {
-            if gorp_block::dm::status(&dev)?.is_some() {
-                for line in gorp_block::dm::table_status(&dev)? {
-                    println!("  {dev}: {} {}+{} {}", line.kind, line.start, line.sectors, line.text);
-                }
-            }
-        }
     }
     Ok(())
 }

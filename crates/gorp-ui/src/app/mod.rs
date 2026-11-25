@@ -24,13 +24,12 @@ use crate::theme::Theme;
 use crate::tr;
 use crate::widgets::{self, Bar, Bolt, Cap, Layer, WlanMark};
 use gorp_info::DeviceInfo;
-use gorp_install::{Event, ImageKind, Outcome, Reflash, Refusal, Stage};
+use gorp_install::{Event, ImageKind, Outcome, Reflash, Stage};
 use gorp_net::download::{Failure, Progress};
 use gorp_net::github::{Build, Newest};
 use gorp_net::Unanswered;
 use gorp_net::supplicant::Security;
 use gorp_net::wlan::{Joined, Network, Power, Stage as Joining, Traffic, Wlan};
-use gorp_vab::{BootSlots, Hold, Slot, SnapshotState, Standing};
 
 mod act;
 mod backup;
@@ -51,7 +50,6 @@ mod reboot;
 mod relabel;
 mod scroll;
 mod gorp;
-mod slot;
 mod state;
 mod terminal;
 #[cfg(test)]
@@ -135,9 +133,6 @@ pub enum Screen {
     TimeZone,
     /// Saving the logs, as a bug report asks for them.
     Logs,
-    /// Where an update the system installed stands, and merging it into
-    /// the slot it went to.
-    Update,
     /// GORP's newest release, and updating to it: its build for the
     /// phone downloaded and written into the recovery partitions.
     GorpUpdate,
@@ -145,8 +140,6 @@ pub enum Screen {
     License,
     /// The interface typeface and the terms it is used under.
     FontLicense,
-    /// Which slot the phone starts from next.
-    Slot,
     /// The phone's own fastbootd serving the computer's fastboot, and where
     /// to go from it. Its only page, worked with the keys: the partitions
     /// the touchscreen runs from are left out while fastbootd rewrites
@@ -188,22 +181,14 @@ pub enum Confirm {
     Flash,
     Backup,
     Restore,
-    /// Start next from the slot chosen on the slot page.
-    Slot,
     /// Erase all user data, as the system offered when it could not start.
     FactoryReset,
     /// Delete the entry the file page shows.
     DeleteEntry,
     /// Delete the backup the restore page shows.
     DeleteBackup,
-    /// Install the update that waits to be agreed to.
-    Install,
-    /// Install an update that erases all user data after it.
-    InstallWipe,
     /// Run the install script of the zip that waits to be agreed to.
     RunScript,
-    /// Merge the update that waits in the slot the phone runs from.
-    Merge,
     /// Give the data partition's files the SELinux labels the installed
     /// system's rules give them.
     Relabel,
@@ -239,8 +224,6 @@ pub enum Action {
     Sideload,
     /// Send the image to one of the partitions it fits.
     FlashPartition(usize),
-    /// Send the image to these slots.
-    FlashSlots(Pick),
     /// Leave the recovery for this target at once.
     RebootTo(Target),
     /// Stop fastboot and bring the recovery's own pages up, without
@@ -275,8 +258,6 @@ pub enum Action {
     LogsTo(usize),
     /// Save the logs ticked where they are to go.
     ExportLogs,
-    /// Pick this slot to start next; a swipe then switches to it.
-    PickSlot(Slot),
     /// A key of the on-screen keyboard.
     Type(Cap),
     /// A key of the row above the keyboard, the terminal's or the editor's.
@@ -413,20 +394,13 @@ pub enum Effect {
     /// Start installing the file at this full path, opened in the file
     /// manager, telling how it goes as [`Effect::Sideload`] does.
     InstallPath(String),
-    /// Write the image the installer holds to `partition` in the slots
-    /// `pick` means.
-    Flash { partition: &'static str, pick: Pick },
-    /// Stop waiting for the computer, for where an image goes, or for an
-    /// update to be agreed to.
+    /// Write the image the installer holds to `partition`.
+    Flash { partition: &'static str },
+    /// Stop waiting for the computer, for where an image goes, or for a
+    /// script to be agreed to.
     Cancel,
     /// Read the slot's partitions for the mount page, which has just opened.
     ReadMounts,
-    /// Read what the boot control holds of the slots, telling it with
-    /// [`App::set_boot_slots`].
-    ReadSlots,
-    /// Have the bootloader start this slot next, telling how it went with
-    /// [`App::slot_switched`].
-    SetSlot(Slot),
     /// Mount the slot's partition with this base name, such as `system`.
     Mount(String),
     /// Unmount the slot's partition with this base name.
@@ -455,7 +429,7 @@ pub enum Effect {
     /// reset does, telling how it goes with [`App::erase_at`],
     /// [`App::erase_progress`] and [`App::erase_ended`].
     Wipe(Vec<Wipe>),
-    /// Install the update held for the user to agree to.
+    /// Run the install script the user agreed to.
     Install,
     /// Forget what the system asked of the recovery, so that the next start
     /// goes where its reboot reason says.
@@ -527,8 +501,6 @@ pub enum Effect {
     DeleteBackup { place: Place, name: String },
     /// Stop the backup under way, or the check before a restore.
     StopBackup,
-    /// Read where the update stands, telling it with [`App::set_update`].
-    ReadUpdate,
     /// Turn the WLAN on or off; how it stands comes back with
     /// [`App::set_wlan`].
     Wlan(bool),
@@ -543,9 +515,6 @@ pub enum Effect {
     /// [`App::gorp_ended`].
     UpdateGORP(Build),
     StopGorpUpdate,
-    /// Merge the update that waits in the slot the phone runs from,
-    /// telling how it goes with [`App::set_update`].
-    Merge,
 }
 
 enum Drag {

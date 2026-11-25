@@ -326,23 +326,6 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_reach_the_last_row_of_a_home_page_grown_by_an_update_notice() {
-        let f = fonts();
-        let i = DeviceInfo { snapshot: SnapshotState::Snapshotted, ..info() };
-        let mut app = App::new(Screen::Home, W, SNUG, PPD);
-        let (_, y) = spot(&mut app, &f, &i, Action::Open(Screen::Reboot));
-        assert!(y > SNUG as f32, "below the screen to start with");
-        light_on(&mut app, &f, &i, Stop::Hit(Action::Open(Screen::Reboot)));
-        for ms in (0..3000).step_by(8) {
-            app.tick(ms);
-        }
-        let (_, y) = spot(&mut app, &f, &i, Action::Open(Screen::Reboot));
-        assert!(y < SNUG as f32, "the page scrolled the lit row into view");
-        press(&mut app, Key::Power, 3000);
-        assert_eq!(app.screen(), Screen::Reboot);
-    }
-
-    #[test]
     fn without_a_touchscreen_the_first_control_is_lit_at_once() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);

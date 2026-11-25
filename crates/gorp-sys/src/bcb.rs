@@ -12,12 +12,8 @@ const RECOVERY: Range<usize> = 64..832;
 
 /// Where Android keeps the memory tagging the bootloader is to turn on: in
 /// the system's own space of misc, which starts at 32 KiB, after the 64
-/// bytes of the virtual A/B message.
+/// bytes Android reserves there.
 const MEMTAG_MESSAGE: Range<u64> = 32 * 1024 + 64..32 * 1024 + 128;
-
-/// Where the system of an A/B phone leaves the wipe package it asks the
-/// recovery to erase the phone by: from 16 KiB up to the system's own space.
-const WIPE_PACKAGE: Range<u64> = 16 * 1024..32 * 1024;
 
 /// The filesystems a request may have the data partition formatted as, the
 /// two Android's own recovery formats it as.
@@ -61,17 +57,16 @@ impl Bcb {
 
     /// What the message asks the recovery to do, read the way Android's
     /// own recovery reads it: of several pieces of work it does the first
-    /// in this order, fastboot, an update package, erasing data, asking
-    /// whether to erase data, erasing the cache, erasing by a wipe package,
-    /// sideload, rescue, unsharing blocks, leaving at once. A command with
+    /// in this order, fastboot, erasing data, asking whether to erase data,
+    /// erasing the cache, sideload, rescue, leaving at once. A command with
     /// no arguments can ask for fastboot or rescue by itself. An option
     /// given twice counts as it was given last.
     pub fn request(&self) -> Request {
         let mut r = Request::default();
-        let (mut fastboot, mut wipe_data, mut prompt, mut wipe_cache, mut wipe_ab) = (false, false, false, false, false);
-        let (mut rescue, mut unshare, mut exit, mut security) = (false, false, false, false);
+        let (mut fastboot, mut wipe_data, mut prompt, mut wipe_cache) = (false, false, false, false);
+        let (mut rescue, mut exit) = (false, false);
         let mut sideload = None;
-        let (mut update, mut reformat, mut retry, mut wipe_package) = (None, None, 0, 0);
+        let mut reformat = None;
         for arg in &self.args {
             let Some(option) = arg.strip_prefix("--") else {
                 r.unknown.push(arg.clone());
@@ -91,36 +86,18 @@ impl Bcb {
                 "wipe_data" | "format_data" => wipe_data = true,
                 "prompt_and_wipe_data" => prompt = true,
                 "wipe_cache" => wipe_cache = true,
-                "wipe_ab" => wipe_ab = true,
                 "sideload" => sideload = sideload.or(Some(false)),
                 "sideload_auto_reboot" => sideload = Some(true),
                 "rescue" => rescue = true,
-                "fsck_unshare_blocks" => unshare = true,
                 "just_exit" => exit = true,
-                "security" => security = true,
                 "reason" => r.reason = value.map(str::to_string),
                 "locale" => r.locale = value.map(str::to_string),
                 "shutdown_after" => r.shutdown_after = true,
                 "keep_memtag_mode" => r.keep_memtag_mode = true,
-                "update_package" => match value.filter(|v| !v.is_empty()) {
-                    Some(path) => update = Some(path.to_string()),
-                    None => unread(),
-                },
                 "reformat_data" => match value.filter(|v| !v.is_empty()) {
                     Some(filesystem) => reformat = Some((filesystem.to_string(), arg.clone())),
                     None => unread(),
                 },
-                "retry_count" => match value.and_then(|v| v.parse().ok()) {
-                    Some(count) => retry = count,
-                    None => unread(),
-                },
-                "wipe_package_size" => match value.and_then(|v| v.parse().ok()) {
-                    Some(size) => wipe_package = size,
-                    None => unread(),
-                },
-                // How Android's own recovery reads a package, and how its
-                // text shows.
-                "install_with_fuse" | "update_wipe" | "export_validate" | "show_text" => {}
                 _ => unread(),
             }
         }
@@ -133,22 +110,16 @@ impl Bcb {
         };
         r.work = if fastboot {
             Work::Fastboot
-        } else if let Some(package) = update {
-            Work::Update(Update { package, retry, wipe_cache, security })
         } else if wipe_data {
             reformat.map_or_else(Work::Unsupported, |reformat| Work::WipeData { reformat })
         } else if prompt {
             Work::PromptWipeData
         } else if wipe_cache {
             reformat.map_or_else(Work::Unsupported, |reformat| Work::WipeCache { reformat })
-        } else if wipe_ab {
-            Work::WipeAb { package_size: wipe_package }
         } else if let Some(auto_reboot) = sideload {
             Work::Sideload { auto_reboot }
         } else if rescue {
             Work::Rescue
-        } else if unshare {
-            Work::UnshareBlocks
         } else if exit {
             Work::Exit
         } else if !r.unknown.is_empty() {
@@ -161,15 +132,6 @@ impl Bcb {
             Work::Menu
         };
         r
-    }
-
-    /// The message to write back as an update the system asked for starts
-    /// for the `count`th time, as Android's own recovery counts them: the
-    /// count it had taken out, the new one put in.
-    pub fn with_retry(&self, count: u32) -> Bcb {
-        let mut args: Vec<String> = self.args.iter().filter(|a| !a.starts_with("--retry_count")).cloned().collect();
-        args.push(format!("--retry_count={count}"));
-        Bcb { command: "boot-recovery".into(), args }
     }
 
     /// Lay the message out over `raw`, a bootloader message read from misc:
@@ -217,8 +179,6 @@ pub enum Work {
     Menu,
     /// The recovery's userspace fastboot.
     Fastboot,
-    /// Install an update package, as the system's updater asks.
-    Update(Update),
     /// Erase all user data, as a factory reset does; with `reformat`, the
     /// data partition, the cache partition and /metadata are each made
     /// afresh as that filesystem.
@@ -228,40 +188,16 @@ pub enum Work {
     /// Erase the cache partition; with `reformat`, made afresh as that
     /// filesystem.
     WipeCache { reformat: Option<String> },
-    /// Erase the partitions a wipe package signed with the phone's update
-    /// keys lists, as a phone to be disabled for good is erased. The
-    /// package is the `package_size` bytes the system left in misc.
-    WipeAb { package_size: u64 },
     /// Wait for `adb sideload`; with `auto_reboot`, start the system once
     /// the package is in or has failed.
     Sideload { auto_reboot: bool },
     /// Wait for `adb rescue` on a computer: to install a package, read
     /// what the phone is, or erase all user data.
     Rescue,
-    /// Undo the sharing of blocks in the slot's ext4 partitions that hold
-    /// shared ones, so they can be written to.
-    UnshareBlocks,
     /// Start the system at once.
     Exit,
     /// Work the recovery does not do, as it was asked.
     Unsupported(String),
-}
-
-/// An update package the system asks the recovery to install.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Update {
-    /// The package's path, as the system names it; or `@` and the path of
-    /// a block map, which lists where the package's blocks are on a
-    /// partition, for a package the system kept in the data partition.
-    pub package: String,
-    /// How many times the install has been started before: once a fresh
-    /// install has started, a restart part way through comes back to it as
-    /// a retry.
-    pub retry: u32,
-    /// Erase the cache partition once the package is in.
-    pub wipe_cache: bool,
-    /// The package is a security update.
-    pub security: bool,
 }
 
 impl Work {
@@ -305,19 +241,6 @@ pub fn write(misc: &Path, bcb: &Bcb) -> Result<()> {
     bcb.lay_over(&mut raw)?;
     f.write_all_at(&raw, 0).with_context(|| format!("write {}", misc.display()))?;
     f.sync_all().with_context(|| format!("sync {}", misc.display()))
-}
-
-/// The wipe package the system of an A/B phone left in misc, `size` bytes,
-/// for erasing the phone by.
-pub fn wipe_package(misc: &Path, size: u64) -> Result<Vec<u8>> {
-    ensure!(size > 0, "the request gives the wipe package no size");
-    let room = WIPE_PACKAGE.end - WIPE_PACKAGE.start;
-    ensure!(size <= room, "a wipe package of {size} bytes is more than the {room} misc keeps one in");
-    let mut package = vec![0u8; size as usize];
-    File::open(misc)
-        .and_then(|f| f.read_exact_at(&mut package, WIPE_PACKAGE.start))
-        .with_context(|| format!("read the wipe package from {}", misc.display()))?;
-    Ok(package)
 }
 
 /// Leave the memory tagging message empty, as erasing data does unless it
@@ -398,7 +321,6 @@ mod tests {
         assert_eq!(asked("boot-recovery", &["--sideload"]).work, Work::Sideload { auto_reboot: false });
         assert_eq!(asked("boot-recovery", &["--sideload_auto_reboot"]).work, Work::Sideload { auto_reboot: true });
         assert_eq!(asked("boot-recovery", &["--rescue"]).work, Work::Rescue);
-        assert_eq!(asked("boot-recovery", &["--fsck_unshare_blocks"]).work, Work::UnshareBlocks);
         assert_eq!(asked("boot-recovery", &["--fastboot"]).work, Work::Fastboot);
         assert_eq!(asked("boot-recovery", &["--just_exit"]).work, Work::Exit);
         assert_eq!(asked("boot-recovery", &[]).work, Work::Menu);
@@ -420,35 +342,8 @@ mod tests {
     fn the_first_work_in_order_is_the_one_done() {
         assert_eq!(asked("boot-recovery", &["--sideload", "--wipe_data"]).work, WIPE_DATA);
         assert_eq!(asked("boot-recovery", &["--wipe_data", "--fastboot"]).work, Work::Fastboot);
-        assert_eq!(
-            asked("boot-recovery", &["--wipe_data", "--update_package=/data/ota_package/update.zip"]).work,
-            Work::Update(Update { package: "/data/ota_package/update.zip".into(), ..Update::default() })
-        );
-        assert_eq!(asked("boot-recovery", &["--wipe_ab", "--wipe_package_size=4096", "--sideload"]).work, Work::WipeAb { package_size: 4096 });
-        assert_eq!(asked("boot-recovery", &["--wipe_cache", "--wipe_ab"]).work, Work::WipeCache { reformat: None });
-        assert_eq!(asked("boot-recovery", &["--fsck_unshare_blocks", "--rescue"]).work, Work::Rescue);
-        assert_eq!(asked("boot-recovery", &["--just_exit", "--fsck_unshare_blocks"]).work, Work::UnshareBlocks);
-    }
-
-    #[test]
-    fn an_update_the_system_asks_for_says_how_to_install_it() {
-        let fresh = asked("boot-recovery", &["--update_package=@/cache/recovery/block.map", "--locale=zh-CN", "--security"]);
-        assert_eq!(fresh.work, Work::Update(Update { package: "@/cache/recovery/block.map".into(), retry: 0, wipe_cache: false, security: true }));
-        let again = asked("boot-recovery", &["--update_package=/sdcard/update.zip", "--wipe_cache", "--retry_count=2", "--install_with_fuse"]);
-        assert_eq!(again.work, Work::Update(Update { package: "/sdcard/update.zip".into(), retry: 2, wipe_cache: true, security: false }));
-        assert!(again.unknown.is_empty());
-        let last = asked("boot-recovery", &["--update_package=/a.zip", "--update_package=/b.zip"]);
-        assert_eq!(last.work, Work::Update(Update { package: "/b.zip".into(), ..Update::default() }), "as given last");
-    }
-
-    #[test]
-    fn an_option_without_the_value_it_takes_is_not_known() {
-        assert_eq!(asked("boot-recovery", &["--update_package"]).work, Work::Unsupported("--update_package".into()));
-        assert_eq!(asked("boot-recovery", &["--update_package="]).work, Work::Unsupported("--update_package=".into()));
-        let unread = asked("boot-recovery", &["--update_package=/a.zip", "--retry_count=twice"]);
-        assert_eq!(unread.work, Work::Update(Update { package: "/a.zip".into(), ..Update::default() }));
-        assert_eq!(unread.unknown, ["--retry_count=twice"]);
-        assert_eq!(asked("boot-recovery", &["--wipe_ab", "--wipe_package_size=-1"]).unknown, ["--wipe_package_size=-1"]);
+        assert_eq!(asked("boot-recovery", &["--wipe_cache", "--sideload"]).work, Work::WipeCache { reformat: None });
+        assert_eq!(asked("boot-recovery", &["--rescue", "--just_exit"]).work, Work::Rescue);
     }
 
     #[test]
@@ -462,16 +357,6 @@ mod tests {
             Work::Unsupported("--reformat_data=btrfs".into()),
             "a filesystem the recovery cannot make leaves the erasing undone"
         );
-        assert_eq!(
-            asked("boot-recovery", &["--reformat_data=ext4", "--update_package=/a.zip"]).work,
-            Work::Update(Update { package: "/a.zip".into(), ..Update::default() })
-        );
-    }
-
-    #[test]
-    fn a_wipe_package_comes_with_its_size() {
-        assert_eq!(asked("boot-recovery", &["--wipe_ab", "--wipe_package_size=1834", "--reason=wipe_ab"]).work, Work::WipeAb { package_size: 1834 });
-        assert_eq!(asked("boot-recovery", &["--wipe_ab"]).work, Work::WipeAb { package_size: 0 }, "erasing says the size is missing");
     }
 
     #[test]
@@ -492,30 +377,13 @@ mod tests {
 
     #[test]
     fn work_that_goes_on_keeps_its_request() {
-        let lasting = [
-            Work::Update(Update::default()),
-            WIPE_DATA,
-            Work::PromptWipeData,
-            Work::WipeCache { reformat: None },
-            Work::WipeAb { package_size: 1 },
-            Work::Sideload { auto_reboot: true },
-            Work::Rescue,
-            Work::UnshareBlocks,
-        ];
+        let lasting = [WIPE_DATA, Work::PromptWipeData, Work::WipeCache { reformat: None }, Work::Sideload { auto_reboot: true }, Work::Rescue];
         for work in lasting {
             assert!(work.lasts(), "{work:?}");
         }
         for work in [Work::Menu, Work::Fastboot, Work::Exit, Work::Unsupported("--wipe_efs".into())] {
             assert!(!work.lasts(), "{work:?}");
         }
-    }
-
-    #[test]
-    fn a_retry_takes_the_place_of_the_count_before_it() {
-        let bcb = Bcb { command: "boot-recovery".into(), args: vec!["--update_package=/a.zip".into(), "--retry_count=1".into(), "--locale=zh-CN".into()] };
-        assert_eq!(bcb.with_retry(2).args, ["--update_package=/a.zip", "--locale=zh-CN", "--retry_count=2"]);
-        let fresh = Bcb { command: String::new(), args: vec!["--update_package=/a.zip".into()] };
-        assert_eq!(fresh.with_retry(1), Bcb { command: "boot-recovery".into(), args: vec!["--update_package=/a.zip".into(), "--retry_count=1".into()] });
     }
 
     fn scratch(name: &str, contents: &[u8]) -> PathBuf {
@@ -529,7 +397,7 @@ mod tests {
         let mut before = vec![0xffu8; 64 * 1024];
         before[..SIZE].copy_from_slice(&message(b"bootonce-bootloader", b"recovery\n--wipe_data\n--locale=zh-CN-with-a-long-tail\n"));
         let path = scratch("write", &before);
-        let bcb = Bcb { command: "boot-recovery".into(), args: vec!["--update_package=/a.zip".into(), "--retry_count=1".into()] };
+        let bcb = Bcb { command: "boot-recovery".into(), args: vec!["--wipe_data".into(), "--locale=zh-CN".into()] };
         write(&path, &bcb).unwrap();
         assert_eq!(read(&path).unwrap(), bcb);
         let rescue = Bcb { command: "boot-rescue".into(), args: Vec::new() };
@@ -545,25 +413,12 @@ mod tests {
     #[test]
     fn a_message_too_long_for_misc_is_not_written() {
         let path = scratch("long", &[0u8; SIZE]);
-        let long = Bcb { command: "boot-recovery".into(), args: vec!["--update_package=/".to_string() + &"a".repeat(800)] };
+        let long = Bcb { command: "boot-recovery".into(), args: vec!["--locale=".to_string() + &"a".repeat(800)] };
         let written = write(&path, &long);
         let after = std::fs::read(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         assert!(written.is_err());
         assert!(after.iter().all(|&b| b == 0), "misc is left as it was");
-    }
-
-    #[test]
-    fn the_wipe_package_is_read_from_sixteen_kibibytes() {
-        let mut misc = vec![0u8; 64 * 1024];
-        misc[16 * 1024..16 * 1024 + 4].copy_from_slice(b"PK\x03\x04");
-        let path = scratch("wipe", &misc);
-        let read = wipe_package(&path, 4);
-        let none = wipe_package(&path, 0);
-        let too_big = wipe_package(&path, 16 * 1024 + 1);
-        std::fs::remove_file(&path).unwrap();
-        assert_eq!(read.unwrap(), b"PK\x03\x04");
-        assert!(none.is_err() && too_big.is_err());
     }
 
     #[test]

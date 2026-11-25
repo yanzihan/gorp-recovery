@@ -1293,11 +1293,9 @@ name = "gorp-vab"
 version = "0.4.1"
 dependencies = [
  "anyhow",
- "gorp-binder",
  "gorp-block",
  "gorp-lp",
  "libc",
- "prost",
 ]
 
 [[package]]

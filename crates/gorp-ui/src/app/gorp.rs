@@ -2,6 +2,7 @@
 //! updating to it.
 
 use super::*;
+use gorp_vab::Slot;
 
 /// How far asking GitHub for GORP's newest release has come.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

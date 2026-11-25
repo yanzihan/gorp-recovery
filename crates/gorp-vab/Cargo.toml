@@ -7,9 +7,5 @@ license.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 libc = { workspace = true }
-prost = "0.14.4"
 gorp-block = { path = "../gorp-block" }
 gorp-lp = { path = "../gorp-lp" }
-
-[target.'cfg(target_os = "android")'.dependencies]
-gorp-binder = { path = "../gorp-binder" }

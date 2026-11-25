@@ -3,7 +3,7 @@ use gorp_ui::app::{Action, FileKind, FileRow, Key, Screen, Touch};
 use gorp_ui::pages::Band;
 use gorp_ui::widgets::{self, Cap};
 use gorp_ui::{pages, App, Canvas, Ctx, Fonts, Theme};
-use gorp_vab::{Slot, SnapshotState};
+use gorp_vab::Slot;
 use std::time::Instant;
 
 // A Galaxy S21 Ultra 5G panel: 1440 × 3200 at 560 dpi, 120 frames a second.
@@ -367,7 +367,6 @@ fn info() -> DeviceInfo {
             sources: Vec::new(),
         }),
         slot: Some(Slot::B),
-        snapshot: SnapshotState::None,
         boot: Boot { unlocked: None, verified: None },
     }
 }

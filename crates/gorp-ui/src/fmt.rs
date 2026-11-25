@@ -1,5 +1,5 @@
 use crate::app::{
-    BackupRefusal, Data, EraseStop, FileKind, FileRow, ItemEnd, MountFailure, Part, PartKind, PartStop, Place, Source, TermEnd, BACKUP_PARTS,
+    BackupRefusal, Data, EraseStop, FileKind, FileRow, ItemEnd, MountFailure, Part, PartKind, Place, Source, TermEnd, BACKUP_PARTS,
     TIME_ZONES,
 };
 use crate::lang::{Lang, Text};
@@ -8,14 +8,13 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use gorp_info::{Battery, Charge, Cpu, PatchLevel, Storage};
-use gorp_install::ota::Trouble;
 use gorp_install::{Failure, ImageKind, Ramdisk, Refusal};
 use gorp_net::download::Failure as DownloadFailure;
 use gorp_net::reach::Reach;
 use gorp_net::Unanswered;
 use gorp_net::supplicant::Security;
 use gorp_net::wlan::{Bands, Joined, Power, Stage as WlanStage, Wlan};
-use gorp_vab::{Hold, Slot, SnapshotState, Standing};
+use gorp_vab::Slot;
 use std::sync::OnceLock;
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -197,37 +196,6 @@ pub fn verified(l: Lang, state: &str) -> String {
     l.pick(text).to_string()
 }
 
-pub fn snapshot(l: Lang, s: &SnapshotState) -> &'static str {
-    l.pick(match s {
-        SnapshotState::None => ["暂无待合并的更新", "沒有待合併的更新", "No update waiting to merge"],
-        SnapshotState::Snapshotted => ["更新已写入，等待合并", "更新已寫入，等待合併", "Update written, waiting to merge"],
-        SnapshotState::Merging => ["正在合并更新", "正在合併更新", "Merging the update"],
-        SnapshotState::MergeFailed => ["更新合并失败", "更新合併失敗", "The update failed to merge"],
-        SnapshotState::Unknown => ["无法读取更新状态", "無法讀取更新狀態", "Couldn't read the update's status"],
-    })
-}
-
-/// Why super is off limits while an update is in flight; `None` when it is not.
-pub fn snapshot_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
-    let text = match s {
-        SnapshotState::None => return None,
-        SnapshotState::Snapshotted | SnapshotState::Merging => {
-            ["更新合并完成前，暂不刷写 super 中的分区", "更新合併完成前，暫不刷寫 super 中的分割區", "Partitions in super aren't flashed until the update merges"]
-        }
-        SnapshotState::MergeFailed => [
-            "在系统中处理完成前，暂不刷写 super 中的分区",
-            "在系統中處理完成前，暫不刷寫 super 中的分割區",
-            "Partitions in super aren't flashed until the system deals with the update",
-        ],
-        SnapshotState::Unknown => [
-            "读取到更新状态前，暂不刷写 super 中的分区",
-            "讀取到更新狀態前，暫不刷寫 super 中的分割區",
-            "Partitions in super aren't flashed until the update's status can be read",
-        ],
-    };
-    Some(l.pick(text))
-}
-
 /// The home page's warning of a battery too low to install on: how low it
 /// is, and what installing waits for.
 pub fn battery_low(l: Lang, level: u8, charging: bool) -> (String, String) {
@@ -238,73 +206,8 @@ pub fn battery_low(l: Lang, level: u8, charging: bool) -> (String, String) {
     )
 }
 
-/// The home page's word that the phone restarts from the slot it does not
-/// run from now.
-pub fn next_boot(l: Lang, next: Slot, now: Slot) -> (String, String) {
-    let (next, now) = (next.letter(), now.letter());
-    (
-        tr!(l, "重启后从 {next} 槽位启动", "重新啟動後從 {next} 槽位啟動", "Restarts from slot {next}"),
-        tr!(l, "当前运行的是 {now} 槽位", "目前執行的是 {now} 槽位", "Running from slot {now} now"),
-    )
-}
-
-/// Why the slot to start next stays as an update in flight set it; `None`
-/// when none is.
-pub fn snapshot_slot_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
-    let text = match s {
-        SnapshotState::None => return None,
-        SnapshotState::Snapshotted | SnapshotState::Merging => {
-            ["更新合并完成前，暂不切换启动槽位。", "更新合併完成前，暫不切換啟動槽位。", "The boot slot isn't switched until the update merges."]
-        }
-        SnapshotState::MergeFailed => {
-            ["在系统中处理完成前，暂不切换启动槽位。", "在系統中處理完成前，暫不切換啟動槽位。", "The boot slot isn't switched until the system deals with the update."]
-        }
-        SnapshotState::Unknown => {
-            ["读取到更新状态前，暂不切换启动槽位。", "讀取到更新狀態前，暫不切換啟動槽位。", "The boot slot isn't switched until the update's status can be read."]
-        }
-    };
-    Some(l.pick(text))
-}
-
-/// What an install script that writes to super does to an update in
-/// flight; `None` when none is known to be.
-pub fn snapshot_script_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
-    let text = match s {
-        SnapshotState::None | SnapshotState::Unknown => return None,
-        SnapshotState::Snapshotted | SnapshotState::Merging => [
-            "系统更新尚未完成合并。刷机包改写 super 中的分区，会导致这次更新无法完成。",
-            "系統更新尚未完成合併。刷機包改寫 super 中的分割區，會導致這次更新無法完成。",
-            "A system update hasn't finished merging. A flashable zip that rewrites partitions in super keeps it from ever finishing.",
-        ],
-        SnapshotState::MergeFailed => [
-            "系统更新合并失败，需在系统中处理。刷机包改写 super 中的分区，会导致这次更新无法完成。",
-            "系統更新合併失敗，需在系統中處理。刷機包改寫 super 中的分割區，會導致這次更新無法完成。",
-            "A system update failed to merge, and the system has to deal with it. A flashable zip that rewrites partitions in super keeps it from ever finishing.",
-        ],
-    };
-    Some(l.pick(text))
-}
-
-/// Why the slot's partitions in super are not backed up while an update is
-/// in flight; `None` when none is.
-pub fn snapshot_backup_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
-    let text = match s {
-        SnapshotState::None => return None,
-        SnapshotState::Snapshotted | SnapshotState::Merging => {
-            ["更新合并完成前，暂不备份系统分区", "更新合併完成前，暫不備份系統分割區", "System partitions aren't backed up until the update merges"]
-        }
-        SnapshotState::MergeFailed => {
-            ["在系统中处理完成前，暂不备份系统分区", "在系統中處理完成前，暫不備份系統分割區", "System partitions aren't backed up until the system deals with the update"]
-        }
-        SnapshotState::Unknown => {
-            ["读取到更新状态前，暂不备份系统分区", "讀取到更新狀態前，暫不備份系統分割區", "System partitions aren't backed up until the update's status can be read"]
-        }
-    };
-    Some(l.pick(text))
-}
-
 /// Why backing up, or restoring, did not start.
-pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
+pub fn backup_refusal(l: Lang, r: &BackupRefusal) -> String {
     match r {
         BackupRefusal::Room { needed, free } => {
             let (needed, free) = (gb(*needed), gb(*free));
@@ -314,34 +217,6 @@ pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
                 "儲存空間不足。備份需要 {needed}，可用空間為 {free}。",
                 "Not enough storage. The backup needs {needed}, and {free} is free."
             )
-        }
-        BackupRefusal::Update(state) => {
-            let what = l.pick(match restore {
-                true => ["恢复启动分区和系统分区", "還原啟動分割區和系統分割區", "restored"],
-                false => ["备份系统分区", "備份系統分割區", "backed up"],
-            });
-            let parts = if restore { "The boot and system partitions" } else { "System partitions" };
-            match state {
-                SnapshotState::Snapshotted | SnapshotState::Merging => tr!(
-                    l,
-                    "更新合并完成前，暂不{what}。你可以在「高级 > 系统更新」中查看。",
-                    "更新合併完成前，暫不{what}。你可以在「進階 > 系統更新」中查看。",
-                    "{parts} aren't {what} until the update merges. You can see it in Advanced > System update."
-                ),
-                SnapshotState::MergeFailed => tr!(
-                    l,
-                    "更新合并失败。在系统中处理完成前，暂不{what}。",
-                    "更新合併失敗。在系統中處理完成前，暫不{what}。",
-                    "The update failed to merge. {parts} aren't {what} until the system deals with it."
-                ),
-                SnapshotState::Unknown => tr!(
-                    l,
-                    "无法读取更新状态，暂不{what}。",
-                    "無法讀取更新狀態，暫不{what}。",
-                    "{parts} aren't {what} while the update's status can't be read."
-                ),
-                SnapshotState::None => unreachable!("no update in flight holds anything back"),
-            }
         }
         BackupRefusal::OtherPhone(device) => tr!(
             l,
@@ -363,79 +238,6 @@ pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
             ])
             .into(),
     }
-}
-
-/// What the update page says of an update standing so, and the line under
-/// it on what comes next; `next` is the slot the bootloader starts next,
-/// where the boot control could tell.
-pub fn update(l: Lang, s: &Standing, next: Option<Slot>) -> (&'static str, Option<String>) {
-    let line = |text: Text| Some(l.pick(text).to_string());
-    match s {
-        Standing::None => (l.pick(["暂无待合并的更新", "沒有待合併的更新", "No update waiting to merge"]), None),
-        Standing::Unknown => (
-            l.pick(["无法读取更新状态", "無法讀取更新狀態", "Couldn't read the update's status"]),
-            line(["无法读取 /metadata 中的更新记录", "無法讀取 /metadata 中的更新記錄", "Couldn't read the update's records in /metadata"]),
-        ),
-        Standing::Writing => (
-            l.pick(["更新未写入完成", "更新尚未寫入完成", "The update isn't fully written"]),
-            line(["启动系统后将继续安装", "啟動系統後將繼續安裝", "Installing goes on once the system starts"]),
-        ),
-        Standing::Installed(installed) => {
-            let slot = installed.letter();
-            let detail = match next {
-                Some(next) if next == *installed => tr!(
-                    l,
-                    "重启后将从槽位 {slot} 启动新系统，启动后自动合并",
-                    "重新啟動後將從槽位 {slot} 啟動新系統，啟動後自動合併",
-                    "After a reboot the new system starts from slot {slot}, and merges once it has started"
-                ),
-                Some(_) => tr!(
-                    l,
-                    "需在系统的「系统更新」中重启，才会从槽位 {slot} 启动新系统",
-                    "需在系統的「系統更新」中重新啟動，才會從槽位 {slot} 啟動新系統",
-                    "Reboot from the system's System update to start slot {slot}'s new system"
-                ),
-                None => tr!(
-                    l,
-                    "从槽位 {slot} 启动新系统后将自动合并",
-                    "從槽位 {slot} 啟動新系統後將自動合併",
-                    "Merges once slot {slot}'s new system starts"
-                ),
-            };
-            (l.pick(["更新已安装", "更新已安裝", "Update installed"]), Some(detail))
-        }
-        Standing::Waiting => (
-            l.pick(["更新等待合并", "更新等待合併", "Update waiting to merge"]),
-            line(["启动新系统后将自动合并，也可以在此合并", "啟動新系統後將自動合併，也可以在此合併", "Merges once the new system starts, or can be merged here"]),
-        ),
-        Standing::Compressed => (
-            l.pick(["更新等待合并", "更新等待合併", "Update waiting to merge"]),
-            line(["此类更新需在系统中合并，启动系统后将自动合并", "這類更新需在系統中合併，啟動系統後將自動合併", "An update of this kind merges in the system, once it starts"]),
-        ),
-        Standing::Merging(_) => (l.pick(["正在合并更新", "正在合併更新", "Merging the update"]), None),
-        Standing::Failed(code) => (
-            l.pick(["更新合并失败", "更新合併失敗", "The update failed to merge"]),
-            Some(tr!(l, "重启后将继续合并（{code:?}）", "重新啟動後將繼續合併（{code:?}）", "Merging goes on after a reboot ({code:?})")),
-        ),
-        Standing::Merged => (
-            l.pick(["更新已合并", "更新已合併", "Update merged"]),
-            line(["下次启动系统时将清理更新留下的文件", "下次啟動系統時將清除更新留下的檔案", "The files the update left are cleared when the system next starts"]),
-        ),
-    }
-}
-
-/// Where an update standing so is, beside the entry of its page.
-pub fn update_value(l: Lang, s: &Standing) -> &'static str {
-    l.pick(match s {
-        Standing::None => ["暂无", "無", "None"],
-        Standing::Unknown => ["无法读取", "無法讀取", "Unreadable"],
-        Standing::Writing => ["未写入完成", "尚未寫入完成", "Not fully written"],
-        Standing::Installed(_) => ["已安装", "已安裝", "Installed"],
-        Standing::Waiting | Standing::Compressed => ["等待合并", "等待合併", "Waiting to merge"],
-        Standing::Merging(_) => ["正在合并", "正在合併", "Merging"],
-        Standing::Failed(_) => ["合并失败", "合併失敗", "Merge failed"],
-        Standing::Merged => ["已合并", "已合併", "Merged"],
-    })
 }
 
 pub fn data(l: Lang, d: &Data) -> &'static str {
@@ -531,30 +333,6 @@ pub fn users(l: Lang, users: &[u32]) -> String {
 pub fn erase_stop(l: Lang, s: &EraseStop) -> (String, Option<String>) {
     let said = |text: Text| l.pick(text).to_string();
     match s {
-        EraseStop::Update(Hold::Unconfirmed) => (
-            said([
-                "当前槽位的系统更新尚未完成，暂无法清除。你可以在「高级 > 系统更新」中合并后重试。",
-                "目前槽位的系統更新尚未完成，暫時無法清除。你可以在「進階 > 系統更新」中合併後重試。",
-                "The current slot's system update hasn't finished, so nothing can be wiped yet. Merge it in Advanced > System update, then try again.",
-            ]),
-            None,
-        ),
-        EraseStop::Update(Hold::Merging) => (
-            said([
-                "系统更新正在合并，暂无法清除。你可以在「高级 > 系统更新」中查看，合并完成后重试。",
-                "系統更新正在合併，暫時無法清除。你可以在「進階 > 系統更新」中查看，合併完成後重試。",
-                "A system update is merging, so nothing can be wiped yet. You can see it in Advanced > System update; try again once it has merged.",
-            ]),
-            None,
-        ),
-        EraseStop::Update(Hold::MergeFailed) => (
-            said([
-                "系统更新合并失败，暂无法清除。请先启动系统处理后重试。",
-                "系統更新合併失敗，暫時無法清除。請先啟動系統處理後重試。",
-                "A system update failed to merge, so nothing can be wiped yet. Start the system to deal with it, then try again.",
-            ]),
-            None,
-        ),
         EraseStop::NotRebuilt => (
             said([
                 "本机系统开机时不会重新创建已清空的 data 分区，无法清除。",
@@ -616,8 +394,6 @@ pub struct Verb {
 impl Verb {
     pub fn of(kind: &PartKind) -> Verb {
         let (hans, hant, going, done, noun, base) = match kind {
-            PartKind::Disable => ("清除", "清除", "Wiping", "wiped", "Wipe", "wipe"),
-            PartKind::Unshare => ("处理", "處理", "Unsharing", "unshared", "Unsharing", "unshare"),
             PartKind::Repair => ("修复", "修復", "Repairing", "repaired", "Repair", "repair"),
             PartKind::Remake(_) => ("格式化", "格式化", "Formatting", "formatted", "Format", "format"),
         };
@@ -634,12 +410,6 @@ impl Verb {
     pub fn complete(self, l: Lang) -> String {
         let (hans, hant, noun) = (self.hans, self.hant, self.noun);
         tr!(l, "{hans}完成", "{hant}完成", "{noun} complete")
-    }
-
-    /// Ended partway through the partitions: 清除未完成, Wipe incomplete.
-    pub fn incomplete(self, l: Lang) -> String {
-        let (hans, hant, noun) = (self.hans, self.hant, self.noun);
-        tr!(l, "{hans}未完成", "{hant}未完成", "{noun} incomplete")
     }
 
     /// Gone wrong: 修复失败, Repair failed.
@@ -675,29 +445,12 @@ impl Verb {
 /// work: 已修复, 修复失败.
 pub fn item_end(l: Lang, end: &ItemEnd, verb: Verb) -> String {
     let text = match end {
-        ItemEnd::Erased => ["已清除", "已清除", "Wiped"],
-        ItemEnd::Unshared => ["已处理", "已處理", "Unshared"],
-        ItemEnd::NotShared(_) => ["无需处理", "無需處理", "Nothing to do"],
         ItemEnd::Clean => ["未发现错误", "未發現錯誤", "No errors found"],
         ItemEnd::Fixed => ["已修复", "已修復", "Repaired"],
         ItemEnd::Made => ["已格式化", "已格式化", "Formatted"],
         ItemEnd::Failed(_) => return verb.failed(l),
     };
     l.pick(text).to_string()
-}
-
-/// Why work on whole partitions stopped before going through them, on a
-/// phone whose codename is `codename`, and the details behind it when
-/// there are any.
-pub fn part_stop(l: Lang, stop: &PartStop, codename: &str) -> (String, Option<String>) {
-    match stop {
-        PartStop::Refused(r) => (erase_request_refusal(l, r, codename), None),
-        PartStop::Unmounted(base) => (
-            tr!(l, "请先在「挂载」中挂载 {base} 分区后重试。", "請先在「掛載」中掛載 {base} 分割區後重試。", "Mount the {base} partition in Mount, then try again."),
-            None,
-        ),
-        PartStop::Failed(why) => (l.pick(UNEXPECTED).into(), Some(why.clone())),
-    }
 }
 
 /// What the pages say of an error they have no words of their own for,
@@ -955,31 +708,24 @@ pub fn mount_failure(l: Lang, m: &MountFailure) -> String {
 }
 
 /// How another package is given to the installer from where this one came
-/// from: the computer sends it, or another file is chosen, as one is in
-/// place of a package the system named. English starts its sentence with it.
+/// from: the computer sends it, or another file is chosen. English starts
+/// its sentence with it.
 fn give(l: Lang, source: Source) -> &'static str {
     l.pick(match source {
         Source::Computer | Source::Rescue => ["发送", "傳送", "Send"],
-        Source::File(_) | Source::Opened { .. } | Source::Asked { .. } => ["选择", "選擇", "Choose"],
+        Source::File(_) | Source::Opened { .. } => ["选择", "選擇", "Choose"],
     })
 }
 
-/// Why a package from `source` was not installed, for a phone with this
-/// codename, its dates in the zone at `zone` in [`TIME_ZONES`].
-pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: usize) -> String {
+/// Why a package from `source` was not installed.
+pub fn refusal(l: Lang, r: &Refusal, source: Source) -> String {
     let give = give(l, source);
     match r {
         Refusal::Unknown => tr!(
             l,
-            "无法识别该文件，请{give} A/B 完整更新包、刷机包或分区镜像。",
-            "無法辨識這個檔案，請{give} A/B 完整更新檔、刷機包或分割區映像檔。",
-            "This file isn't recognized. {give} an A/B full OTA package, a flashable zip or a partition image."
-        ),
-        Refusal::Image => tr!(
-            l,
-            "无法安装分区镜像，请{give} A/B 完整更新包或刷机包。",
-            "無法安裝分割區映像檔，請{give} A/B 完整更新檔或刷機包。",
-            "A partition image can't be installed this way. {give} an A/B full OTA package or a flashable zip."
+            "无法识别该文件，请{give}刷机包或分区镜像。",
+            "無法辨識這個檔案，請{give}刷機包或分割區映像檔。",
+            "This file isn't recognized. {give} a flashable zip or a partition image."
         ),
         Refusal::SuperForAb(name) => tr!(
             l,
@@ -993,52 +739,6 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: usize
             "super 映像檔 {image} 位元組，比 super 分割區（{partition} 位元組）還大，寫不進去。",
             "The super image is {image} bytes, larger than the {partition}-byte super partition."
         ),
-        Refusal::NotAb(kind) if kind.is_empty() => tr!(
-            l,
-            "该更新包未注明类型，请{give} A/B 完整更新包。",
-            "這個更新檔未註明類型，請{give} A/B 完整更新檔。",
-            "This package doesn't say its type. {give} an A/B full OTA package."
-        ),
-        Refusal::NotAb(kind) => tr!(
-            l,
-            "该更新包的类型为 {kind}，请{give} A/B 完整更新包。",
-            "這個更新檔的類型為 {kind}，請{give} A/B 完整更新檔。",
-            "This package's type is {kind}. {give} an A/B full OTA package."
-        ),
-        Refusal::OtherDevice(devices) => tr!(
-            l,
-            "该更新包适用于 {devices}，本机为 {codename}。",
-            "這個更新檔適用於 {devices}，本機為 {codename}。",
-            "This package is for {devices}, and this phone is {codename}."
-        ),
-        Refusal::OtherSerial => l
-            .pick([
-                "该更新包仅适用于指定序列号的设备，不包括本机。",
-                "這個更新檔僅適用於指定序號的裝置，不包括本機。",
-                "This package is only for devices with certain serial numbers, and this phone isn't one of them.",
-            ])
-            .into(),
-        Refusal::Incremental => tr!(
-            l,
-            "无法安装增量更新包，请{give}完整更新包。",
-            "無法安裝增量更新檔，請{give}完整更新檔。",
-            "An incremental OTA package can't be installed. {give} a full OTA package."
-        ),
-        Refusal::Older { package, installed } => {
-            let (package, installed) = (date(l, *package, zone), date(l, *installed, zone));
-            tr!(
-                l,
-                "该更新包的构建日期为 {package}，早于当前系统的 {installed}。",
-                "這個更新檔的建置日期為 {package}，早於目前系統的 {installed}。",
-                "This package was built on {package}, before the current system, built on {installed}."
-            )
-        }
-        Refusal::OlderPatch { package, installed } => tr!(
-            l,
-            "该更新包的安全补丁为 {package}，早于当前系统的 {installed}。",
-            "這個更新檔的安全性修補程式為 {package}，早於目前系統的 {installed}。",
-            "This package's security patch is {package}, older than the current system's {installed}."
-        ),
         Refusal::NoPartition => l.pick(["本机没有可刷入该镜像的分区。", "本機沒有可刷入這個映像檔的分割區。", "This phone has no partition this image can be flashed to."]).into(),
         Refusal::Battery { level, charging } => {
             let least = gorp_install::least_charge(*charging);
@@ -1047,15 +747,6 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: usize
                 "电量仅剩 {level}%，请充电至 {least}% 以上后重试。",
                 "電量僅剩 {level}%，請充電至 {least}% 以上後重試。",
                 "The battery is at {level}%. Charge it past {least}%, then try again."
-            )
-        }
-        Refusal::Pending(state) => {
-            let standing = snapshot(l, state);
-            tr!(
-                l,
-                "{standing}。请重启到系统，完成上一次更新后重试。",
-                "{standing}。請重新啟動到系統，完成上一次更新後重試。",
-                "{standing}. Reboot to the system to finish the last update, then try again."
             )
         }
         Refusal::OldHost => l
@@ -1079,33 +770,6 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: usize
                 "This zip's signature didn't verify. Turn off “Verify zip signatures”, then try again.",
             ])
             .into(),
-        Refusal::Panicked => l
-            .pick(["暂无法安装该更新，请重启到系统后重试。", "暫時無法安裝這個更新，請重新啟動到系統後重試。", "This update can't be installed now. Reboot to the system, then try again."])
-            .into(),
-        Refusal::NotBrick(_) | Refusal::NoSerial => unreachable!("only a request to erase partitions is refused as {r:?}"),
-    }
-}
-
-/// Why the system's request to erase the partitions it lists was not
-/// carried out, on a phone whose codename is `codename`.
-pub fn erase_request_refusal(l: Lang, r: &Refusal, codename: &str) -> String {
-    match r {
-        Refusal::Unsigned => l.pick(["该请求未签名。", "這項要求未簽署。", "The request isn't signed."]).into(),
-        Refusal::Unverified => l.pick(["该请求未通过签名验证。", "這項要求未通過簽章驗證。", "The request's signature didn't verify."]).into(),
-        Refusal::NotBrick(kind) if kind.is_empty() => l.pick(["该请求未注明类型。", "這項要求未註明類型。", "The request doesn't say its type."]).into(),
-        Refusal::NotBrick(kind) => tr!(l, "该请求的类型为 {kind}。", "這項要求的類型為 {kind}。", "The request's type is {kind}."),
-        Refusal::OtherDevice(devices) => {
-            tr!(l, "该请求适用于 {devices}，本机为 {codename}。", "這項要求適用於 {devices}，本機為 {codename}。", "The request is for {devices}, and this phone is {codename}.")
-        }
-        Refusal::OtherSerial => l
-            .pick([
-                "该请求仅适用于指定序列号的设备，不包括本机。",
-                "這項要求僅適用於指定序號的裝置，不包括本機。",
-                "The request is only for devices with certain serial numbers, and this phone isn't one of them.",
-            ])
-            .into(),
-        Refusal::NoSerial => l.pick(["该请求未注明设备序列号。", "這項要求未註明裝置序號。", "The request names no serial number."]).into(),
-        other => unreachable!("a request to erase partitions is not refused as {other:?}"),
     }
 }
 
@@ -1114,41 +778,6 @@ pub fn erase_request_refusal(l: Lang, r: &Refusal, codename: &str) -> String {
 pub fn failure(l: Lang, f: &Failure, source: Source) -> (String, Option<String>) {
     let said = |text: Text| l.pick(text).to_string();
     match f {
-        Failure::Engine(code) => {
-            let what = match (Trouble::of(*code), source) {
-                (Trouble::Signature, _) => {
-                    let give = give(l, source);
-                    tr!(
-                        l,
-                        "更新包签名验证失败，请{give}官方更新包。",
-                        "更新檔簽章驗證失敗，請{give}官方更新檔。",
-                        "The package's signature didn't verify. {give} an official package."
-                    )
-                }
-                (Trouble::Damaged, _) => said(["更新包已损坏，请重新下载。", "更新檔已損壞，請重新下載。", "The package is damaged. Download it again."]),
-                (Trouble::Older, _) => said(["更新包的版本过旧。", "更新檔的版本過舊。", "The package is too old."]),
-                (Trouble::NoSpace, _) => said(["super 分区空间不足。", "super 分割區空間不足。", "Not enough space in the super partition."]),
-                (Trouble::Transfer, Source::Computer | Source::Rescue) => said([
-                    "读取更新包失败，请检查数据线连接后重新发送。",
-                    "讀取更新檔失敗，請檢查傳輸線連接後重新傳送。",
-                    "Couldn't read the package. Check the cable, then send it again.",
-                ]),
-                (Trouble::Transfer, Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. }) => {
-                    said(["读取更新包失败。", "讀取更新檔失敗。", "Couldn't read the package."])
-                }
-                (Trouble::Transfer, Source::File(Place::UsbDrive) | Source::Opened { drive: true }) => said([
-                    "读取更新包失败，请检查 U 盘连接后重试。",
-                    "讀取更新檔失敗，請檢查 USB 隨身碟連接後重試。",
-                    "Couldn't read the package. Check the USB drive, then try again.",
-                ]),
-                (Trouble::Write, _) => said(["写入分区失败。", "寫入分割區失敗。", "Couldn't write a partition."]),
-                (Trouble::Verify, _) => said(["分区校验失败。", "分割區驗證失敗。", "A partition didn't verify."]),
-                (Trouble::PostInstall, _) => said(["完成安装失败。", "完成安裝失敗。", "Couldn't finish installing."]),
-                (Trouble::Unsupported, _) => said(["暂不支持该更新包的格式。", "尚不支援這個更新檔的格式。", "This package's format isn't supported."]),
-                (Trouble::Other, _) => said(["更新程序出错。", "更新程式發生錯誤。", "The updater ran into an error."]),
-            };
-            (what, Some(tr!(l, "错误代码：{code}", "錯誤代碼：{code}", "Error code: {code}")))
-        }
         Failure::Script(code) => {
             (tr!(l, "安装脚本运行失败，退出码为 {code}。", "安裝指令碼執行失敗，結束代碼為 {code}。", "The install script failed with exit code {code}."), None)
         }
@@ -1167,7 +796,7 @@ pub fn failure(l: Lang, f: &Failure, source: Source) -> (String, Option<String>)
             Source::Computer | Source::Rescue => {
                 (said(["文件在发送过程中被修改，请重新发送。", "檔案在傳送過程中被修改，請重新傳送。", "The file changed while it was sent. Send it again."]), None)
             }
-            Source::File(_) | Source::Opened { .. } | Source::Asked { .. } => {
+            Source::File(_) | Source::Opened { .. } => {
                 (said(["文件在读取过程中被修改，请重新选择。", "檔案在讀取過程中被修改，請重新選擇。", "The file changed while it was read. Choose it again."]), None)
             }
         },
@@ -1365,11 +994,6 @@ pub fn transfer_left_on(l: Lang, why: &str) -> String {
 /// File transfer stopped on its own, as the system says why.
 pub fn transfer_stopped(l: Lang, why: &str) -> String {
     tr!(l, "文件传输已停止：{why}", "檔案傳輸已停止：{why}", "File transfer stopped: {why}")
-}
-
-/// Merging the update failed, as the system says why.
-pub fn merge_failed(l: Lang, why: &str) -> String {
-    tr!(l, "未能合并更新：{why}", "無法合併更新：{why}", "Couldn't merge the update: {why}")
 }
 
 /// What work that takes a program of the installed system's `base`
@@ -1679,42 +1303,21 @@ mod tests {
     #[test]
     fn reasons_read_as_sentences() {
         let pc = Source::Computer;
-        assert_eq!(refusal(HANS, &Refusal::OtherDevice("y2q".into()), "p3q", pc, 0), "该更新包适用于 y2q，本机为 p3q。");
-        assert_eq!(
-            refusal(HANS, &Refusal::Older { package: 1_770_000_000, installed: 1_778_243_655 }, "p3q", pc, 0),
-            "该更新包的构建日期为 2026年2月2日，早于当前系统的 2026年5月8日。"
-        );
-        assert_eq!(
-            refusal(Lang::En, &Refusal::Older { package: 1_770_000_000, installed: 1_778_243_655 }, "p3q", pc, 0),
-            "This package was built on February 2, 2026, before the current system, built on May 8, 2026."
-        );
-        assert_eq!(refusal(HANS, &Refusal::Battery { level: 12, charging: true }, "p3q", pc, 0), "电量仅剩 12%，请充电至 15% 以上后重试。");
-        assert_eq!(
-            refusal(HANS, &Refusal::Pending(SnapshotState::Snapshotted), "p3q", pc, 0),
-            "更新已写入，等待合并。请重启到系统，完成上一次更新后重试。"
-        );
-        assert_eq!(
-            refusal(Lang::En, &Refusal::Pending(SnapshotState::Snapshotted), "p3q", pc, 0),
-            "Update written, waiting to merge. Reboot to the system to finish the last update, then try again."
-        );
-        assert_eq!(failure(HANS, &Failure::Engine(26), pc), ("更新包签名验证失败，请发送官方更新包。".into(), Some("错误代码：26".into())));
-        assert_eq!(failure(Lang::Hant, &Failure::Engine(26), pc), ("更新檔簽章驗證失敗，請傳送官方更新檔。".into(), Some("錯誤代碼：26".into())));
+        assert_eq!(refusal(HANS, &Refusal::Battery { level: 12, charging: true }, pc), "电量仅剩 12%，请充电至 15% 以上后重试。");
         assert_eq!(failure(HANS, &Failure::Error("open ep0: busy".into()), pc).1.as_deref(), Some("open ep0: busy"));
         assert_eq!(failure(HANS, &Failure::Script(1), pc), ("安装脚本运行失败，退出码为 1。".into(), None));
-        assert_eq!(refusal(HANS, &Refusal::Unsigned, "p3q", pc, 0), "该刷机包未签名，请关闭「验证刷机包签名」后重试。");
-        assert_eq!(refusal(HANS, &Refusal::Unverified, "p3q", pc, 0), "该刷机包未通过签名验证，请关闭「验证刷机包签名」后重试。");
+        assert_eq!(refusal(HANS, &Refusal::Unsigned, pc), "该刷机包未签名，请关闭「验证刷机包签名」后重试。");
+        assert_eq!(refusal(HANS, &Refusal::Unverified, pc), "该刷机包未通过签名验证，请关闭「验证刷机包签名」后重试。");
     }
 
     #[test]
     fn a_file_chosen_is_answered_with_choosing_another() {
         let file = Source::File(Place::Storage);
-        assert_eq!(refusal(HANS, &Refusal::Unknown, "p3q", file, 0), "无法识别该文件，请选择 A/B 完整更新包、刷机包或分区镜像。");
+        assert_eq!(refusal(HANS, &Refusal::Unknown, file), "无法识别该文件，请选择刷机包或分区镜像。");
         assert_eq!(
-            refusal(Lang::En, &Refusal::Unknown, "p3q", file, 0),
-            "This file isn't recognized. Choose an A/B full OTA package, a flashable zip or a partition image."
+            refusal(Lang::En, &Refusal::Unknown, file),
+            "This file isn't recognized. Choose a flashable zip or a partition image."
         );
-        assert_eq!(refusal(HANS, &Refusal::Incremental, "p3q", file, 0), "无法安装增量更新包，请选择完整更新包。");
-        assert_eq!(failure(HANS, &Failure::Engine(26), file).0, "更新包签名验证失败，请选择官方更新包。");
         assert_eq!(failure(HANS, &Failure::Changed, file).0, "文件在读取过程中被修改，请重新选择。");
         let gone = "read /sdcard/Download/ota.zip: Input/output error (os error 5)";
         assert_eq!(failure(HANS, &Failure::Unreadable(gone.into()), file), ("读取文件失败。".into(), Some(gone.into())));
@@ -1751,22 +1354,8 @@ mod tests {
         );
         assert_eq!(repair.failed_on(HANS, "vendor"), "修复 vendor 失败");
         assert_eq!(repair.failed_on(Lang::En, "vendor"), "Couldn't repair vendor");
-        assert_eq!(Verb::of(&PartKind::Disable).incomplete(Lang::En), "Wipe incomplete");
         assert_eq!(item_end(Lang::En, &ItemEnd::Failed(None), Verb::of(&PartKind::Remake("f2fs".into()))), "Format failed");
         assert_eq!(item_end(Lang::Hant, &ItemEnd::Fixed, repair), "已修復");
-    }
-
-    #[test]
-    fn an_installed_update_says_whether_its_slot_starts_next() {
-        let installed = Standing::Installed(Slot::A);
-        assert_eq!(update(HANS, &installed, Some(Slot::A)).1.unwrap(), "重启后将从槽位 A 启动新系统，启动后自动合并");
-        assert_eq!(
-            update(HANS, &installed, Some(Slot::B)).1.unwrap(),
-            "需在系统的「系统更新」中重启，才会从槽位 A 启动新系统",
-            "the system's updater has not had slot A start next yet"
-        );
-        assert_eq!(update(HANS, &installed, None).1.unwrap(), "从槽位 A 启动新系统后将自动合并", "the boot control could not tell");
-        assert_eq!(update(Lang::En, &installed, Some(Slot::A)).1.unwrap(), "After a reboot the new system starts from slot A, and merges once it has started");
     }
 
     #[test]

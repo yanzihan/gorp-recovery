@@ -203,6 +203,7 @@ mod tests {
     use super::*;
     use crate::app::testing::*;
     use gorp_info::Charge;
+    use gorp_vab::Slot;
 
     #[test]
     fn power_key_turns_the_panel_off_and_on() {
@@ -639,7 +640,7 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = sideloading(&f, &i);
         press(&mut app, Key::Power, 0);
-        app.install(Event::Finished(Outcome::Installed { slot: Slot::A, wipe: false }), 100);
+        app.install(Event::Finished(Outcome::Flashed { partition: "boot", slots: vec![Slot::A] }), 100);
         assert!(app.display_on(), "the finished install lit the panel");
         // A finger reaching for the phone lands on 重启到系统; within the
         // guard it only keeps the panel awake.

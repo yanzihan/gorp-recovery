@@ -7,7 +7,7 @@ use gorp_backup::store::{self, Reader, Stored, Writer};
 use gorp_backup::{Item, Manifest, Part, FORMAT};
 use gorp_block::{mount, BY_NAME};
 use gorp_files::{Cancelled, Ownership};
-use gorp_vab::{Slot, SnapshotState};
+use gorp_vab::Slot;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -123,9 +123,6 @@ pub enum Refusal {
     /// Too little room where the backup goes: the bytes it takes, and the
     /// bytes free.
     Room { needed: u64, free: u64 },
-    /// An update is in flight, and the slot's partitions in super are its
-    /// to change.
-    Update(SnapshotState),
     /// The backup was made on this other phone.
     OtherPhone(String),
     /// This partition in super is not the size it was backed up at.
@@ -138,7 +135,6 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refusal::Room { needed, free } => write!(f, "the backup takes {needed} bytes, and {free} are free"),
-            Refusal::Update(state) => write!(f, "an update is in flight ({state:?})"),
             Refusal::OtherPhone(device) => write!(f, "the backup was made on {device}"),
             Refusal::Resized(name) => write!(f, "{name} is not the size it was backed up at"),
             Refusal::DataReset => write!(f, "the data partition has been made afresh since the backup"),
@@ -300,24 +296,11 @@ fn free_bytes(path: &Path) -> Result<u64> {
     Ok(mount::space(there).with_context(|| format!("look at the room on {}", there.display()))?.available)
 }
 
-/// The slot's partitions in super are read or written whole only while no
-/// update is changing them.
-fn no_update() -> Result<()> {
-    let state = gorp_vab::snapshot_state()?;
-    if state != SnapshotState::None {
-        return Err(Refusal::Update(state).into());
-    }
-    Ok(())
-}
-
 fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<PathBuf> {
     // A phone that is not A/B keeps one set of partitions, and its backups
     // are of those: the slot it reads as is A, and they carry no suffix.
     let slot = gorp_vab::booted_slot()?;
     let [boot, system, data, efs] = t.parts;
-    if system {
-        no_update()?;
-    }
     let skipped = Skipped::new(&t.skipped);
     let mut plan: Vec<(Part, String, Source, u64)> = Vec::new();
     // What the parts' files take uncompressed: the bytes each holds, and
@@ -469,9 +452,6 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     items.sort_by_key(|i| RESTORE_ORDER.iter().position(|&p| p == i.part));
     // All that can be seen before anything is written.
     let system = items.iter().any(|i| i.part == Part::System);
-    if system || items.iter().any(|i| i.part == Part::Boot) {
-        no_update()?;
-    }
     let sizes = if system { gorp_vab::slot_sizes(slot)? } else { Vec::new() };
     for item in &items {
         match item.part {

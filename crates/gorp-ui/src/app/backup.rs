@@ -1,6 +1,7 @@
 //! The backup and restore pages, and the page that follows either at work.
 
 use super::*;
+use gorp_vab::Slot;
 
 /// What a backup can take, in the order the backup page lists it.
 pub const BACKUP_PARTS: [Text; 4] = [
@@ -89,9 +90,6 @@ pub enum BackupRefusal {
     /// Too little room where the backup goes: the bytes it takes, and the
     /// bytes free.
     Room { needed: u64, free: u64 },
-    /// An update is in flight, and the slot's partitions in super are its
-    /// to change.
-    Update(SnapshotState),
     /// The backup was made on another phone, by its codename.
     OtherPhone(String),
     /// This partition is not the size it was backed up at, as after an

@@ -1,7 +1,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use gorp_config::DeviceConfig;
 use gorp_sys::{prop, ToldOnce};
-use gorp_vab::{Slot, SnapshotState};
+use gorp_vab::Slot;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::fs;
@@ -50,7 +50,6 @@ pub struct DeviceInfo {
     pub storage: Storage,
     pub battery: Option<Battery>,
     pub slot: Option<Slot>,
-    pub snapshot: SnapshotState,
     pub boot: Boot,
 }
 
@@ -179,7 +178,6 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
         storage: storage()?,
         battery,
         slot: gorp_vab::current_slot()?,
-        snapshot: gorp_vab::snapshot_state()?,
         boot: Boot { unlocked, verified: gorp_block::boot_param("androidboot.verifiedbootstate")? },
     })
 }

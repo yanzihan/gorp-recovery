@@ -1,21 +1,16 @@
 //! Installing a package that a computer sends with `adb sideload`, or that
-//! is a file on the phone: A/B update packages, which the phone's own
-//! update_engine applies, zips that install themselves by running the
+//! is a file on the phone: zips that install themselves by running the
 //! script inside them, and partition images, which are written here.
 
 pub mod adb;
-pub mod asked;
-pub mod blockmap;
 pub mod commands;
 pub mod fuse;
 pub mod image;
 pub mod keep;
-pub mod ota;
 pub mod package;
 pub mod script;
 pub mod signature;
 pub mod upgrade;
-pub mod wipe;
 
 #[cfg(target_os = "android")]
 mod ffs;
@@ -26,7 +21,7 @@ pub use image::{ImageKind, Ramdisk};
 #[cfg(target_os = "android")]
 pub use run::{Detach, Installer};
 use gorp_info::{Battery, Charge};
-use gorp_vab::{Slot, SnapshotState};
+use gorp_vab::Slot;
 
 /// The least charge to install on, without and with a charger, as
 /// Android's recovery asks.
@@ -49,10 +44,6 @@ pub fn battery_refusal(battery: &Battery) -> Option<Refusal> {
     let charging = matches!(battery.charge, Charge::Charging | Charge::Full | Charge::NotCharging);
     (battery.level < least_charge(charging)).then_some(Refusal::Battery { level: battery.level, charging })
 }
-
-/// Where the installer keeps what update_engine wrote while it last
-/// installed an update, in the recovery service's own folder.
-pub const ENGINE_LOG: &str = "/gorp/run/update_engine.log";
 
 /// Where the installer keeps what the install script it last ran showed
 /// and asked for, with what it and the programs it ran wrote, in the
@@ -78,19 +69,6 @@ pub enum Event {
     /// A package of this many bytes is being looked at: one the computer
     /// started sending, or a file on the phone.
     Checking { size: u64 },
-    /// An update package passed the checks and waits for
-    /// [`Command::Install`] before anything is written: the version it
-    /// brings, and whether all user data is to be erased before that
-    /// system starts. One that erases always waits, and so does one from a
-    /// file on the phone, which a single tap picks.
-    Ready { version: Option<String>, wipe: bool },
-    /// An update package passed the checks and is being installed; the
-    /// version it brings.
-    Installing { version: Option<String> },
-    /// Super has no room to keep the running system beside the new one, so
-    /// the update writes over it: until it finishes, the phone may not
-    /// start.
-    Overwriting,
     /// A partition image, held until [`Command::Flash`] says where it goes:
     /// the partitions of this phone it fits, the likeliest first.
     Image { kind: ImageKind, size: u64, partitions: Vec<&'static str> },
@@ -132,13 +110,6 @@ pub enum Reflash {
 /// How far the work is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stage {
-    /// update_engine writes the new system: the bytes of its payload read
-    /// so far.
-    Writing { done: u64, total: u64 },
-    /// It reads back what it wrote, one partition after another.
-    Verifying { index: usize, count: usize, partition: String },
-    /// It runs the package's own last steps and switches slots.
-    Finishing,
     /// An image is written and read back: bytes so far, of all.
     Flashing { done: u64, total: u64 },
     /// The install script runs, as far as it says it is, in thousandths.
@@ -153,9 +124,6 @@ pub enum Stage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The update is in `slot`, which starts next; `wipe` when all user data
-    /// is to be erased before it does.
-    Installed { slot: Slot, wipe: bool },
     /// The image is in the partition of these slots.
     Flashed { partition: &'static str, slots: Vec<Slot> },
     /// The install script ran to its end; `wipe_cache` when it asked for
@@ -173,47 +141,17 @@ pub enum Outcome {
 pub enum Refusal {
     /// A file this recovery cannot install.
     Unknown,
-    /// A partition image, where the system asked for a package that
-    /// installs itself.
-    Image,
     /// A whole super whose metadata names a partition with a slot's
     /// suffix, as a super of an A/B phone does: the name it holds.
     SuperForAb(String),
     /// An image larger than the partition it would go to, as a whole
     /// super's must not be.
     SizeMismatch { image: u64, partition: u64 },
-    /// An update package that is not for A/B phones; the type it names.
-    NotAb(String),
-    /// A package in misc that does not say it erases the phone for good;
-    /// the type it names.
-    NotBrick(String),
-    /// A package that erases the phone for good and names no phone, where
-    /// the system is signed with the keys its maker keeps.
-    NoSerial,
-    /// The phone came to the recovery after its kernel stopped: an install
-    /// the system asked for before that is not started, as Android's own
-    /// recovery does not start one.
-    Panicked,
-    /// Made for other devices: the ones it names.
-    OtherDevice(String),
-    /// Made for particular phones, not this one.
-    OtherSerial,
-    /// An incremental package, which needs snapshots that recovery cannot
-    /// make on a Virtual A/B phone.
-    Incremental,
-    /// Older than the installed system: both build times.
-    Older { package: i64, installed: i64 },
-    /// Its security patch is older than the installed one, which leaves
-    /// the data partition unreadable unless it is erased.
-    OlderPatch { package: String, installed: String },
     /// An image for partitions this phone does not have.
     NoPartition,
     /// Too little charge to install safely: the level, and whether a
     /// charger is in.
     Battery { level: u8, charging: bool },
-    /// An earlier update is still in flight; writing over it would break
-    /// it.
-    Pending(SnapshotState),
     /// The computer's adb is too old to send a package a block at a time.
     OldHost,
     /// A zip with an install script that has no signature of the whole of
@@ -227,8 +165,6 @@ pub enum Refusal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// update_engine stopped with this error code.
-    Engine(i32),
     /// The install script ended with this status, or 128 and the signal
     /// that ended it, as a shell tells it.
     Script(i32),
@@ -248,11 +184,9 @@ pub enum Failure {
 /// What the screen tells the installer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Write the image held in [`Event::Image`] to `partition` in these
-    /// slots.
-    Flash { partition: &'static str, slots: Vec<Slot> },
-    /// Install the update held in [`Event::Ready`], or run the script held
-    /// in [`Event::Script`].
+    /// Write the image held in [`Event::Image`] to `partition`.
+    Flash { partition: &'static str },
+    /// Run the script held in [`Event::Script`].
     Install,
     /// The user data the computer asked to be erased in [`Event::Wipe`]
     /// was erased, or was not.

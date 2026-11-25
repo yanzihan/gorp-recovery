@@ -64,7 +64,7 @@ impl App {
         {
             self.state.wifi.retain(|saved| saved.ssid != joined.ssid);
         }
-        if matches!(self.screen(), Screen::Home | Screen::Wlan | Screen::WlanNetwork | Screen::Update | Screen::GorpUpdate) {
+        if matches!(self.screen(), Screen::Home | Screen::Wlan | Screen::WlanNetwork | Screen::GorpUpdate) {
             self.refresh();
         }
         // The status bar shows the network joined over every page.

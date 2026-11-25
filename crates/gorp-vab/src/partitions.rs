@@ -1,6 +1,5 @@
-use crate::snapshots::{self, Merge, SnapshotStatus, Snapshots};
-use crate::{snapshot_state, MergeStatus, Slot, SnapshotState, METADATA};
-use anyhow::{ensure, Context, Result};
+use crate::{Slot, METADATA};
+use anyhow::{Context, Result};
 use gorp_block::{devnum, dm, mount, BY_NAME};
 use gorp_lp::{Extent, Metadata, Partition, ATTR_DISABLED};
 use std::fs;
@@ -110,20 +109,9 @@ fn base(p: &Partition, slot: Slot) -> &str {
     p.name.strip_suffix(slot.suffix()).unwrap_or(&p.name)
 }
 
-/// Partitions are mapped only while no update snapshot is outstanding,
-/// since a snapshotted partition reads correctly only through its snapshot.
-fn ensure_no_snapshot() -> Result<()> {
-    let state = snapshot_state()?;
-    ensure!(state == SnapshotState::None, "an update snapshot is outstanding ({state:?})");
-    Ok(())
-}
-
 /// Mount /metadata, then map the slot's logical partitions from super and
-/// mount them, all read-only. Where an update went to the slot and is not
-/// merged yet, each partition it has a snapshot of is mapped through that
-/// snapshot, as the system's own first stage maps it, merging where the
-/// merge is under way. A partition an earlier run of the recovery service
-/// mounted, and that still shows, is taken as it is.
+/// mount them, all read-only. A partition an earlier run of the recovery
+/// service mounted, and that still shows, is taken as it is.
 pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
     let metadata = Path::new(METADATA);
     if !mount::is_mount_point(metadata)? {
@@ -134,11 +122,6 @@ pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
     let super_dev = super_device();
     let md = gorp_lp::read(&super_dev, slot.number())?;
     let devices = block_devices(&md, &super_dev)?;
-    let snaps = Snapshots::lock(true)?;
-    let through = match &snaps {
-        Some(s) if s.needed(slot)? => Some(s),
-        _ => None,
-    };
 
     let shown = mounted_partitions(slot)?;
     let mut mounts = Mounts { partitions: Vec::new(), damaged: md.damaged.clone() };
@@ -147,11 +130,7 @@ pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
             mounts.partitions.push(m.clone());
             continue;
         }
-        let mounted = match through.map(|s| Ok::<_, anyhow::Error>((s, s.live(p)?))).transpose()? {
-            Some((s, Some(status))) => mount_snapshot(s, &md, &devices, p, &status, slot)?,
-            _ => map_and_mount(p, &devices, slot)?,
-        };
-        mounts.partitions.push(mounted);
+        mounts.partitions.push(map_and_mount(p, &devices, slot)?);
     }
     // The firmware the drivers and the key services read lives on partitions
     // of its own, which the phone's table mounts as it starts: the modem's,
@@ -193,71 +172,6 @@ pub fn mount_partitions(slot: Slot) -> Result<Mounts> {
     Ok(mounts)
 }
 
-/// Start merging the update into `slot`, the slot it went to and the phone
-/// runs from, its partitions mapped through their snapshots; see
-/// [`snapshots::initiate`]. `tell` tells the bootloader where the update
-/// stands.
-pub fn start_merge(slot: Slot, tell: &dyn Fn(MergeStatus) -> Result<()>) -> Result<()> {
-    let md = gorp_lp::read(&super_device(), slot.number())?;
-    let snaps = Snapshots::lock(true)?.context("no update was ever applied")?;
-    snapshots::initiate(&snaps, slot, &md, tell)
-}
-
-/// Whether every snapshot the slot reads through is mapped as a kernel
-/// snapshot, as following a merge needs; `false` where it reads through
-/// none.
-pub fn snapshots_mapped(slot: Slot) -> Result<bool> {
-    let md = gorp_lp::read(&super_device(), slot.number())?;
-    let Some(snaps) = Snapshots::lock(false)? else { return Ok(false) };
-    if !snaps.needed(slot)? {
-        return Ok(false);
-    }
-    let mut any = false;
-    for p in slot_partitions(&md, slot) {
-        if snaps.live(p)?.is_some() {
-            if !snapshots::is_snapshot(&p.name)? {
-                return Ok(false);
-            }
-            any = true;
-        }
-    }
-    Ok(any)
-}
-
-/// Look at the merge into `slot`, cleaning up after each snapshot merged;
-/// see [`snapshots::check`].
-pub fn check_merge(slot: Slot, tell: &dyn Fn(MergeStatus) -> Result<()>) -> Result<Merge> {
-    let super_dev = super_device();
-    let md = gorp_lp::read(&super_dev, slot.number())?;
-    let devices = block_devices(&md, &super_dev)?;
-    let snaps = Snapshots::lock(true)?.context("no update was ever applied")?;
-    snapshots::check(&snaps, slot, &md, &devices, tell)
-}
-
-/// Map partition `p` through its snapshot `status` and mount it read-only;
-/// a snapshot that does not mount is taken apart again.
-fn mount_snapshot(snaps: &Snapshots, md: &Metadata, devices: &[(u32, u32)], p: &Partition, status: &SnapshotStatus, slot: Slot) -> Result<Mounted> {
-    let device = snapshots::map_snapshot(snaps, md, devices, p, status)?;
-    mount_mapped(p, device, slot)
-}
-
-/// Mount partition `p`, mapped as its snapshot at `device`, read-only over
-/// its point; the snapshot is taken apart again if it does not mount.
-fn mount_mapped(p: &Partition, device: PathBuf, slot: Slot) -> Result<Mounted> {
-    let mount_point = mount_point(base(p, slot));
-    let mounted = (|| -> Result<String> {
-        fs::create_dir_all(&mount_point).with_context(|| format!("create {}", mount_point.display()))?;
-        Ok(mount::mount_ro_over(&device, &mount_point).with_context(|| format!("mount {}", p.name))?.to_string())
-    })();
-    match mounted {
-        Ok(filesystem) => Ok(Mounted { partition: p.name.clone(), device, mount_point, filesystem }),
-        Err(e) => Err(match snapshots::unmap_snapshot(&p.name) {
-            Ok(()) => e,
-            Err(r) => e.context(format!("taking {} apart afterwards failed too: {r:#}", p.name)),
-        }),
-    }
-}
-
 /// The base names of the slot's logical partitions (such as `system`,
 /// `vendor`), in the order super lists them, whether or not they are mounted.
 pub fn slot_bases(slot: Slot) -> Result<Vec<String>> {
@@ -283,9 +197,8 @@ pub struct Whole {
 }
 
 /// Map the slot's logical partition `base_name` whole as `name`, read-only
-/// or not, while no update snapshot is outstanding.
+/// or not.
 pub fn map_whole(slot: Slot, base_name: &str, name: &str, readonly: bool) -> Result<Whole> {
-    ensure_no_snapshot()?;
     let super_dev = super_device();
     let md = gorp_lp::read(&super_dev, slot.number())?;
     let devices = block_devices(&md, &super_dev)?;
@@ -313,11 +226,9 @@ pub struct SlotMaps {
 
 /// Map each of the slot's logical partitions writable and under its own
 /// name, as recoveries map them for install scripts, which look for them
-/// at /dev/block/mapper/<name>; while no update snapshot is outstanding.
-/// One the recovery has mapped read-only already is made writable where
-/// it is, in use or not.
+/// at /dev/block/mapper/<name>. One the recovery has mapped read-only
+/// already is made writable where it is, in use or not.
 pub fn map_slot(slot: Slot) -> Result<SlotMaps> {
-    ensure_no_snapshot()?;
     let super_dev = super_device();
     let md = gorp_lp::read(&super_dev, slot.number())?;
     let devices = block_devices(&md, &super_dev)?;
@@ -359,9 +270,8 @@ pub fn unmap_slot(maps: &SlotMaps) -> Result<()> {
 }
 
 /// Map and mount one of the slot's logical partitions read-only by its base
-/// name (such as `system` or `vendor`): through its snapshot where the slot
-/// reads through an update's snapshots, from the snapshot already mapped
-/// where it was only unmounted.
+/// name (such as `system` or `vendor`), from the mapping already there where
+/// it was only unmounted.
 pub fn mount_one(slot: Slot, base_name: &str) -> Result<Mounted> {
     let super_dev = super_device();
     let md = gorp_lp::read(&super_dev, slot.number())?;
@@ -371,34 +281,18 @@ pub fn mount_one(slot: Slot, base_name: &str) -> Result<Mounted> {
         .into_iter()
         .find(|p| p.name == name)
         .with_context(|| format!("super holds no {name}"))?;
-    let snaps = Snapshots::lock(true)?;
-    let status = match &snaps {
-        Some(s) if s.needed(slot)? => s.live(p)?.map(|status| (s, status)),
-        _ => None,
-    };
-    match status {
-        Some(_) if dm::status(&name)?.is_some() => mount_mapped(p, Path::new("/dev/block").join(dm_node(&name)?), slot),
-        Some((s, status)) => mount_snapshot(s, &md, &devices, p, &status, slot),
-        None => map_and_mount(p, &devices, slot),
-    }
-}
-
-/// The node device-mapper device `name` has under /dev/block, as dm-N.
-fn dm_node(name: &str) -> Result<String> {
-    let (_, minor) = dm::status(name)?.with_context(|| format!("{name} is not mapped"))?;
-    Ok(format!("dm-{minor}"))
+    map_and_mount(p, &devices, slot)
 }
 
 /// Unmount the partition mapped as `name` where its own device is what
-/// shows on `point`, and take it apart: its device-mapper device, and where
-/// it reads through a snapshot, the snapshot's own devices too. A partition
-/// that is not mapped is left as it is.
+/// shows on `point`, and take it apart: its device-mapper device. A
+/// partition that is not mapped is left as it is.
 fn unmap(name: &str, point: &Path) -> Result<()> {
     let Some(dev) = dm::status(name)? else { return Ok(()) };
     if mount::visible(point)?.is_some_and(|v| v.device == dev) {
         mount::umount_over(point)?;
     }
-    snapshots::unmap_snapshot(name)
+    dm::remove(name)
 }
 
 /// Unmount one of the slot's logical partitions to write over it: anything
@@ -428,20 +322,11 @@ pub fn release_one(slot: Slot, base_name: &str) -> Result<()> {
 }
 
 /// Unmount one of the slot's logical partitions by its base name and remove
-/// its device-mapper device. One that reads through a snapshot is only
-/// unmounted: its snapshot stays mapped, for its merge to go on and for it
-/// to be mounted again.
+/// its device-mapper device.
 pub fn unmount_one(slot: Slot, base_name: &str) -> Result<()> {
     let name = crate::partition_name(base_name, slot)?;
     let point = mount_point(base_name);
-    if !snapshots::is_snapshot(&name)? {
-        return unmap(&name, &point);
-    }
-    let dev = dm::status(&name)?.with_context(|| format!("{name} is not mapped"))?;
-    if mount::visible(&point)?.is_some_and(|v| v.device == dev) {
-        mount::umount_over(&point)?;
-    }
-    Ok(())
+    unmap(&name, &point)
 }
 
 /// The slot's partitions that are mapped and show on their mount points, in
@@ -475,12 +360,12 @@ pub fn mounted_partitions(slot: Slot) -> Result<Vec<Mounted>> {
     Ok(found.into_iter().map(|(_, m)| m).collect())
 }
 
-/// Take the slot's mounted partitions away before an update writes over
+/// Take the slot's mounted partitions away before an install writes over
 /// them: unmount them and remove their device-mapper devices. Anything
 /// still running from a partition (the recovery's key services keep files
 /// there) is stopped first, so the partition is really gone rather than
 /// left mapped under a detached mount. /metadata stays mounted for the
-/// update.
+/// install.
 pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
     let _ = busy;
     for m in mounted_partitions(slot)?.into_iter().rev() {
@@ -508,7 +393,7 @@ pub fn release_partitions(slot: Slot, busy: &[PathBuf]) -> Result<()> {
             }
         }
         if unmounted {
-            snapshots::unmap_snapshot(&m.partition)?;
+            dm::remove(&m.partition)?;
         } else {
             mount::umount_detach_over(&m.mount_point)?;
         }

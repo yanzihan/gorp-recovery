@@ -1,25 +1,21 @@
 //! The installer: a thread that installs one package, telling the screen
 //! how it goes, or serves `adb rescue` command after command. A package
 //! from the computer comes over USB, taken over for sideload or rescue and
-//! handed back to adb after; a file on the phone is read where it is, and
-//! a package the system left on a partition through the map of its blocks.
+//! handed back to adb after; a file on the phone is read where it is.
 
 use crate::adb::{self, Connection, Offer, Service};
-use crate::asked::Asked;
-use crate::blockmap::BlockMap;
 use crate::ffs::{Endpoints, Shared, Usb};
-use crate::fuse::{self, Fault, LocalFile, Mount};
+use crate::fuse::{self, Fault, LocalFile};
 use crate::image::{self, ImageKind};
 use crate::keep::Kept;
-use crate::ota::{self, Log, Status};
-use crate::package::{self, Build, Package, Phone, Update};
+use crate::package::{self, Package};
 use crate::script::{self, Bar, Request};
 use crate::signature::{self, Verdict};
-use crate::{Command, Event, Failure, Options, Outcome, Reflash, Refusal, Stage, ENGINE_LOG, SCRIPT_LOG};
+use crate::{Command, Event, Failure, Options, Outcome, Reflash, Refusal, Stage, SCRIPT_LOG};
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use gorp_sys::worker::{Teller, Worker};
 use gorp_sys::{kmsg, prop};
-use gorp_vab::{Slot, SlotMaps, SnapshotState};
+use gorp_vab::{Slot, SlotMaps};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
@@ -33,9 +29,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// What runs right before update_engine or an install script starts
-/// writing. Either may write over the installed system's partitions, so
-/// whatever still runs from them has to move off first.
+/// What runs right before an install writes. A package may write over the
+/// installed system's partitions, so whatever still runs from them has to
+/// move off first.
 pub type Detach = Box<dyn FnOnce() -> Result<()> + Send>;
 
 const METADATA: &str = "/metadata";
@@ -48,7 +44,6 @@ const CACHE: &str = "/cache";
 /// it, and the version of the interface the script is told it runs under.
 const BINARY: &str = "/tmp/update-binary";
 const API_VERSION: &str = "3";
-const RETRY: &str = "retry";
 
 /// Scripts written for other recoveries start with the shell they find
 /// here, and look for programs where those recoveries keep them.
@@ -83,18 +78,6 @@ impl Installer {
     /// `options` as for [`Installer::start`].
     pub fn open(path: PathBuf, detach: Detach, options: Options) -> Result<Installer> {
         Installer::spawn(Origin::File, detach, options, move |ctx| run_file(ctx, &path))
-    }
-
-    /// Install the package the system asked for, from a thread of its own,
-    /// with no one at the screen to agree to it: an update package or a zip
-    /// with an install script, as Android's own recovery installs one.
-    /// `retry` when the install started before and a restart cut it off;
-    /// `detach` and `options` as for [`Installer::start`].
-    pub fn asked(package: Asked, retry: bool, detach: Detach, options: Options) -> Result<Installer> {
-        Installer::spawn(Origin::Asked { retry }, detach, options, move |ctx| match &package {
-            Asked::File(path) => run_file(ctx, path),
-            Asked::Mapped(map) => run_mapped(ctx, map),
-        })
     }
 
     /// Take USB over and wait for `adb rescue`, from a thread of its own:
@@ -134,11 +117,11 @@ impl Installer {
         self.worker.events()
     }
 
-    /// Write the image the installer holds to `partition` in `slots`.
-    pub fn flash(&self, partition: &'static str, slots: Vec<Slot>) {
+    /// Write the image the installer holds to `partition`.
+    pub fn flash(&self, partition: &'static str) {
         // Only a finished installer stops listening, and then there is
         // nothing left to write.
-        let _ = self.commands.send(Command::Flash { partition, slots });
+        let _ = self.commands.send(Command::Flash { partition });
     }
 
     /// Install the update the installer holds.
@@ -172,10 +155,6 @@ enum Origin {
     Computer,
     /// A file on the phone.
     File,
-    /// The system, which asked before the recovery started for a package
-    /// on the phone to be installed; `retry` when the install started
-    /// before and a restart cut it off.
-    Asked { retry: bool },
 }
 
 struct Context {
@@ -227,8 +206,6 @@ fn run(ctx: &mut Context) -> Outcome {
 /// What installing came to while the package was still served.
 enum Done {
     Decided(Outcome),
-    /// update_engine failed with this code.
-    Engine(i32),
     /// The install script ended with this status; `wipe_cache` when it
     /// asked for the cache partition to be erased after.
     Script { code: i32, wipe_cache: bool },
@@ -241,7 +218,7 @@ enum Done {
 fn receive(ctx: &mut Context, mut conn: Connection<Endpoints>, offer: Offer, rescue: bool) -> (Outcome, Connection<Endpoints>) {
     let _ = kmsg(&format!("install: {} bytes offered in blocks of {}", offer.size, offer.block_size));
     let ending = |outcome: &Outcome| match (rescue, outcome) {
-        (true, Outcome::Installed { .. } | Outcome::Flashed { .. } | Outcome::Ran { .. }) | (false, _) => adb::DONE,
+        (true, Outcome::Flashed { .. } | Outcome::Ran { .. }) | (false, _) => adb::DONE,
         (true, _) => adb::FAILED,
     };
     if let Err(e) = offer.check() {
@@ -259,7 +236,7 @@ fn receive(ctx: &mut Context, mut conn: Connection<Endpoints>, offer: Offer, res
         }
     };
     let mount = mounted.serve(conn);
-    let done = install(ctx, &mount, offer.size).unwrap_or_else(Done::Error);
+    let done = install(ctx, offer.size).unwrap_or_else(Done::Error);
     let (mut conn, served) = mount.unmount();
     let outcome = conclude(done, served, ctx.origin);
     finish(&mut conn, ending(&outcome));
@@ -276,17 +253,6 @@ fn run_file(ctx: &mut Context, path: &Path) -> Outcome {
     serve_local(ctx, file, offer, path)
 }
 
-/// Install the package the system left on a partition, read through the
-/// map of its blocks at `map`.
-fn run_mapped(ctx: &mut Context, map: &Path) -> Outcome {
-    let (blocks, offer) = match BlockMap::read(map).and_then(|m| m.open()) {
-        Ok(opened) => opened,
-        Err(e) => return Outcome::Failed(Failure::Unreadable(format!("{e:#}"))),
-    };
-    let _ = kmsg(&format!("install: the package {} maps, {} bytes", map.display(), offer.size));
-    serve_local(ctx, blocks, offer, map)
-}
-
 /// Serve a package the phone holds, which `path` names, and install it.
 fn serve_local<S: fuse::Source + Send + 'static>(ctx: &mut Context, source: S, offer: Offer, path: &Path) -> Outcome {
     if offer.size == 0 {
@@ -301,7 +267,7 @@ fn serve_local<S: fuse::Source + Send + 'static>(ctx: &mut Context, source: S, o
         Err(e) => return failed(e),
     };
     let mount = mounted.serve(source);
-    let done = install(ctx, &mount, offer.size).unwrap_or_else(Done::Error);
+    let done = install(ctx, offer.size).unwrap_or_else(Done::Error);
     let (_, served) = mount.unmount();
     conclude(done, served, ctx.origin)
 }
@@ -415,50 +381,23 @@ fn conclude(done: Done, served: Result<Option<Fault>>, origin: Origin) -> Outcom
         (_, Err(e)) => failed(e.context("serve the package")),
         (_, Ok(Some(Fault::Transfer(why)))) => Outcome::Failed(match origin {
             Origin::Computer => Failure::Disconnected,
-            Origin::File | Origin::Asked { .. } => Failure::Unreadable(why),
+            Origin::File => Failure::Unreadable(why),
         }),
         (_, Ok(Some(Fault::Changed(_)))) => Outcome::Failed(Failure::Changed),
-        (Done::Engine(code), Ok(None)) => Outcome::Failed(Failure::Engine(code)),
         (Done::Script { code, .. }, Ok(None)) => Outcome::Failed(Failure::Script(code)),
         (Done::Error(e), Ok(None)) => failed(e),
     }
 }
 
-fn install<S>(ctx: &mut Context, mount: &Mount<S>, size: u64) -> Result<Done> {
+fn install(ctx: &mut Context, size: u64) -> Result<Done> {
     let file = File::open(fuse::PACKAGE).context("open the package")?;
     let package = package::identify(BufReader::with_capacity(1 << 16, file))?;
     let _ = kmsg(&format!("install: {}", describe(&package)));
     match package {
-        Package::Update(update) => update_system(ctx, mount, &update),
-        // The system asks for packages that install themselves, as Android's
-        // own recovery takes nothing else; an image needs someone to say
-        // where it goes.
-        Package::Image(_) if matches!(ctx.origin, Origin::Asked { .. }) => Ok(Done::Decided(Outcome::Refused(Refusal::Image))),
+        // An image needs someone to say where it goes.
         Package::Image(kind) => flash_image(ctx, kind, size),
         Package::Script => run_script(ctx, size),
         Package::Unknown => Ok(Done::Decided(Outcome::Refused(Refusal::Unknown))),
-    }
-}
-
-/// Whether the install waits for the user to agree before it writes. A
-/// file a single tap picked always does, and so does an update from the
-/// computer that erases all user data; what the system asked for it agreed
-/// to itself, as with Android's own recovery.
-fn waits(origin: Origin, wipe: bool) -> bool {
-    match origin {
-        Origin::File => true,
-        Origin::Computer => wipe,
-        Origin::Asked { .. } => false,
-    }
-}
-
-/// Why there is too little charge to install, if there is: an install the
-/// system asked for that a restart cut off goes on whatever the charge, as
-/// Android's own recovery has it, the charge having been enough to start.
-fn short_of_charge(origin: Origin) -> Result<Option<Refusal>> {
-    match origin {
-        Origin::Asked { retry: true } => Ok(None),
-        _ => battery(),
     }
 }
 
@@ -473,65 +412,10 @@ fn detach_once(ctx: &mut Context) -> Result<()> {
 
 fn describe(package: &Package) -> String {
     match package {
-        Package::Update(u) => format!("an update to {}", u.version().unwrap_or("an unnamed version")),
         Package::Image(kind) => format!("an image of {kind:?}"),
         Package::Script => "a zip with an install script".into(),
         Package::Unknown => "a file of no known kind".into(),
     }
-}
-
-fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Result<Done> {
-    // Read as the booted slot, which is A where the phone has none: the
-    // package itself says whether it is for such a phone, and is refused
-    // with that reason rather than a bare one about slots.
-    let slot = gorp_vab::booted_slot()?;
-    if let Err(refusal) = package::check(update, &phone(slot)?) {
-        return Ok(Done::Decided(Outcome::Refused(refusal)));
-    }
-    if let Some(refusal) = short_of_charge(ctx.origin)? {
-        return Ok(Done::Decided(Outcome::Refused(refusal)));
-    }
-    let state = gorp_vab::snapshot_state()?;
-    if state != SnapshotState::None {
-        return Ok(Done::Decided(Outcome::Refused(Refusal::Pending(state))));
-    }
-    // The screen may have left the page before it heard the package came.
-    if ctx.shared.cancelled() {
-        return Ok(Done::Decided(Outcome::Cancelled));
-    }
-    let version = update.version().map(str::to_string);
-    let wipe = update.wipes();
-    if waits(ctx.origin, wipe) {
-        ctx.send(Event::Ready { version: version.clone(), wipe });
-        match ctx.commands.recv() {
-            Ok(Command::Install) => {}
-            Ok(Command::Cancel) | Err(_) => return Ok(Done::Decided(Outcome::Cancelled)),
-            Ok(other) => bail!("an update waiting to be agreed to was told {other:?}"),
-        }
-    }
-    ctx.send(Event::Installing { version });
-    let kept = hold(ctx, slot)?;
-    detach_once(ctx)?;
-    // update_engine mounts /metadata itself, as in the stock recovery, keeps
-    // the update's state there, and unmounts it when done. The recovery
-    // reads the state from it read-only again afterwards.
-    let metadata = Path::new(METADATA);
-    if gorp_block::mount::is_mount_point(metadata)? {
-        gorp_block::mount::umount(metadata)?;
-    }
-    let code = apply(ctx, mount, update);
-    if let Err(e) = remount_metadata() {
-        let _ = kmsg(&format!("install: /metadata not mounted again: {e:#}"));
-    }
-    Ok(match code? {
-        0 => {
-            if let Some(kept) = &kept {
-                reflash(ctx, kept, Ok(slot.other()));
-            }
-            Done::Decided(Outcome::Installed { slot: slot.other(), wipe })
-        }
-        code => Done::Engine(code),
-    })
 }
 
 /// This recovery, held before an install writes, when the screen asked to
@@ -549,7 +433,7 @@ fn hold(ctx: &Context, current: Slot) -> Result<Option<Kept>> {
 }
 
 /// Write this recovery back into the recovery partitions the install wrote
-/// over and into that of `next`, the slot that starts next, telling the
+/// over and into that of `next`, the slot the phone runs from, telling the
 /// screen how far it is and then how it went.
 fn reflash(ctx: &Context, kept: &Kept, next: Result<Slot>) {
     let slots = match next.and_then(|next| kept.wanted(next)) {
@@ -579,116 +463,9 @@ fn remount_metadata() -> Result<()> {
     Ok(())
 }
 
-/// The phone, and the system on it as its mounted partitions tell.
-fn phone(slot: Slot) -> Result<Phone> {
-    let props = gorp_info::installed_props(slot)?;
-    let installed = match (props.get("ro.build.date.utc"), props.get("ro.build.version.security_patch")) {
-        (Some(time), Some(patch)) => Some(Build {
-            timestamp: time.parse().with_context(|| format!("ro.build.date.utc {time:?}"))?,
-            security_patch: patch.clone(),
-        }),
-        _ => None,
-    };
-    Ok(Phone {
-        device: prop("ro.product.device").context("ro.product.device is unset")?,
-        serial: prop("ro.serialno").unwrap_or_default(),
-        installed,
-    })
-}
-
 /// Why there is too little charge to install, if there is.
 fn battery() -> Result<Option<Refusal>> {
     Ok(gorp_info::battery_now()?.as_ref().and_then(crate::battery_refusal))
-}
-
-/// A line update_engine wrote that matters here.
-enum Line {
-    Status(Status),
-    Log(Log),
-}
-
-/// Run update_engine on the package, telling the screen how far it is,
-/// and give its exit code.
-fn apply<S>(ctx: &Context, mount: &Mount<S>, update: &Update) -> Result<i32> {
-    let (status_read, status_write) = pipe()?;
-    let status_fd = status_write.as_raw_fd();
-    let mut command = std::process::Command::new(ota::PROGRAM);
-    command
-        .args(ota::arguments(fuse::PACKAGE, update, status_fd))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    // The program keeps its end of the status pipe across exec.
-    unsafe {
-        command.pre_exec(move || {
-            if libc::fcntl(status_fd, libc::F_SETFD, 0) == -1 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let mut child = command.spawn().with_context(|| format!("start {}", ota::PROGRAM))?;
-    drop(status_write);
-    let stderr = child.stderr.take().expect("stderr is piped");
-    let mut log = File::create(ENGINE_LOG).with_context(|| format!("create {ENGINE_LOG}"))?;
-
-    let (tx, rx) = mpsc::channel();
-    let status_tx = tx.clone();
-    let status = thread::spawn(move || {
-        lines(File::from(status_read), |line| {
-            if let Some(s) = ota::status(line) {
-                let _ = status_tx.send(Line::Status(s));
-            }
-            Ok(())
-        })
-    });
-    let logged = thread::spawn(move || {
-        lines(stderr, |line| {
-            if let Some(l) = ota::log(line) {
-                let _ = tx.send(Line::Log(l));
-            }
-            writeln!(log, "{line}")
-        })
-    });
-
-    let total = update.payload_size;
-    let mut stage = Stage::Writing { done: 0, total };
-    ctx.send(Event::Progress(stage.clone()));
-    let mut told = Instant::now();
-    let (mut partitions, mut verifying, mut finishing, mut error) = (0, None, false, None);
-    loop {
-        match rx.recv_timeout(PROGRESS_EVERY) {
-            Ok(Line::Status(Status::Step(step))) => finishing = step == 2,
-            Ok(Line::Status(Status::Error(code))) => error = Some(code),
-            Ok(Line::Log(Log::Partition(_))) => partitions += 1,
-            Ok(Line::Log(Log::Overwriting)) => ctx.send(Event::Overwriting),
-            Ok(Line::Log(Log::Hashing { index, partition })) => verifying = Some((index, partition)),
-            Err(RecvTimeoutError::Timeout) => {}
-            // Both outputs closed: the program has ended.
-            Err(RecvTimeoutError::Disconnected) => break,
-        }
-        let now = if finishing {
-            Stage::Finishing
-        } else if let Some((index, partition)) = &verifying {
-            Stage::Verifying { index: *index, count: partitions.max(index + 1), partition: partition.clone() }
-        } else {
-            Stage::Writing { done: mount.served().saturating_sub(update.payload_offset).min(total), total }
-        };
-        let moved_on = std::mem::discriminant(&now) != std::mem::discriminant(&stage);
-        if now != stage && (moved_on || told.elapsed() >= PROGRESS_EVERY) {
-            stage = now;
-            ctx.send(Event::Progress(stage.clone()));
-            told = Instant::now();
-        }
-    }
-    let ended = child.wait().context("wait for update_engine")?;
-    status.join().expect("the status reader does not panic").context("read update_engine's status")?;
-    logged.join().expect("the log reader does not panic").context("read update_engine's log")?;
-    match (ended.code(), error) {
-        (_, Some(code)) => Ok(code),
-        (Some(code), None) => Ok(code),
-        (None, None) => bail!("update_engine was ended by {ended}"),
-    }
 }
 
 /// Hand each line of `from` to `each` without its line ending, until the
@@ -721,22 +498,15 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
         return Ok(Done::Decided(Outcome::Refused(Refusal::NoPartition)));
     }
     ctx.send(Event::Image { kind, size, partitions: partitions.clone() });
-    let (partition, slots) = match ctx.commands.recv() {
-        Ok(Command::Flash { partition, slots }) => (partition, slots),
+    let partition = match ctx.commands.recv() {
+        Ok(Command::Flash { partition }) => partition,
         Ok(Command::Cancel) | Err(_) => return Ok(Done::Decided(Outcome::Cancelled)),
         Ok(other) => bail!("an image waiting for its partition was told {other:?}"),
     };
     ensure!(partitions.contains(&partition), "{partition} is not among {partitions:?}");
-    // A phone that is not A/B keeps one set of partitions: what is written
-    // is the booted slot's, whatever the screen offered.
+    // A phone without slots keeps one set of partitions, named without a
+    // suffix; A is only the name this code gives it.
     let slot = gorp_vab::booted_slot()?;
-    let slots = match kind {
-        ImageKind::Logical | ImageKind::Super => vec![slot],
-        _ => {
-            ensure!(!slots.is_empty(), "no slot chosen for {partition}");
-            slots
-        }
-    };
     let mut file = BufReader::with_capacity(1 << 20, File::open(fuse::PACKAGE).context("open the package")?);
     let mut told: Option<Instant> = None;
     let mut progress = |done: u64, total: u64| {
@@ -788,11 +558,11 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
             unmapped?;
         }
         _ => {
-            let devices: Vec<_> = slots.iter().map(|&slot| image::device(dir, partition, slot)).collect();
-            image::flash(&mut file, size, &devices, &mut progress)?;
+            let device = image::device(dir, partition, slot);
+            image::flash(&mut file, size, std::slice::from_ref(&device), &mut progress)?;
         }
     }
-    Ok(Done::Decided(Outcome::Flashed { partition, slots }))
+    Ok(Done::Decided(Outcome::Flashed { partition, slots: vec![slot] }))
 }
 
 /// Run the install script of the zip being served, `size` bytes, once the
@@ -802,7 +572,7 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
 /// writable and unmounted. Where the screen asked for it, the zip is first
 /// checked to be signed with one of the phone's update keys.
 fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
-    if let Some(refusal) = short_of_charge(ctx.origin)? {
+    if let Some(refusal) = battery()? {
         return Ok(Done::Decided(Outcome::Refused(refusal)));
     }
     if ctx.options.signed {
@@ -818,46 +588,31 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
         return Ok(Done::Decided(Outcome::Cancelled));
     }
     // A script may write over any partition, so whoever is at the screen
-    // agrees to it first; the system agreed to what it asked for.
-    if !matches!(ctx.origin, Origin::Asked { .. }) {
-        ctx.send(Event::Script);
-        match ctx.commands.recv() {
-            Ok(Command::Install) => {}
-            Ok(Command::Cancel) | Err(_) => return Ok(Done::Decided(Outcome::Cancelled)),
-            Ok(other) => bail!("a script waiting to be agreed to was told {other:?}"),
-        }
+    // agrees to it first.
+    ctx.send(Event::Script);
+    match ctx.commands.recv() {
+        Ok(Command::Install) => {}
+        Ok(Command::Cancel) | Err(_) => return Ok(Done::Decided(Outcome::Cancelled)),
+        Ok(other) => bail!("a script waiting to be agreed to was told {other:?}"),
     }
     // A phone without slots has one boot set; A is only the name this
     // code gives it, and the partition names carry no suffix.
-    let slot = gorp_vab::current_slot()?.unwrap_or(gorp_vab::Slot::A);
+    let slot = gorp_vab::booted_slot()?;
     extract_script()?;
     shell_at_sbin()?;
     let kept = hold(ctx, slot)?;
     detach_once(ctx)?;
-    // While an update is in flight, the slot's partitions in super are its
-    // and stay unmapped.
-    let mapped = match gorp_vab::snapshot_state()? {
-        SnapshotState::None => gorp_vab::map_slot(slot)?,
-        state => {
-            let _ = kmsg(&format!("install: the slot's partitions stay unmapped while an update is in flight ({state:?})"));
-            SlotMaps::default()
-        }
-    };
+    let mapped = gorp_vab::map_slot(slot)?;
     let mounted = gorp_block::mount::mount_ids()?;
     let ran = run_binary(ctx);
     if let Err(e) = clean_up(&mounted, &mapped) {
         let _ = kmsg(&format!("install: not all the script left behind was taken away: {e:#}"));
     }
     // What the script wrote over goes back however it ended, and so does
-    // the recovery of the slot that starts next, which a package that
-    // installs to the other slot switches to. A phone with no slots has
-    // the single recovery partition it runs from, A.
+    // the recovery partition it may have written over. A phone with no
+    // slots has the single recovery partition it runs from, A.
     if let Some(kept) = &kept {
-        let next = match gorp_vab::current_slot() {
-            Ok(Some(_)) => gorp_vab::boot::next_slot().context("ask which slot starts next"),
-            Ok(None) => Ok(Slot::A),
-            Err(e) => Err(e),
-        };
+        let next = Ok(gorp_vab::booted_slot()?);
         reflash(ctx, kept, next);
     }
     let (code, wipe_cache) = ran?;
@@ -981,11 +736,6 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
     let fd = requests_write.as_raw_fd();
     let mut command = std::process::Command::new(BINARY);
     command.args([API_VERSION, &fd.to_string(), fuse::PACKAGE]);
-    // A script started again after a restart cut it off is told so, as
-    // Android's own recovery tells it, to pick up where it was.
-    if ctx.origin == (Origin::Asked { retry: true }) {
-        command.arg(RETRY);
-    }
     command
         .current_dir("/")
         .env("PATH", SCRIPT_PATH)

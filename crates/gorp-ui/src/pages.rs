@@ -1,6 +1,6 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, Field, FileKind, FileOp, FileTask, Fold,
-    Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Rows, Screen, GorpCheck, GorpEnd,
+    Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Place, Rows, Screen, GorpCheck, GorpEnd,
     GorpJob, GorpStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe, ADDABLE, BACKUP_PARTS,
     DATA_ERASED, DATA_PARTITION, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE, USB_DRIVE_WANTED, WIPES, installs,
 };
@@ -23,7 +23,6 @@ use gorp_install::{Outcome, Reflash, Refusal, Stage};
 use gorp_net::download::Progress;
 use gorp_net::supplicant::Security;
 use gorp_net::wlan::{Bands, Network, Power, Stage as Joining};
-use gorp_vab::{Slot, Standing};
 use std::path::Path;
 
 // The colours the stock Settings fills its icons' tiles with, the same in
@@ -90,11 +89,9 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Language => language(cx),
         Screen::TimeZone => time_zone(cx),
         Screen::Logs => logs(cx),
-        Screen::Update => update(cx),
         Screen::GorpUpdate => gorp_update(cx),
         Screen::License => license(cx),
         Screen::FontLicense => font_license(cx),
-        Screen::Slot => slot(cx),
         Screen::Fastboot => fastboot(cx),
         Screen::Erase => erase(cx),
         Screen::CantStart => cant_start(cx),
@@ -123,13 +120,9 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::Flash => (["滑动以刷入", "滑動以刷入", "Slide to flash"], true),
         Confirm::Backup => (["滑动以备份", "滑動以備份", "Slide to back up"], false),
         Confirm::Restore => (["滑动以恢复", "滑動以還原", "Slide to restore"], true),
-        Confirm::Slot => (["滑动以切换", "滑動以切換", "Slide to switch"], true),
         Confirm::FactoryReset => (["滑动以恢复出厂设置", "滑動以恢復原廠設定", "Slide to factory reset"], true),
         Confirm::DeleteEntry | Confirm::DeleteBackup => (["滑动以删除", "滑動以刪除", "Slide to delete"], true),
-        Confirm::Install => (INSTALL, false),
-        Confirm::InstallWipe => (["滑动以安装并清除", "滑動以安裝並清除", "Slide to install and wipe"], true),
         Confirm::RunScript => (INSTALL, true),
-        Confirm::Merge => (["滑动以合并", "滑動以合併", "Slide to merge"], true),
         Confirm::Relabel => (["滑动以修复", "滑動以修復", "Slide to fix"], true),
     };
     (s.lang.pick(label), danger)
@@ -160,7 +153,6 @@ const ABOUT: Text = ["关于本机", "關於手機", "About phone"];
 const SPECS: Text = ["全部参数与信息", "全部規格與資訊", "All specs"];
 const LOGS: Text = ["导出日志", "匯出記錄", "Export logs"];
 const SCREEN_TIMEOUT: Text = ["息屏时间", "螢幕自動關閉", "Screen timeout"];
-const UPDATE: Text = ["系统更新", "系統更新", "System update"];
 const GORP_UPDATE: Text = ["GORP 更新", "GORP 更新", "GORP update"];
 const FILES: Text = ["文件管理", "檔案管理", "File manager"];
 const TERMINAL: Text = ["终端", "終端機", "Terminal"];
@@ -222,33 +214,17 @@ pub fn home(cx: &Ctx) -> Frame {
         None => i.codename.clone(),
     };
     // Under the phone's name the card holds only what asks for something to
-    // be done: a battery too low to install on, an update waiting to merge,
-    // and a restart into the slot the system does not run from now.
+    // be done: a battery too low to install on.
     let low = match i.battery.as_ref().and_then(gorp_install::battery_refusal) {
         Some(Refusal::Battery { level, charging }) => Some(fmt::battery_low(l, level, charging)),
         _ => None,
     };
-    let next = match (i.slot, &cx.state.boot_slots) {
-        (Some(now), Some(Ok(slots))) if slots.active != now => Some(fmt::next_boot(l, slots.active, now)),
-        _ => None,
-    };
     let mut rows = Vec::new();
-    let mut opens = Vec::new();
     if let Some((title, note)) = &low {
         rows.push(Row::new(title).icon(RED, Icon::Battery).subtitle(note).trail(Trail::None));
-        opens.push(None);
-    }
-    if let Some(note) = fmt::snapshot_note(l, &i.snapshot) {
-        rows.push(Row::new(fmt::snapshot(l, &i.snapshot)).icon(ORANGE, Icon::Layers).subtitle(note).trail(Trail::Arrow));
-        opens.push(Some(Action::Open(Screen::Update)));
-    }
-    if let Some((title, note)) = &next {
-        rows.push(Row::new(title).icon(ORANGE, Icon::Power).subtitle(note).trail(Trail::Arrow));
-        opens.push(Some(Action::Open(Screen::Slot)));
     }
     let card = widgets::device_card(&mut c, t, f, y, &i.model, &sub, &rows);
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
-    out.extend(card.rows[1..].iter().zip(&opens).filter_map(|(&rect, open)| open.map(|action| Hit { rect, action })));
     y = card.bottom + t.m.card_gap;
     // On a phone whose WLAN the recovery brings up, the WLAN comes first
     // under the device, as on the stock settings home.
@@ -297,12 +273,6 @@ pub fn home(cx: &Ctx) -> Frame {
     // away.
     let height = fitted(t, system.bottom).max(t.m.h + fold.span.ceil() as u32);
     Frame { back: false, fold: Some(fold), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
-}
-
-/// What the advanced page says beside its system update entry: where an
-/// update the system installed stands.
-fn update_value(cx: &Ctx) -> &'static str {
-    fmt::update_value(cx.state.lang, &cx.state.update)
 }
 
 /// Preferences, opening with the stock「显示与亮度」theme previews.
@@ -616,7 +586,6 @@ pub fn specs(cx: &Ctx) -> Frame {
     let mut boot = Vec::new();
     if let Some(s) = i.slot {
         boot.push((l.pick(CURRENT_SLOT), s.letter().to_string()));
-        boot.push((l.pick(UPDATE), fmt::snapshot(l, &i.snapshot).to_string()));
     }
     if let Some(unlocked) = i.boot.unlocked {
         let state = if unlocked { ["已解锁", "已解鎖", "Unlocked"] } else { ["已锁定", "已鎖定", "Locked"] };
@@ -784,9 +753,6 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
     Frame { header: false, pattern, ..Frame::new(t, c, out, l.pick(DECRYPT), 0.0) }
 }
 
-/// What a slot is shown as where the boot control could not be read.
-const UNREADABLE: Text = ["无法读取", "無法讀取", "Unreadable"];
-
 /// Reboot target picker with a swipe-to-confirm control.
 pub fn reboot(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
@@ -809,21 +775,6 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let picks: Vec<Action> = (0..TARGETS.len()).map(Action::RebootTarget).collect();
     out.extend(hits(&targets.rows, &picks));
     y = targets.bottom;
-    if let Some(slot) = cx.info.slot {
-        let next = match &s.boot_slots {
-            Some(Ok(slots)) if slots.active == slot => {
-                let slot = slot.letter();
-                tr!(l, "{slot}（当前）", "{slot}（目前）", "{slot} (current)")
-            }
-            Some(Ok(slots)) => slots.active.letter().to_string(),
-            Some(Err(_)) => l.pick(UNREADABLE).to_string(),
-            None => String::new(),
-        };
-        y = widgets::section(&mut c, t, f, y, l.pick(["槽位", "槽位", "Slot"]));
-        let slots = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["下次启动", "下次啟動", "Next boot"])).trail(Trail::Value(&next))]);
-        out.extend(hits(&slots.rows, &[Action::Open(Screen::Slot)]));
-        y = slots.bottom;
-    }
     let (label, danger) = confirm_label(Confirm::Reboot, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Reboot) });
@@ -843,11 +794,6 @@ pub fn install(cx: &Ctx) -> Frame {
     if let Some(p) = &i.security_patch {
         facts.push((l.pick(SECURITY_PATCH), fmt::patch(l, p)));
     }
-    if let Some(s) = i.slot {
-        let (slot, other) = (s.letter(), s.other().letter());
-        let detail = tr!(l, "{slot}，系统更新将安装到槽位 {other}", "{slot}，系統更新將安裝到槽位 {other}", "{slot}, and a system update installs to slot {other}");
-        facts.push((l.pick(CURRENT_SLOT), detail));
-    }
     let ways = l.pick(["安装方式", "安裝方式", "Ways to install"]);
     let y = if facts.is_empty() {
         widgets::section_first(&mut c, t, f, top, ways)
@@ -857,9 +803,6 @@ pub fn install(cx: &Ctx) -> Frame {
         widgets::section(&mut c, t, f, y, ways)
     };
     let mut rows = Vec::new();
-    if let Some(note) = fmt::snapshot_note(l, &i.snapshot) {
-        rows.push(Row::new(fmt::snapshot(l, &i.snapshot)).icon(ORANGE, Icon::Layers).subtitle(note).trail(Trail::None));
-    }
     // Internal storage opens with the data partition, which the decrypt
     // page opens or tells why it does not.
     let data = &cx.state.data;
@@ -888,9 +831,9 @@ pub fn install(cx: &Ctx) -> Frame {
     let from_usb = Action::Open(Screen::Choose(Place::UsbDrive));
     let mut out = hits(&methods.rows[methods.rows.len() - 3..], &[from_storage, from_usb, Action::Sideload]);
     let what = l.pick([
-        "支持安装 A/B 完整更新包和带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。系统更新将安装到另一个槽位，重启后从该槽位启动。选择文件时仅列出文件夹以及 .zip、.img 文件。",
-        "支援安裝 A/B 完整更新檔和帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。系統更新將安裝到另一個槽位，重新啟動後從該槽位啟動。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
-        "Installs A/B full OTA packages and flashable zips with an install script, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. A system update installs to the other slot, which starts after a reboot. Choosing a file lists only folders and .zip and .img files.",
+        "支持安装带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。选择文件时仅列出文件夹以及 .zip、.img 文件。",
+        "支援安裝帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
+        "Installs flashable zips with an install script, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. Choosing a file lists only folders and .zip and .img files.",
     ]);
     let y = widgets::footnote(&mut c, t, f, methods.bottom, what);
     let y = widgets::section(&mut c, t, f, y, l.pick(["选项", "選項", "Options"]));
@@ -904,9 +847,9 @@ pub fn install(cx: &Ctx) -> Frame {
         let options = widgets::list(&mut c, t, f, y + t.m.card_gap, &[row]);
         out.extend(hits(&options.rows, &[Action::Toggle(Switch::KeepRecovery)]));
         let note = l.pick([
-            "开启后，安装系统更新或刷机包时被覆盖的 recovery 分区将重新刷入 GORP。",
-            "開啟後，安裝系統更新或刷機包時被覆寫的 recovery 分割區將重新刷入 GORP。",
-            "When on, GORP goes back into the recovery partitions a system update or flashable zip writes over.",
+            "开启后，安装刷机包时被覆盖的 recovery 分区将重新刷入 GORP。",
+            "開啟後，安裝刷機包時被覆寫的 recovery 分割區將重新刷入 GORP。",
+            "When on, GORP goes back into the recovery partitions a flashable zip writes over.",
         ]);
         y = widgets::footnote(&mut c, t, f, options.bottom, note);
     }
@@ -923,8 +866,6 @@ fn install_title(l: Lang, source: Source) -> &'static str {
         Source::File(Place::Storage) => ["从内部存储安装", "從內部儲存空間安裝", "Install from internal storage"],
         Source::File(Place::UsbDrive) => ["从 U 盘安装", "從 USB 隨身碟安裝", "Install from a USB drive"],
         Source::Opened { .. } => ["从文件管理安装", "從檔案管理安裝", "Install from File manager"],
-        Source::Asked { security: false } => ["安装系统更新", "安裝系統更新", "Install a system update"],
-        Source::Asked { security: true } => ["安装安全更新", "安裝安全性更新", "Install a security update"],
         Source::Rescue => ["救援模式", "救援模式", "Rescue mode"],
     })
 }
@@ -952,25 +893,6 @@ fn share(done: u64, total: u64) -> f32 {
 
 fn percent(share: f32) -> u32 {
     (share * 100.0).floor() as u32
-}
-
-/// Where an update stands, and the share of its step done when known.
-fn update_stage(l: Lang, stage: Option<&Stage>) -> (String, Option<f32>) {
-    match stage {
-        Some(Stage::Writing { done, total }) => {
-            let s = share(*done, *total);
-            let p = percent(s);
-            (tr!(l, "第 1 步，共 3 步：写入新系统 {p}%", "第 1 步，共 3 步：寫入新系統 {p}%", "Step 1 of 3: writing the new system {p}%"), Some(s))
-        }
-        Some(Stage::Verifying { index, count, partition }) => {
-            let n = index + 1;
-            let said = tr!(l, "第 2 步，共 3 步：校验 {partition}（{n}/{count}）", "第 2 步，共 3 步：驗證 {partition}（{n}/{count}）", "Step 2 of 3: verifying {partition} ({n}/{count})");
-            (said, Some(*index as f32 / *count as f32))
-        }
-        Some(Stage::Finishing) => (l.pick(["第 3 步，共 3 步：完成安装", "第 3 步，共 3 步：完成安裝", "Step 3 of 3: finishing"]).into(), None),
-        Some(Stage::Reflashing { done, total }) => (l.pick(REFLASHING).into(), Some(*done as f32 / *total as f32)),
-        Some(Stage::Flashing { .. } | Stage::Script { .. } | Stage::Signature { .. }) | None => (l.pick(GETTING_READY).into(), None),
-    }
 }
 
 const REFLASHING: Text = ["正在重新刷入 GORP", "正在重新刷入 GORP", "Flashing GORP again"];
@@ -1022,15 +944,6 @@ fn script_output(c: &mut Canvas, cx: &Ctx, y: f32, rows: &mut Option<Rows>) -> f
     y
 }
 
-fn pick_title(l: Lang, pick: Pick, current: Option<Slot>) -> String {
-    let letter = |s: Option<Slot>| s.map(|s| format!(" {}", s.letter())).unwrap_or_default();
-    match pick {
-        Pick::Current => format!("{}{}", l.pick(CURRENT_SLOT), letter(current)),
-        Pick::Other => format!("{}{}", l.pick(["另一个槽位", "另一個槽位", "Other slot"]), letter(current.map(Slot::other))),
-        Pick::Both => l.pick(["两个槽位", "兩個槽位", "Both slots"]).into(),
-    }
-}
-
 /// Words the installing page says of more than one of its steps.
 const SWITCHING_USB: Text = ["正在切换 USB 模式", "正在切換 USB 模式", "Switching USB mode"];
 const READING_FILE: Text = ["正在读取文件", "正在讀取檔案", "Reading the file"];
@@ -1044,7 +957,7 @@ const GETTING_READY: Text = ["正在准备", "正在準備", "Getting ready"];
 /// Installing a package step by step: receiving what the computer sends
 /// with `adb sideload`, or reading the file chosen, then installing it.
 pub fn installing(cx: &Ctx) -> Frame {
-    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);
     let (mut out, mut rows) = (Vec::new(), None);
     let top = t.m.content_top;
@@ -1061,19 +974,6 @@ pub fn installing(cx: &Ctx) -> Frame {
         Install::Idle | Install::Starting | Install::Ending => {
             widgets::list(&mut c, t, f, top, &[Row::new(l.pick(READING_FILE)).icon(GREEN, Icon::Install).trail(Trail::None)]).bottom
         }
-        Install::Opening => {
-            let opening = Row::new(l.pick(["正在打开 data 分区", "正在開啟 data 分割區", "Opening the data partition"])).icon(GREEN, Icon::Lock).trail(Trail::None);
-            let y = widgets::list(&mut c, t, f, top, &[opening]).bottom;
-            asked_package(&mut c, cx, y)
-        }
-        Install::Locked(_) => {
-            let row = standing(l.pick(["暂无法读取更新包", "暫時無法讀取更新檔", "The package can't be read yet"]), ORANGE, Icon::Lock, l.pick(DECRYPT_NEEDED));
-            let y = widgets::list(&mut c, t, f, top, &[row]).bottom;
-            let open = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(DECRYPT))]);
-            out.extend(hits(&open.rows, &[Action::Open(Screen::Decrypt)]));
-            let y = widgets::footnote(&mut c, t, f, open.bottom, l.pick(["解密后将自动安装。", "解密後將自動安裝。", "It installs once the data partition is decrypted."]));
-            asked_package(&mut c, cx, y)
-        }
         Install::Waiting if s.source == Source::Rescue => {
             let row = standing(l.pick(WAITING), GREEN, Icon::Usb, l.pick(CONNECT));
             let y = widgets::list(&mut c, t, f, top, &[row]).bottom;
@@ -1082,9 +982,9 @@ pub fn installing(cx: &Ctx) -> Frame {
                 (
                     l.pick(["adb rescue install 文件名", "adb rescue install 檔案名稱", "adb rescue install <file>"]),
                     l.pick([
-                        "将文件名替换为系统更新包、刷机包或分区镜像",
-                        "將檔案名稱替換為系統更新檔、刷機包或分割區映像檔",
-                        "With a system update package, flashable zip or partition image as <file>",
+                        "将文件名替换为刷机包或分区镜像",
+                        "將檔案名稱替換為刷機包或分割區映像檔",
+                        "With a flashable zip or a partition image as <file>",
                     ])
                     .into(),
                 ),
@@ -1105,9 +1005,9 @@ pub fn installing(cx: &Ctx) -> Frame {
             let y = widgets::info_card(&mut c, t, f, y, &[(
                 l.pick(["adb sideload 文件名", "adb sideload 檔案名稱", "adb sideload <file>"]),
                 l.pick([
-                    "将文件名替换为系统更新包、刷机包或分区镜像，例如 boot.img",
-                    "將檔案名稱替換為系統更新檔、刷機包或分割區映像檔，例如 boot.img",
-                    "With a system update package, flashable zip or partition image as <file>, such as boot.img",
+                    "将文件名替换为刷机包或分区镜像，例如 boot.img",
+                    "將檔案名稱替換為刷機包或分割區映像檔，例如 boot.img",
+                    "With a flashable zip or a partition image as <file>, such as boot.img",
                 ])
                 .into(),
             )]);
@@ -1134,7 +1034,7 @@ pub fn installing(cx: &Ctx) -> Frame {
                     "讀取完成前，請不要拔除傳輸線。返回將取消安裝，並結束救援模式。",
                     "Keep the cable in until it's read. Going back cancels the install and leaves rescue mode.",
                 ],
-                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } => ["返回将取消安装。", "返回將取消安裝。", "Going back cancels the install."],
+                Source::File(Place::Storage) | Source::Opened { drive: false } => ["返回将取消安装。", "返回將取消安裝。", "Going back cancels the install."],
                 Source::File(Place::UsbDrive) | Source::Opened { drive: true } => [
                     "读取完成前，请不要拔出 U 盘。返回将取消安装。",
                     "讀取完成前，請不要拔出 USB 隨身碟。返回將取消安裝。",
@@ -1149,7 +1049,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let y = widgets::list(&mut c, t, f, top, &[standing(l.pick(READING_FILE), GREEN, Icon::Install, &detail)]).bottom;
             match s.source {
                 Source::Computer | Source::Rescue => widgets::footnote(&mut c, t, f, y, l.pick(KEEP_CABLE)),
-                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } => y,
+                Source::File(Place::Storage) | Source::Opened { drive: false } => y,
                 Source::File(Place::UsbDrive) | Source::Opened { drive: true } => widgets::footnote(&mut c, t, f, y, l.pick(KEEP_DRIVE)),
             }
         }
@@ -1168,22 +1068,8 @@ pub fn installing(cx: &Ctx) -> Frame {
             let parts = widgets::list(&mut c, t, f, y, &rows);
             let choose: Vec<Action> = (0..choice.partitions.len()).map(Action::FlashPartition).collect();
             out.extend(hits(&parts.rows, &choose));
-            // A phone without slots has one place each image can go, so
-            // there is nothing to pick between.
-            let bottom = match i.slot {
-                Some(_) => {
-                    let y = widgets::section(&mut c, t, f, parts.bottom, l.pick(["槽位", "槽位", "Slot"]));
-                    let titles = Pick::ALL.map(|p| pick_title(l, p, i.slot));
-                    let rows: Vec<Row> =
-                        Pick::ALL.iter().zip(&titles).map(|(p, title)| Row::new(title).trail(Trail::Check(*p == choice.pick))).collect();
-                    let picks = widgets::list(&mut c, t, f, y, &rows);
-                    out.extend(hits(&picks.rows, &Pick::ALL.map(Action::FlashSlots)));
-                    picks.bottom
-                }
-                None => parts.bottom,
-            };
             let (label, danger) = confirm_label(Confirm::Flash, cx.state);
-            let track = widgets::confirm(&mut c, t, f, bottom + t.m.dp(28.0), label, danger, s.confirm);
+            let track = widgets::confirm(&mut c, t, f, parts.bottom + t.m.dp(28.0), label, danger, s.confirm);
             out.push(Hit { rect: track, action: Action::Confirm(Confirm::Flash) });
             let note = l.pick(match s.source {
                 Source::Computer => [
@@ -1196,68 +1082,13 @@ pub fn installing(cx: &Ctx) -> Frame {
                     "刷入將覆寫分割區中的原有內容。返回將取消刷入，並結束救援模式。",
                     "Flashing writes over what the partition holds. Going back cancels it and leaves rescue mode.",
                 ],
-                Source::File(_) | Source::Opened { .. } | Source::Asked { .. } => [
+                Source::File(_) | Source::Opened { .. } => [
                     "刷入将覆盖分区中的原有内容。返回将取消刷入。",
                     "刷入將覆寫分割區中的原有內容。返回將取消刷入。",
                     "Flashing writes over what the partition holds. Going back cancels it.",
                 ],
             });
             widgets::footnote(&mut c, t, f, track.y + track.h, note)
-        }
-        Install::Confirming { version, wipe } => {
-            let (title, color, icon, detail, which) = if *wipe {
-                let reset = factory_reset(s);
-                let detail = match version {
-                    Some(v) => tr!(l, "安装 {v} 后将{reset}。", "安裝 {v} 後將{reset}。", "Installing {v} then {reset}."),
-                    None => tr!(l, "安装该更新后将{reset}。", "安裝這個更新後將{reset}。", "Installing this update then {reset}."),
-                };
-                (l.pick(["需清除全部数据", "需清除全部資料", "All data has to be wiped"]).to_string(), ORANGE, Icon::Wipe, detail, Confirm::InstallWipe)
-            } else {
-                let title = match version {
-                    Some(v) => tr!(l, "安装 {v}", "安裝 {v}", "Install {v}"),
-                    None => l.pick(["安装系统更新", "安裝系統更新", "Install the system update"]).into(),
-                };
-                let detail = match i.slot.map(|s| s.other().letter()) {
-                    Some(slot) => tr!(
-                        l,
-                        "新系统将安装到槽位 {slot}，重启后将从该槽位启动。",
-                        "新系統將安裝到槽位 {slot}，重新啟動後將從該槽位啟動。",
-                        "The new system installs to slot {slot}, which starts after a reboot."
-                    ),
-                    None => l.pick(["重启后将从新系统启动。", "重新啟動後將從新系統啟動。", "The new system starts after a reboot."]).into(),
-                };
-                (title, GREEN, Icon::Install, detail, Confirm::Install)
-            };
-            let y = widgets::list(&mut c, t, f, top, &[standing(&title, color, icon, &detail)]).bottom;
-            let (label, danger) = confirm_label(which, cx.state);
-            let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
-            out.push(Hit { rect: track, action: Action::Confirm(which) });
-            let note = l.pick(["返回将取消安装，不会写入任何内容。", "返回將取消安裝，不會寫入任何內容。", "Going back cancels the install without writing anything."]);
-            widgets::footnote(&mut c, t, f, track.y + track.h, note)
-        }
-        Install::Updating { version, stage, overwriting } => {
-            let title = match version {
-                Some(v) => tr!(l, "正在安装 {v}", "正在安裝 {v}", "Installing {v}"),
-                None => l.pick(["正在安装系统更新", "正在安裝系統更新", "Installing the system update"]).into(),
-            };
-            let (detail, done) = update_stage(l, stage.as_ref());
-            let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
-            let until = until_installed(l, s.source);
-            let note = match i.slot.map(|s| s.other().letter()) {
-                Some(slot) => tr!(l, "{until}新系统将安装到槽位 {slot}。", "{until}新系統將安裝到槽位 {slot}。", "{until} The new system installs to slot {slot}."),
-                None => until.to_string(),
-            };
-            let y = widgets::footnote(&mut c, t, f, y, &note);
-            if *overwriting {
-                let note = l.pick([
-                    "正在覆盖当前系统，安装完成前重启将无法进入系统。",
-                    "正在覆寫目前的系統，安裝完成前重新啟動將無法進入系統。",
-                    "The current system is being written over, so a reboot before the install finishes starts no system.",
-                ]);
-                widgets::footnote(&mut c, t, f, y, note)
-            } else {
-                y
-            }
         }
         Install::Flashing { partition, stage } => {
             let (detail, done) = match stage {
@@ -1276,7 +1107,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
             let keep = l.pick(match s.source {
                 Source::Computer | Source::Rescue => ["刷入完成前，请不要断开数据线。", "刷入完成前，請不要拔除傳輸線。", "Keep the cable in until it's flashed."],
-                Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } => {
+                Source::File(Place::Storage) | Source::Opened { drive: false } => {
                     ["刷入完成前，请不要关机。", "刷入完成前，請不要關機。", "Don't power off until it's flashed."]
                 }
                 Source::File(Place::UsbDrive) | Source::Opened { drive: true } => {
@@ -1292,10 +1123,7 @@ pub fn installing(cx: &Ctx) -> Frame {
                 "這個刷機包將執行其中的安裝指令碼，安裝指令碼可以改寫本機的任何分割區。",
                 "This zip runs the install script it holds, which can rewrite any partition of this phone.",
             ]);
-            let mut y = widgets::list(&mut c, t, f, top, &[standing(name, ORANGE, Icon::Install, detail)]).bottom;
-            if let Some(note) = fmt::snapshot_script_note(l, &i.snapshot) {
-                y = widgets::footnote(&mut c, t, f, y, note);
-            }
+            let y = widgets::list(&mut c, t, f, top, &[standing(name, ORANGE, Icon::Install, detail)]).bottom;
             let (label, danger) = confirm_label(Confirm::RunScript, cx.state);
             let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
             out.push(Hit { rect: track, action: Action::Confirm(Confirm::RunScript) });
@@ -1327,16 +1155,14 @@ pub fn installing(cx: &Ctx) -> Frame {
         }
         Install::Finished { outcome, damage } => finished(&mut c, cx, top, outcome, *damage, &mut out, &mut rows),
     };
-    // What the system asked for says why, where it said.
-    let bottom = match (s.source, &s.asked.reason) {
-        (Source::Asked { .. }, Some(reason)) => widgets::info_card(&mut c, t, f, bottom + t.m.dp(12.0), &[(l.pick(REASON), reason.clone())]),
-        _ => bottom,
-    };
     Frame { rows, ..Frame::new(t, fit(c, t, bottom), out, install_title(l, s.source), top) }
 }
 
 /// What a request the system made gives as why.
 const REASON: Text = ["原因", "原因", "Reason"];
+const ACTIONS: Text = ["操作", "操作", "Actions"];
+/// What a partition or folder shown as unreadable says.
+const UNREADABLE: Text = ["无法读取", "無法讀取", "Unreadable"];
 
 const WIPING: Text = ["正在清除", "正在清除", "Wiping"];
 const WIPE_INCOMPLETE: Text = ["清除未完成", "清除未完成", "Wipe incomplete"];
@@ -1346,19 +1172,13 @@ const KEEP_POWER: Text = ["清除完成前，请不要关机。", "清除完成�
 /// another.
 const MORE_COMMANDS: Text = ["你可以继续在电脑上发送命令。", "你可以繼續在電腦上傳送指令。", "You can send more commands from the computer."];
 
-/// The package the system asked for, by the path it gave, at `y`.
-fn asked_package(c: &mut Canvas, cx: &Ctx, y: f32) -> f32 {
-    let name = cx.state.package_name.clone().unwrap_or_default();
-    widgets::info_card(c, cx.t, cx.f, y + cx.t.m.dp(12.0), &[(cx.state.lang.pick(["更新包", "更新檔", "Package"]), name)])
-}
-
 /// What not to do while a package from `source` is installed.
 fn until_installed(l: Lang, source: Source) -> &'static str {
     l.pick(match source {
         Source::Computer | Source::Rescue => {
             ["安装完成前，请不要断开数据线或关机。", "安裝完成前，請不要拔除傳輸線或關機。", "Keep the cable in and don't power off until it's installed."]
         }
-        Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. } => {
+        Source::File(Place::Storage) | Source::Opened { drive: false } => {
             ["安装完成前，请不要关机。", "安裝完成前，請不要關機。", "Don't power off until it's installed."]
         }
         Source::File(Place::UsbDrive) | Source::Opened { drive: true } => {
@@ -1394,27 +1214,12 @@ fn finished(
     let (again, another) = match source {
         Source::Computer => (Row::new(l.pick(["再次发送", "再次傳送", "Send again"])).icon(GREEN, Icon::Usb), Action::Sideload),
         Source::File(_) | Source::Opened { .. } => (Row::new(l.pick(choose_another)).icon(GREEN, Icon::Folder), Action::Back),
-        Source::Asked { .. } => (Row::new(l.pick(choose_another)).icon(GREEN, Icon::Folder), Action::Open(Screen::Install)),
         Source::Rescue => (Row::new(l.pick(["退出救援模式", "結束救援模式", "Leave rescue mode"])).icon(GREEN, Icon::Usb), Action::Back),
     };
     let restart = Row::new(l.pick(["重启到系统", "重新啟動到系統", "Reboot to system"])).icon(ORANGE, Icon::Power);
     let installed = l.pick(["安装成功", "安裝成功", "Installed"]);
     let nothing_written = l.pick(["未写入任何内容。", "未寫入任何內容。", "Nothing was written."]);
     match outcome {
-        Outcome::Installed { slot, .. } => {
-            let slot = slot.letter();
-            let detail = tr!(
-                l,
-                "新系统已安装到槽位 {slot}，重启后将从该槽位启动。",
-                "新系統已安裝到槽位 {slot}，重新啟動後將從該槽位啟動。",
-                "The new system is installed to slot {slot}, which starts after a reboot."
-            );
-            let y = widgets::list(c, t, f, top, &[standing(installed, GREEN, Icon::Install, &detail)]).bottom;
-            let next = widgets::list(c, t, f, y + gap, &[restart]);
-            out.extend(hits(&next.rows, &[Action::RebootTo(Target::System)]));
-            let y = reflashed(c, cx, next.bottom);
-            afterwards_of(c, cx, y, true)
-        }
         Outcome::Flashed { partition, slots } => {
             let slots = fmt::slots(l, slots);
             let detail = tr!(l, "{partition} 已刷入{slots}。", "{partition} 已刷入{slots}。", "Flashed to {partition} in {slots}.");
@@ -1429,7 +1234,7 @@ fn finished(
             acts.push(another);
             let next = widgets::list(c, t, f, y + gap, &rows);
             out.extend(hits(&next.rows, &acts));
-            afterwards_of(c, cx, next.bottom, true)
+            afterwards_of(c, cx, next.bottom)
         }
         Outcome::Ran { .. } => {
             let ran = l.pick(["安装脚本已运行完成。", "安裝指令碼已執行完成。", "The install script ran to its end."]);
@@ -1437,7 +1242,7 @@ fn finished(
             let next = widgets::list(c, t, f, y + gap, &[restart, again]);
             out.extend(hits(&next.rows, &[Action::RebootTo(Target::System), another]));
             let y = reflashed(c, cx, next.bottom);
-            let y = afterwards_of(c, cx, y, true);
+            let y = afterwards_of(c, cx, y);
             script_output(c, cx, y, rows)
         }
         Outcome::Cancelled => {
@@ -1447,18 +1252,12 @@ fn finished(
             next.bottom
         }
         Outcome::Refused(r) => {
-            let reason = fmt::refusal(l, r, &cx.info.codename, source, cx.state.time_zone);
+            let reason = fmt::refusal(l, r, source);
             let y = widgets::list(c, t, f, top, &[standing(l.pick(["无法安装", "無法安裝", "Can't install"]), ORANGE, Icon::Install, &reason)]).bottom;
-            // What the system asked for and did not go in leaves the phone
-            // where it was, from which it may go back to the system.
-            let (rows, acts) = match source {
-                Source::Asked { .. } => (vec![again, restart], vec![another, Action::RebootTo(Target::System)]),
-                _ => (vec![again], vec![another]),
-            };
-            let next = widgets::list(c, t, f, y + gap, &rows);
-            out.extend(hits(&next.rows, &acts));
+            let next = widgets::list(c, t, f, y + gap, &[again]);
+            out.extend(hits(&next.rows, &[another]));
             let y = widgets::footnote(c, t, f, next.bottom, nothing_written);
-            afterwards_of(c, cx, y, false)
+            afterwards_of(c, cx, y)
         }
         Outcome::Failed(failure) => {
             let (what, detail) = fmt::failure(l, failure, source);
@@ -1468,16 +1267,10 @@ fn finished(
             // The package is sent again, or installed or flashed again.
             let (install, flash) = match source {
                 Source::Computer | Source::Rescue => (["重新发送", "重新傳送", "Send"], ["重新发送", "重新傳送", "Send"]),
-                Source::File(_) | Source::Opened { .. } | Source::Asked { .. } => (["重新安装", "重新安裝", "Install"], ["重新刷入", "重新刷入", "Flash"]),
+                Source::File(_) | Source::Opened { .. } => (["重新安装", "重新安裝", "Install"], ["重新刷入", "重新刷入", "Flash"]),
             };
             let (install, flash) = (l.pick(install), l.pick(flash));
             let warning = match damage {
-                Some(Damage::System) => tr!(
-                    l,
-                    "当前系统已被部分覆盖，重启后将无法进入系统。请{install}完整更新包，安装完成后再重启。",
-                    "目前的系統已被部分覆寫，重新啟動後將無法進入系統。請{install}完整更新檔，安裝完成後再重新啟動。",
-                    "The current system was partly written over, so a reboot starts no system. {install} the full OTA package again, and reboot once it's installed."
-                ),
                 Some(Damage::Partition(p)) => tr!(
                     l,
                     "{p} 仅写入了部分内容，重启后可能无法正常启动。请{flash}该镜像，刷入完成后再重启。",
@@ -1497,24 +1290,17 @@ fn finished(
                 y = widgets::footnote(c, t, f, y, &d);
             }
             let y = reflashed(c, cx, y);
-            let y = afterwards_of(c, cx, y, false);
+            let y = afterwards_of(c, cx, y);
             script_output(c, cx, y, rows)
         }
     }
 }
 
 /// What comes after an install, where it is not the user's to choose:
-/// rescue waits for the computer's next command, and a package the system
-/// asked for, once in, has the phone leave on its own.
-fn afterwards_of(c: &mut Canvas, cx: &Ctx, y: f32, installed: bool) -> f32 {
-    let l = cx.state.lang;
-    let leaving = match cx.state.asked.shutdown_after {
-        true => ["即将自动关机。", "即將自動關機。", "Powering off shortly."],
-        false => ["即将自动重启。", "即將自動重新啟動。", "Rebooting shortly."],
-    };
+/// rescue waits for the computer's next command.
+fn afterwards_of(c: &mut Canvas, cx: &Ctx, y: f32) -> f32 {
     match cx.state.source {
-        Source::Rescue => widgets::footnote(c, cx.t, cx.f, y, l.pick(MORE_COMMANDS)),
-        Source::Asked { .. } if installed => widgets::footnote(c, cx.t, cx.f, y, l.pick(leaving)),
+        Source::Rescue => widgets::footnote(c, cx.t, cx.f, y, cx.state.lang.pick(MORE_COMMANDS)),
         _ => y,
     }
 }
@@ -1717,7 +1503,7 @@ pub fn backup(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let top = t.m.content_top;
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["备份内容", "備份內容", "Contents"]));
-    let system = fmt::snapshot_backup_note(l, &i.snapshot).unwrap_or(l.pick(["当前槽位在 super 中的分区", "目前槽位在 super 中的分割區", "The current slot's partitions in super"]));
+    let system = l.pick(["当前槽位在 super 中的分区", "目前槽位在 super 中的分割區", "The current slot's partitions in super"]);
     let data = l.pick(match s.data == Data::Open {
         true => ["应用、账户和设置，不包括内部存储、锁屏密码和指纹", "應用程式、帳戶和設定，不包括內部儲存空間、螢幕鎖定密碼和指紋", "Apps, accounts and settings, without internal storage, the screen lock or fingerprints"],
         false => [
@@ -2015,7 +1801,7 @@ pub fn backup_job(cx: &Ctx) -> Frame {
                 BackupEnd::Stopped => (l.pick(["已停止", "已停止", "Stopped"]), SLATE, gone.to_string()),
                 BackupEnd::Refused(r) => {
                     let title = l.pick(if job.restore { ["无法恢复", "無法還原", "Can't restore"] } else { ["无法备份", "無法備份", "Can't back up"] });
-                    (title, ORANGE, fmt::backup_refusal(l, r, job.restore))
+                    (title, ORANGE, fmt::backup_refusal(l, r))
                 }
                 BackupEnd::Failed(_) if job.restore && writing => {
                     let detail = l.pick([
@@ -2126,7 +1912,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(LOGS)).icon(ORANGE, Icon::Log),
-        Row::new(l.pick(UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
     let out = hits(&tools.rows, &[
         Action::Open(Screen::Files),
@@ -2134,7 +1919,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
-        Action::Open(Screen::Update),
     ]);
     Frame::new(t, c, out, l.pick(ADVANCED), top)
 }
@@ -2342,9 +2126,8 @@ fn remade(row: &FsRow, s: &State) -> String {
 }
 
 /// Work on whole partitions: each partition and where it stands, what the
-/// program said of the last, and once it has ended, how. What the system
-/// asked for leaves on its own once it went through every partition, and
-/// offers where to go otherwise; what the user chose goes back to its page.
+/// program said of the last, and once it has ended, how. It goes back to
+/// the page that asked for it.
 pub fn part_work(cx: &Ctx) -> Frame {
     use crate::app::{ItemEnd, ItemState, PartKind};
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
@@ -2353,20 +2136,16 @@ pub fn part_work(cx: &Ctx) -> Frame {
     let (mut out, mut rows) = (Vec::new(), None);
     let top = t.m.content_top;
     let verb = Verb::of(&work.kind);
-    // Work on one partition fails; work through several may get partway.
-    let (title, several) = match &work.kind {
-        PartKind::Disable => (["清除分区", "清除分割區", "Wipe partitions"], true),
-        PartKind::Unshare => (["取消数据块共享", "取消資料區塊共用", "Unshare blocks"], true),
-        PartKind::Repair => (["修复文件系统", "修復檔案系統", "Repair filesystem"], false),
-        PartKind::Remake(_) => (["更换文件系统", "更換檔案系統", "Change filesystem"], false),
+    let title = match &work.kind {
+        PartKind::Repair => ["修复文件系统", "修復檔案系統", "Repair filesystem"],
+        PartKind::Remake(_) => ["更换文件系统", "更換檔案系統", "Change filesystem"],
     };
     let failed = |state: &ItemState| matches!(state, ItemState::Ended(ItemEnd::Failed(_)));
-    let short = matches!(work.outcome, Some(Err(_))) || work.items.iter().any(|(_, state)| failed(state));
-    let heading = match (&work.outcome, short, several) {
-        (None, _, _) => verb.going(l),
-        (Some(_), false, _) => verb.complete(l),
-        (Some(_), true, true) => verb.incomplete(l),
-        (Some(_), true, false) => verb.failed(l),
+    let short = work.items.iter().any(|(_, state)| failed(state));
+    let heading = match (work.ended, short) {
+        (false, _) => verb.going(l),
+        (true, false) => verb.complete(l),
+        (true, true) => verb.failed(l),
     };
     let mut y = widgets::section_first(&mut c, t, f, top, &heading);
     if !work.items.is_empty() {
@@ -2374,49 +2153,18 @@ pub fn part_work(cx: &Ctx) -> Frame {
             .items
             .iter()
             .map(|(_, state)| match state {
-                ItemState::Waiting if work.outcome.is_some() => verb.not_done(l),
+                ItemState::Waiting if work.ended => verb.not_done(l),
                 ItemState::Waiting => l.pick(WAITING_TURN).into(),
                 ItemState::Working => verb.going(l),
                 ItemState::Ended(end) => fmt::item_end(l, end, verb),
             })
             .collect();
-        let held: Vec<Option<&str>> = work
-            .items
-            .iter()
-            .map(|(_, state)| match state {
-                ItemState::Ended(ItemEnd::NotShared(fs)) if !fs.is_empty() => Some(fs.as_str()),
-                _ => None,
-            })
-            .collect();
-        let shown: Vec<Row> = work
-            .items
-            .iter()
-            .zip(&states)
-            .zip(&held)
-            .map(|(((name, _), state), held)| {
-                let row = Row::new(name).trail(Trail::Text(state));
-                match held {
-                    Some(fs) => row.subtitle(fs),
-                    None => row,
-                }
-            })
-            .collect();
+        let shown: Vec<Row> = work.items.iter().zip(&states).map(|((name, _), state)| Row::new(name).trail(Trail::Text(state))).collect();
         y = widgets::list(&mut c, t, f, y, &shown).bottom;
     }
-    let leaving = match s.asked.shutdown_after {
-        true => ["完成后将自动关机。", "完成後將自動關機。", "Powers off on its own once done."],
-        false => ["完成后将自动重启。", "完成後將自動重新啟動。", "Reboots on its own once done."],
-    };
     let mut notes: Vec<String> = Vec::new();
-    match &work.outcome {
-        None if work.asked => notes.push(l.pick(leaving).into()),
-        None => notes.push(verb.hold_on(l)),
-        Some(Err(stop)) => {
-            let (what, detail) = fmt::part_stop(l, stop, &cx.info.codename);
-            notes.push(what);
-            notes.extend(detail);
-        }
-        Some(Ok(())) => {}
+    if !work.ended {
+        notes.push(verb.hold_on(l));
     }
     for (name, state) in &work.items {
         if let ItemState::Ended(ItemEnd::Failed(Some(why))) = state {
@@ -2427,93 +2175,18 @@ pub fn part_work(cx: &Ctx) -> Frame {
     for note in &notes {
         y = widgets::footnote(&mut c, t, f, y, note);
     }
-    if let (true, Some(reason)) = (work.asked, &s.asked.reason) {
-        y = widgets::info_card(&mut c, t, f, y + t.m.dp(12.0), &[(l.pick(REASON), reason.clone())]);
-    }
-    match (&work.outcome, work.asked) {
-        (None, _) => {}
-        (Some(_), true) if !short => {}
-        // The system's work ran without the slot's partitions, which going
-        // on in the recovery brings up first, as leaving fastboot does.
-        (Some(_), true) => {
-            let below = widgets::section(&mut c, t, f, y, l.pick(ACTIONS));
-            let rows: Vec<Row> = AFTERWARDS.iter().map(|&(title, _)| Row::new(l.pick(title)).trail(Trail::None)).collect();
-            let actions = AFTERWARDS.map(|(_, action)| if action == Action::Dismiss { Action::EnterRecovery } else { action });
-            let choices = widgets::list(&mut c, t, f, below, &rows);
-            out.extend(hits(&choices.rows, &actions));
-            y = choices.bottom;
-        }
-        (Some(_), false) => {
-            let finish = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(DONE)).trail(Trail::None)]);
-            out.extend(hits(&finish.rows, &[Action::Back]));
-            y = finish.bottom;
-        }
+    if work.ended {
+        let finish = widgets::list(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(DONE)).trail(Trail::None)]);
+        out.extend(hits(&finish.rows, &[Action::Back]));
+        y = finish.bottom;
     }
     if !work.output.is_empty() {
         let below = widgets::section(&mut c, t, f, y, l.pick(["程序输出", "程式輸出", "Program output"]));
         rows = Some(Rows { edges: widgets::output_edges(&c, t, f, below, &work.output), action: None });
         y = below;
     }
-    let back = work.outcome.is_some() && !work.asked;
+    let back = work.ended;
     Frame { rows, back, ..Frame::new(t, fit(c, t, y), out, l.pick(title), top) }
-}
-
-const ACTIONS: Text = ["操作", "操作", "Actions"];
-
-/// The system on the phone now; the newest system the phone maker's
-/// server knows, and downloading its full package to install it; and
-/// where an update the system installed stands, merging it into the slot it
-/// went to: how far a merge under way has come, and a swipe to merge one
-/// that waits there for the system to start it.
-pub fn update(cx: &Ctx) -> Frame {
-    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
-    let mut c = long_page(cx);
-    let top = t.m.content_top;
-    let mut out = Vec::new();
-    if let Standing::Merging(done) = s.update {
-        let share = done as f32;
-        let p = percent(share);
-        let detail = tr!(l, "已完成 {p}%", "已完成 {p}%", "{p}% done");
-        let y = widgets::progress_card(&mut c, t, f, top, l.pick(["正在合并更新", "正在合併更新", "Merging the update"]), &detail, Some(share));
-        let note = l.pick([
-            "合并完成前，暂不刷写 super 中的分区。返回后将继续合并。",
-            "合併完成前，暫不刷寫 super 中的分割區。返回後將繼續合併。",
-            "Partitions in super aren't flashed until it merges. Merging goes on after going back.",
-        ]);
-        let y = widgets::footnote(&mut c, t, f, y, note);
-        return Frame::new(t, fit(c, t, y), out, l.pick(UPDATE), top);
-    }
-    let mut y = top;
-    if let Some(v) = &i.os_version {
-        y = widgets::section_first(&mut c, t, f, y, l.pick(["本机", "本機", "This phone"]));
-        y = widgets::info_card(&mut c, t, f, y, &[(l.pick(["当前版本", "目前版本", "Current version"]), v.clone())]);
-    }
-    let next = match &s.boot_slots {
-        Some(Ok(slots)) => Some(slots.active),
-        _ => None,
-    };
-    let (title, detail) = fmt::update(l, &s.update, next);
-    let color = match s.update {
-        Standing::None => SLATE,
-        Standing::Merged => GREEN,
-        Standing::Failed(_) | Standing::Unknown => RED,
-        _ => ORANGE,
-    };
-    let mut row = Row::new(title).icon(color, Icon::Layers).trail(Trail::None);
-    if let Some(detail) = &detail {
-        row = row.subtitle(detail);
-    }
-    let merging = l.pick(["更新合并", "更新合併", "Merging"]);
-    y = if y == top { widgets::section_first(&mut c, t, f, y, merging) } else { widgets::section(&mut c, t, f, y, merging) };
-    y = widgets::list(&mut c, t, f, y, &[row]).bottom;
-    if s.update == Standing::Waiting {
-        let (label, danger) = confirm_label(Confirm::Merge, cx.state);
-        let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
-        out.push(Hit { rect: track, action: Action::Confirm(Confirm::Merge) });
-        let note = l.pick(["合并后无法回到更新前的系统。", "合併後無法回到更新前的系統。", "Once merged, the system from before the update can't come back."]);
-        y = widgets::footnote(&mut c, t, f, track.y + track.h, note);
-    }
-    Frame::new(t, fit(c, t, y), out, l.pick(UPDATE), top)
 }
 
 const CHECKING: Text = ["正在检查更新", "正在檢查更新", "Checking for updates"];
@@ -3441,65 +3114,6 @@ pub fn font_license(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, bottom), Vec::new(), l.pick(FONTS), top)
 }
 
-const BOOT_SLOT: Text = ["启动槽位", "啟動槽位", "Boot slot"];
-
-/// Which slot the phone starts from next, as the boot control holds it,
-/// and what it holds of each; picking the other and swiping switches.
-/// While an update is in flight the slot stays as the update set it.
-pub fn slot(cx: &Ctx) -> Frame {
-    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
-    let mut c = page(cx);
-    let mut out = Vec::new();
-    let top = t.m.content_top;
-    let title = l.pick(BOOT_SLOT);
-    let Some(current) = i.slot else {
-        widgets::list(&mut c, t, f, top, &[Row::new(l.pick(["本机没有 A/B 槽位", "本機沒有 A/B 槽位", "This phone has no A/B slots"])).trail(Trail::None)]);
-        return Frame::new(t, c, out, title, top);
-    };
-    let slots = match &s.boot_slots {
-        Some(Ok(slots)) => *slots,
-        Some(Err(why)) => {
-            let list = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(["无法读取启动槽位", "無法讀取啟動槽位", "Couldn't read the boot slots"])).trail(Trail::None)]);
-            widgets::footnote(&mut c, t, f, list.bottom, why);
-            return Frame::new(t, c, out, title, top);
-        }
-        None => return Frame::new(t, c, out, title, top),
-    };
-    let chosen = s.next_slot.unwrap_or(slots.active);
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(["下次启动", "下次啟動", "Next boot"]));
-    let titles = [Slot::A, Slot::B].map(|slot| {
-        let slot = slot.letter();
-        tr!(l, "槽位 {slot}", "槽位 {slot}", "Slot {slot}")
-    });
-    let subs = [Slot::A, Slot::B].map(|slot| {
-        let k = slot.number() as usize;
-        let which = l.pick(if slot == current { ["当前运行的系统", "目前執行的系統", "The system running now"] } else { ["另一个槽位", "另一個槽位", "The other slot"] });
-        match (slots.bootable[k], slots.successful[k]) {
-            (false, _) => tr!(l, "{which}，已标记为无法启动", "{which}，已標記為無法啟動", "{which}, marked unbootable"),
-            (true, false) => tr!(l, "{which}，尚未完整启动过", "{which}，尚未完整啟動過", "{which}, not yet fully started"),
-            (true, true) => which.to_string(),
-        }
-    });
-    let rows: Vec<Row> =
-        [Slot::A, Slot::B].iter().enumerate().map(|(k, &slot)| Row::new(&titles[k]).subtitle(&subs[k]).trail(Trail::Check(slot == chosen))).collect();
-    let list = widgets::list(&mut c, t, f, y, &rows);
-    out.extend(hits(&list.rows, &[Slot::A, Slot::B].map(Action::PickSlot)));
-    if let Some(note) = fmt::snapshot_slot_note(l, &i.snapshot) {
-        widgets::footnote(&mut c, t, f, list.bottom, note);
-        return Frame::new(t, c, out, title, top);
-    }
-    let note = l.pick([
-        "另一个槽位中没有完整的系统时，切换后将无法开机。",
-        "另一個槽位中沒有完整的系統時，切換後將無法開機。",
-        "If the other slot holds no whole system, the phone won't start after switching.",
-    ]);
-    let y = widgets::footnote(&mut c, t, f, list.bottom, note);
-    let (label, danger) = confirm_label(Confirm::Slot, cx.state);
-    let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
-    out.push(Hit { rect: track, action: Action::Confirm(Confirm::Slot) });
-    Frame::new(t, c, out, title, top)
-}
-
 /// The phone's own fastbootd serving the computer: whether it runs, how far
 /// the computer has the port, and where to go from here, chosen with the
 /// keys and lit where they are.
@@ -3711,8 +3325,6 @@ mod tests {
         assert_eq!(script_stage(Lang::En, None, &[]), ("Running the install script", None));
         assert_eq!(script_stage(l, Some(&Stage::Script { thousandths: 250 }), &said), ("- Flashing boot", Some(0.25)), "past a blank line");
         assert_eq!(script_stage(l, Some(&Stage::Reflashing { done: 1, total: 4 }), &said), ("正在重新刷入 GORP", Some(0.25)));
-        assert_eq!(update_stage(Lang::En, Some(&Stage::Reflashing { done: 3, total: 4 })), ("Flashing GORP again".to_string(), Some(0.75)));
-        assert_eq!(update_stage(Lang::Hant, Some(&Stage::Writing { done: 1, total: 4 })).0, "第 1 步，共 3 步：寫入新系統 25%");
     }
 
     #[test]

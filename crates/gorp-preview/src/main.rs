@@ -11,12 +11,12 @@ use gorp_net::wlan::{Bands, Joined, Link, Network, Power, Stage as Joining, Traf
 use gorp_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, EraseStop, Field,
     FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Held, Install, ItemEnd, JobEnd, Key, Keys, MountFailure, MountRow, Part, PartKind,
-    PartStop, Pick, Place, Screen, GorpEnd, GorpJob, GorpStage, Source, TermEnd, Touch, UsbDrive,
+    Place, Screen, GorpEnd, GorpJob, GorpStage, Source, TermEnd, Touch, UsbDrive,
     UsbLink, SCREEN_OFF,
 };
 use gorp_ui::widgets::{self, Bar, Bolt, Cap, Layer};
 use gorp_ui::{editor, fmt, pages, Canvas, Ctx, Fonts, Lang, Theme};
-use gorp_vab::{BootSlots, FailureCode, Hold, Slot, SnapshotState, Standing};
+use gorp_vab::Slot;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -231,14 +231,12 @@ fn main() -> Result<()> {
     }
 
     let info = p3q(&cfg);
-    let pending = DeviceInfo { snapshot: SnapshotState::Snapshotted, ..info.clone() };
     let pattern = Data::Locked { user: 0, keys: Keys::Pattern, checking: false };
     // Whole pages, the way a long screenshot shows them. The About page's
     // field is drawn only on screen, so it appears among the moments below.
-    let shots: [Shot; 12] = [
+    let shots: [Shot; 10] = [
         ("01-decrypt-dark", Screen::Decrypt, true, &info, pattern, &[0, 3, 4, 5, 8]),
         ("02-home-light", Screen::Home, false, &info, Data::Open, &[]),
-        ("03-home-dark-update-pending", Screen::Home, true, &pending, Data::Open, &[]),
         ("04-settings-light", Screen::Settings, false, &info, Data::Open, &[]),
         ("05-settings-dark", Screen::Settings, true, &info, Data::Open, &[]),
         ("06-reboot-dark", Screen::Reboot, true, &info, Data::Open, &[]),
@@ -246,7 +244,6 @@ fn main() -> Result<()> {
         ("09-specs-light", Screen::Specs, false, &info, Data::Open, &[]),
         ("10-specs-dark", Screen::Specs, true, &info, Data::Open, &[]),
         ("11-install-light", Screen::Install, false, &info, Data::Open, &[]),
-        ("12-install-dark-update-pending", Screen::Install, true, &pending, Data::Open, &[]),
         ("13-screen-off-light", Screen::ScreenOff, false, &info, Data::Open, &[]),
     ];
     for (name, screen, dark, info, data, pattern) in shots {
@@ -270,7 +267,7 @@ fn main() -> Result<()> {
 
     // The sideload page through an install, as the installer tells it.
     let recovery = ImageKind::Boot { kernel: false, ramdisk: Ramdisk::Recovery };
-    let installing: [(&str, bool, Install); 14] = [
+    let installing: [(&str, bool, Install); 8] = [
         ("30-sideload-waiting", false, Install::Waiting),
         ("31-sideload-checking", false, Install::Checking { size: 7_103_043_868, stage: None }),
         (
@@ -281,30 +278,9 @@ fn main() -> Result<()> {
         (
             "32-sideload-choosing",
             false,
-            Install::Choosing(Choice { kind: recovery, size: 43_257_856, partitions: vec!["recovery"], partition: 0, pick: Pick::Current }),
-        ),
-        (
-            "33-sideload-writing-dark",
-            true,
-            Install::Updating {
-                version: Some("G9980ZHSGHZB1".into()),
-                stage: Some(Stage::Writing { done: 2_934_000_000, total: 7_103_041_280 }),
-                overwriting: true,
-            },
-        ),
-        (
-            "34-sideload-verifying",
-            false,
-            Install::Updating {
-                version: Some("G9980ZHSGHZB1".into()),
-                stage: Some(Stage::Verifying { index: 6, count: 21, partition: "system".into() }),
-                overwriting: false,
-            },
+            Install::Choosing(Choice { kind: recovery, size: 43_257_856, partitions: vec!["recovery"], partition: 0 }),
         ),
         ("35-sideload-flashing", false, Install::Flashing { partition: "boot", stage: Some(Stage::Flashing { done: 300, total: 800 }) }),
-        ("36-sideload-installed", false, Install::Finished { outcome: Outcome::Installed { slot: Slot::A, wipe: false }, damage: None }),
-        ("96-sideload-light-wipes", false, Install::Confirming { version: Some("G9980ZHSGHZB1".into()), wipe: true }),
-        ("18-install-ready", false, Install::Confirming { version: Some("G9980ZHSGHZB1".into()), wipe: false }),
         (
             "37-sideload-flashed-recovery-dark",
             true,
@@ -313,12 +289,7 @@ fn main() -> Result<()> {
         (
             "38-sideload-refused",
             false,
-            Install::Finished { outcome: Outcome::Refused(Refusal::OtherDevice("p3q".into())), damage: None },
-        ),
-        (
-            "39-sideload-failed",
-            false,
-            Install::Finished { outcome: Outcome::Failed(Failure::Engine(9)), damage: Some(Damage::System) },
+            Install::Finished { outcome: Outcome::Refused(Refusal::SuperForAb("vendor_a".into())), damage: None },
         ),
         (
             "40-sideload-error-dark",
@@ -345,10 +316,9 @@ fn main() -> Result<()> {
         base: "vendor".into(),
         detail: "unmount /vendor: Device or resource busy (os error 16)".into(),
     };
-    let mounting: [MountShot; 3] = [
+    let mounting: [MountShot; 2] = [
         ("15-mount-light", false, &info, None, &[]),
         ("16-mount-dark-unmount-failed", true, &info, Some(busy), &[]),
-        ("17-mount-light-update-pending", false, &pending, None, &["product", "system_ext"]),
     ];
     for (name, dark, info, failure, unmounted) in mounting {
         let mut app = opened(Screen::Mount, w, h, ppd);
@@ -447,7 +417,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 159] = [
+    let pages: [PageShot; 142] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -478,16 +448,12 @@ fn main() -> Result<()> {
         ("20-install-storage-checking", Screen::Installing, false, &|app| {
             from_storage(app, Install::Checking { size: 7_014_220_000, stage: None })
         }),
-        ("20-install-storage-writing-dark", Screen::Installing, true, &|app| {
-            let stage = Some(Stage::Writing { done: 2_934_000_000, total: 7_014_220_000 });
-            from_storage(app, Install::Updating { version: Some("G9980ZHSGHZB1".into()), stage, overwriting: false })
-        }),
         ("20-install-storage-refused", Screen::Installing, false, &|app| {
             from_storage(app, Install::Finished { outcome: Outcome::Refused(Refusal::Unknown), damage: None })
         }),
         ("20-install-storage-failed", Screen::Installing, false, &|app| {
             let gone = "read /sdcard/Download/OTA_p3q_G9980ZHSGHZB1.zip: Input/output error (os error 5)";
-            from_storage(app, Install::Finished { outcome: Outcome::Failed(Failure::Unreadable(gone.into())), damage: Some(Damage::System) })
+            from_storage(app, Install::Finished { outcome: Outcome::Failed(Failure::Unreadable(gone.into())), damage: None })
         }),
         ("20-install-script-confirming", Screen::Installing, false, &|app| {
             script(app, Install::ConfirmingScript, false);
@@ -534,7 +500,7 @@ fn main() -> Result<()> {
             app.state.check_signature = true;
         }),
         ("20-install-storage-installed-reflashed", Screen::Installing, false, &|app| {
-            from_storage(app, Install::Finished { outcome: Outcome::Installed { slot: Slot::A, wipe: false }, damage: None });
+            from_storage(app, Install::Finished { outcome: Outcome::Ran { wipe_cache: false }, damage: None });
             app.state.reflash = Some(Reflash::Written(vec![Slot::A]));
         }),
         ("11-install-light-recovery-partitions", Screen::Install, false, &|app| app.state.recovery_partitions = true),
@@ -709,44 +675,16 @@ fn main() -> Result<()> {
         }),
         ("163-part-work-light-repairing", Screen::Filesystem, false, &|app| {
             app.set_filesystems(Ok(phone_filesystems(true)));
-            app.part_work_started(PartKind::Repair, false);
+            app.part_work_started(PartKind::Repair);
             app.part_listed(vec!["data".into()]);
             app.part_at(0);
         }),
         ("164-part-work-dark-repaired", Screen::Filesystem, true, &|app| {
             app.set_filesystems(Ok(phone_filesystems(true)));
-            app.part_work_started(PartKind::Repair, false);
+            app.part_work_started(PartKind::Repair);
             app.part_listed(vec!["data".into()]);
             app.part_ended(0, ItemEnd::Fixed, FSCK_SAMPLE);
-            app.part_work_ended(Ok(()), 0);
-        }),
-        ("165-part-work-light-unshare-done", Screen::Home, false, &|app| {
-            app.part_work_started(PartKind::Unshare, true);
-            app.part_listed(["system", "system_ext", "product", "vendor", "odm"].map(String::from).to_vec());
-            for k in 0..5 {
-                app.part_ended(k, ItemEnd::NotShared("erofs".into()), "");
-            }
-            app.part_work_ended(Ok(()), 0);
-        }),
-        ("166-part-work-dark-disable-refused", Screen::Home, true, &|app| {
-            app.set_asked(Asked { reason: Some("wipe_ab".into()), ..Asked::default() });
-            app.part_work_started(PartKind::Disable, true);
-            app.part_work_ended(Err(PartStop::Refused(Refusal::Unverified)), 0);
-        }),
-        ("167-part-work-light-disable-erasing", Screen::Home, false, &|app| {
-            app.part_work_started(PartKind::Disable, true);
-            app.part_listed(["userdata", "metadata", "super"].map(String::from).to_vec());
-            app.part_ended(0, ItemEnd::Erased, "");
-            app.part_at(1);
-        }),
-        ("168-installing-light-asked-locked", Screen::Home, false, &|app| {
-            app.start_asked(false, "/sdcard/Download/p3q-ota_full-G9980ZHSGHZB1-user-16.0.zip".into());
-            app.asked_locked(0, 0);
-        }),
-        ("169-installing-dark-asked-opening", Screen::Home, true, &|app| {
-            app.set_asked(Asked { reason: Some("update".into()), ..Asked::default() });
-            app.start_asked(true, "@/cache/recovery/block.map".into());
-            app.asked_opening();
+            app.part_work_ended(0);
         }),
         ("170-installing-light-rescue-waiting", Screen::Home, false, &|app| {
             app.start_rescue();
@@ -758,34 +696,22 @@ fn main() -> Result<()> {
         }),
         ("172-installing-light-rescue-installed", Screen::Home, false, &|app| {
             app.start_rescue();
-            app.install(gorp_install::Event::Done(Outcome::Installed { slot: Slot::B, wipe: false }), 0);
-        }),
-        ("173-installing-light-asked-installed", Screen::Home, false, &|app| {
-            app.start_asked(false, "@/cache/recovery/block.map".into());
-            app.install(gorp_install::Event::Finished(Outcome::Installed { slot: Slot::B, wipe: false }), 0);
-        }),
-        ("174-installing-dark-asked-panicked", Screen::Home, true, &|app| {
-            app.start_asked(false, "@/cache/recovery/block.map".into());
-            app.install(gorp_install::Event::Finished(Outcome::Refused(Refusal::Panicked)), 0);
-        }),
-        ("175-installing-light-asked-image", Screen::Home, false, &|app| {
-            app.start_asked(false, "/data/ota_package/boot.img".into());
-            app.install(gorp_install::Event::Finished(Outcome::Refused(Refusal::Image)), 0);
+            app.install(gorp_install::Event::Done(Outcome::Flashed { partition: "boot", slots: vec![Slot::B] }), 0);
         }),
         ("176-part-work-light-repair-failed", Screen::Filesystem, false, &|app| {
             app.set_filesystems(Ok(phone_filesystems(false)));
-            app.part_work_started(PartKind::Repair, false);
+            app.part_work_started(PartKind::Repair);
             app.part_listed(vec!["data".into()]);
             app.part_ended(0, ItemEnd::Failed(None), FSCK_FAILED_SAMPLE);
-            app.part_work_ended(Ok(()), 0);
+            app.part_work_ended(0);
         }),
         ("177-part-work-dark-repair-unreached", Screen::Filesystem, true, &|app| {
             app.set_filesystems(Ok(phone_filesystems(false)));
-            app.part_work_started(PartKind::Repair, false);
+            app.part_work_started(PartKind::Repair);
             app.part_listed(vec!["data".into()]);
             let why = "android.hardware.security.keymint.IKeyMintDevice/default is not running; the phone's key service has to be started first";
             app.part_ended(0, ItemEnd::Failed(Some(why.into())), "");
-            app.part_work_ended(Ok(()), 0);
+            app.part_work_ended(0);
         }),
         ("178-file-info-light-package", Screen::FileInfo, false, &|app| {
             in_download(app, "OTA_p3q_G9980ZHSGHZB1_20260412_full_package_signed_for_recovery_install.zip")
@@ -855,26 +781,8 @@ fn main() -> Result<()> {
         ("56-time-zone-light", Screen::TimeZone, false, &|_| {}),
         ("56-time-zone-dark-london", Screen::TimeZone, true, &|app| app.state.time_zone = 5),
         ("57-logs-light", Screen::Logs, false, &|_| {}),
-        ("113-update-light-waiting", Screen::Update, false, &|app| app.set_update(Standing::Waiting)),
-        ("114-update-dark-merging", Screen::Update, true, &|app| app.set_update(Standing::Merging(0.37))),
-        ("115-update-light-installed", Screen::Update, false, &|app| app.set_update(Standing::Installed(Slot::A))),
-        // Installed by an updater that has slot A start next only as it
-        // restarts the phone itself.
-        ("118-update-light-installed-unswitched", Screen::Update, false, &|app| {
-            app.set_update(Standing::Installed(Slot::A));
-            app.set_boot_slots(Ok(BootSlots { active: Slot::B, bootable: [false, true], successful: [false, true] }));
-        }),
-        ("116-update-dark-failed", Screen::Update, true, &|app| app.set_update(Standing::Failed(FailureCode::ExpectedMergeTarget))),
-        ("117-advanced-light-merged", Screen::Advanced, false, &|app| app.set_update(Standing::Merged)),
         ("58-license-light", Screen::License, false, &|_| {}),
         ("59-font-license-light", Screen::FontLicense, false, &|_| {}),
-        ("60-slot-dark", Screen::Slot, true, &|app| {
-            app.set_boot_slots(Ok(BootSlots { active: Slot::B, bootable: [false, true], successful: [true, true] }));
-            app.state.next_slot = Some(Slot::A);
-        }),
-        ("60-slot-light-unread", Screen::Slot, false, &|app| {
-            app.set_boot_slots(Err("android.hardware.boot.IBootControl/default is not running; the phone's boot control has to be started first".into()))
-        }),
         ("70-erase-light", Screen::Erase, false, &|app| {
             app.set_asked(reset_asked());
             app.erase_started(true, true, vec![Part::Data, Part::Metadata]);
@@ -963,7 +871,7 @@ fn main() -> Result<()> {
         }),
         ("95-erase-dark-merging", Screen::Erase, true, &|app| {
             app.erase_started(true, false, Vec::new());
-            app.erase_ended(Err(EraseStop::Update(Hold::Merging)), 0);
+            app.erase_ended(Err(EraseStop::Locked(vec![0])), 0);
         }),
         ("97-decrypt-light-erased", Screen::Decrypt, false, &|app| app.state.data = Data::Erased),
         ("98-erase-light-closed", Screen::Erase, false, &|app| {
@@ -1024,10 +932,9 @@ fn main() -> Result<()> {
         ("185-home-search-folding-dark-late", Screen::Home, true, &|app, f| hold(app, f, 1900.0, 1790.0)),
         ("186-home-search-folded-light", Screen::Home, false, &|app, f| drag(app, f, 1900.0, 1750.0)),
         ("187-home-title-going-dark", Screen::Home, true, &|app, f| {
-            // The WLAN's row and a restart into the other slot make the page
-            // long enough to go on past the fold.
+            // The WLAN's row makes the page long enough to go on past the
+            // fold.
             app.state.wlan = Some(joined(Joining::Connected(router_link())));
-            app.set_boot_slots(Ok(BootSlots { active: Slot::A, bootable: [true, true], successful: [true, true] }));
             app.frame(f, &info);
             hold(app, f, 1900.0, 1700.0)
         }),
@@ -1101,12 +1008,11 @@ fn main() -> Result<()> {
     // install on, an update waiting to merge, and a restart into the other
     // slot; the data partition still shut.
     let battery = info.battery.clone().map(|b| Battery { level: 12, charge: Charge::Discharging, ..b });
-    let wanting = DeviceInfo { battery, snapshot: SnapshotState::Snapshotted, ..info.clone() };
+    let wanting = DeviceInfo { battery, ..info.clone() };
     for (name, dark) in [("188-home-notices-light", false), ("189-home-notices-dark", true)] {
         let mut app = App::new(Screen::Home, w, h, ppd);
         app.state.lang = lang;
         app.state.dark = dark;
-        app.set_boot_slots(Ok(BootSlots { active: Slot::A, bootable: [true, true], successful: [true, true] }));
         let path = out.join(format!("{name}.png"));
         write_png(&path, &whole_page(&mut app, &fonts, &wanting))?;
         println!("wrote {}", path.display());
@@ -1511,7 +1417,6 @@ fn p3q(cfg: &DeviceConfig) -> DeviceInfo {
             sources: Vec::new(),
         }),
         slot: None,
-        snapshot: SnapshotState::None,
         boot: Boot { unlocked: Some(true), verified: Some("orange".into()) },
     }
 }

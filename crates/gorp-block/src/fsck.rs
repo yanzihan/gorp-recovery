@@ -2,7 +2,7 @@
 //! checks its own as it starts, and the whole of it when a page asks for it
 //! to be repaired.
 
-use crate::tools::{self, Ran, Tool};
+use crate::tools::{self, Ran};
 use anyhow::{bail, Result};
 use std::path::Path;
 
@@ -25,9 +25,6 @@ const REPAIR_F2FS: [&str; 6] = ["-f", "-y", "--no-kernel-check", "-c", "10000", 
 /// What repairs ext4: the whole filesystem checked, and every fix made
 /// without asking.
 const REPAIR_EXT: [&str; 2] = ["-f", "-y"];
-
-/// What gives each file in an ext4 filesystem blocks of its own again.
-const UNSHARE_EXT: [&str; 3] = ["-p", "-E", "unshare_blocks"];
 
 /// The exit statuses that mean the filesystem is sound now, which e2fsck and
 /// fsck.f2fs both end with as fsck does: it was already, or what was wrong
@@ -79,14 +76,6 @@ pub fn repair(device: &Path, filesystem: &str) -> Result<(Fixed, Ran)> {
     Ok((left_by(ran.status), ran))
 }
 
-/// Undo the sharing of blocks in the ext4 filesystem on `device` with
-/// `e2fsck`, so every file holds blocks of its own again and the filesystem
-/// can be written to.
-pub fn unshare_blocks(e2fsck: &Tool, device: &Path) -> Result<(Fixed, Ran)> {
-    let ran = e2fsck.run(&arguments(&UNSHARE_EXT, device)?)?;
-    Ok((left_by(ran.status), ran))
-}
-
 /// What a check's exit status says of the filesystem it left.
 fn left_by(status: i32) -> Fixed {
     match status {
@@ -120,8 +109,6 @@ mod tests {
         assert_eq!(f2fs, ["-f", "-y", "--no-kernel-check", "-c", "10000", "--debug-cache", "/dev/block/dm-8"]);
         let ext = arguments(&REPAIR_EXT, Path::new("/dev/block/dm-9")).unwrap();
         assert_eq!(ext, ["-f", "-y", "/dev/block/dm-9"]);
-        let unshare = arguments(&UNSHARE_EXT, Path::new("/dev/block/dm-3")).unwrap();
-        assert_eq!(unshare, ["-p", "-E", "unshare_blocks", "/dev/block/dm-3"]);
     }
 
     #[test]

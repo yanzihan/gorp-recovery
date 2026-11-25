@@ -1,42 +1,16 @@
 //! Work on whole partitions on a thread of its own, one after another:
-//! erasing the partitions a wipe package lists and undoing shared blocks,
-//! which the system asks for before the recovery starts, and repairing or
-//! making afresh the filesystem of one partition, which the filesystem
-//! page asks for.
+//! repairing or making afresh the filesystem of one partition, which the
+//! filesystem page asks for.
 
 use anyhow::{Context, Result};
-use gorp_block::erase;
 use gorp_block::fsck::{self, Fixed};
 use gorp_block::fstab::{self, Entry};
-use gorp_block::{mount, probe, tools};
+use gorp_block::{mount, probe};
 use gorp_crypto::data;
-use gorp_install::package::Phone;
-use gorp_install::wipe::{self as package, Wipe};
-use gorp_install::Refusal;
-use gorp_sys::{bcb, prop};
-use gorp_vab::Slot;
 use std::os::fd::RawFd;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-/// Where e2fsck is put to run once the installed system it comes from is
-/// let go, as Android's own recovery puts it, with the libraries of its own
-/// it loads, which the system keeps newer than the recovery's: those whose
-/// names start so. The rest it loads are the recovery's.
-const E2FSCK_COPY: &str = "/tmp/e2fsck";
-const EXT2_LIBRARIES: &str = "libext2";
-
-/// The name a partition is mapped under while it is looked at or worked
-/// on, beside any mapping of it the recovery keeps.
-const WORK_MAPPING: &str = "gorp-partwork";
-
 pub enum Task {
-    /// Erase the partitions the wipe package of `package_size` bytes the
-    /// system left in misc lists, once it is found signed with the phone's
-    /// update keys and made for this phone.
-    Disable { package_size: u64 },
-    /// Undo the sharing of blocks in the slot's ext4 partitions.
-    Unshare { slot: Slot },
     /// Check the whole of a filesystem and fix what is wrong.
     Repair(Part),
     /// Make a partition's filesystem afresh as this one.
@@ -55,23 +29,8 @@ pub enum Part {
 /// How one partition ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
-    Erased,
-    Unshared,
-    /// It holds this filesystem, which shares no blocks.
-    NotShared(String),
     Fixed(Fixed),
     Made,
-    Failed(String),
-}
-
-/// Why the work stopped before going through the partitions.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stop {
-    /// The wipe package is not one this phone may be erased by.
-    Refused(Refusal),
-    /// The program it takes is only the installed system's, and that
-    /// system is not mounted.
-    Unmounted(&'static str),
     Failed(String),
 }
 
@@ -83,8 +42,8 @@ pub enum Event {
     /// The partition at this index ended this way, the program working on
     /// it having said what follows.
     Ended(usize, Item, String),
-    /// Every partition has ended, or the work stopped before them.
-    Done(Result<(), Stop>),
+    /// Every partition has ended.
+    Done,
 }
 
 pub struct Worker {
@@ -98,13 +57,11 @@ impl Worker {
             let mut tell = |event: Event| {
                 teller.tell(event);
             };
-            let done = match task {
-                Task::Disable { package_size } => disable(package_size, &mut tell),
-                Task::Unshare { slot } => unshare(slot, &mut tell),
+            match task {
                 Task::Repair(part) => repair(part, &mut tell),
                 Task::Remake(part, filesystem) => remake(part, &filesystem, &mut tell),
-            };
-            tell(Event::Done(done));
+            }
+            tell(Event::Done);
         })?;
         Ok(Worker { worker })
     }
@@ -125,143 +82,12 @@ fn said(e: &anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-/// Erase the phone for good, as Android's own recovery does for a wipe
-/// package: every partition it lists is discarded whole, and one that
-/// fails does not keep the rest from being discarded.
-fn disable(package_size: u64, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
-    let read = (|| -> Result<Wipe> {
-        let bytes = bcb::wipe_package(&bcb::misc(), package_size)?;
-        let phone = Phone {
-            device: prop("ro.product.device").context("ro.product.device is unset")?,
-            serial: prop("ro.serialno").unwrap_or_default(),
-            installed: None,
-        };
-        package::read(bytes, &phone, &prop("ro.build.tags").unwrap_or_default())
-    })();
-    let partitions = match read {
-        Ok(Wipe::Partitions(partitions)) => partitions,
-        Ok(Wipe::Refused(refusal)) => return Err(Stop::Refused(refusal)),
-        Err(e) => return Err(Stop::Failed(said(&e))),
-    };
-    tell(Event::Listed(partitions.clone()));
-    for (index, partition) in partitions.iter().enumerate() {
-        tell(Event::At(index));
-        let item = match erase::discard(Path::new(partition)) {
-            Ok(()) => Item::Erased,
-            Err(e) => Item::Failed(said(&e)),
-        };
-        tell(Event::Ended(index, item, String::new()));
-    }
-    Ok(())
-}
-
-/// Undo the sharing of blocks in the slot's partitions, as Android's own
-/// recovery did for `adb remount`: each one is looked at, and each that
-/// holds ext4 has e2fsck give its files blocks of their own. The recovery
-/// runs this with none of the slot's partitions mounted, so where it
-/// carries no e2fsck of its own, the installed system's is copied out
-/// first.
-fn unshare(slot: Slot, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
-    let bases = gorp_vab::slot_bases(slot).map_err(|e| Stop::Failed(said(&e)))?;
-    tell(Event::Listed(bases.clone()));
-    let mut held = Vec::new();
-    for (index, base) in bases.iter().enumerate() {
-        tell(Event::At(index));
-        match filesystem_of(slot, base) {
-            Ok(Some(filesystem)) if filesystem == "ext4" => held.push(index),
-            Ok(Some(filesystem)) => tell(Event::Ended(index, Item::NotShared(filesystem), String::new())),
-            Ok(None) => tell(Event::Ended(index, Item::NotShared(String::new()), String::new())),
-            Err(e) => tell(Event::Ended(index, Item::Failed(said(&e)), String::new())),
-        }
-    }
-    if held.is_empty() {
-        return Ok(());
-    }
-    let e2fsck = e2fsck(slot)?;
-    for index in held {
-        tell(Event::At(index));
-        let base = &bases[index];
-        let ran = (|| -> Result<(Fixed, tools::Ran)> {
-            let whole = gorp_vab::map_whole(slot, base, WORK_MAPPING, false)?;
-            let ran = fsck::unshare_blocks(&e2fsck, &whole.device);
-            gorp_vab::unmap_whole(&whole)?;
-            ran
-        })();
-        let (item, words) = match ran {
-            Ok((Fixed::Failed, ran)) => (Item::Fixed(Fixed::Failed), ran.said),
-            Ok((_, ran)) => (Item::Unshared, ran.said),
-            Err(e) => (Item::Failed(said(&e)), String::new()),
-        };
-        tell(Event::Ended(index, item, words));
-    }
-    Ok(())
-}
-
-/// What the slot's partition `base` holds, looked at through a mapping of
-/// its own.
-fn filesystem_of(slot: Slot, base: &str) -> Result<Option<String>> {
-    let whole = gorp_vab::map_whole(slot, base, WORK_MAPPING, true)?;
-    let held = probe::filesystem(&whole.device);
-    gorp_vab::unmap_whole(&whole)?;
-    held
-}
-
-/// e2fsck as it runs once the slot's partitions are let go: the recovery's
-/// own as it is, or the installed system's, copied out of it.
-fn e2fsck(slot: Slot) -> Result<tools::Tool, Stop> {
-    match tools::find(fsck::E2FSCK) {
-        Ok(own) if own.libraries.is_empty() => Ok(own),
-        _ => copy_e2fsck(slot),
-    }
-}
-
-/// Copy e2fsck and its own libraries out of the installed system, mounted
-/// for the moment, to where they run from once the system is let go.
-fn copy_e2fsck(slot: Slot) -> Result<tools::Tool, Stop> {
-    let copied = (|| -> Result<Result<tools::Tool, Stop>> {
-        gorp_vab::mount_one(slot, tools::SYSTEM)?;
-        let found = tools::find(fsck::E2FSCK);
-        let copied = match &found {
-            Ok(tool) => copy_with_libraries(&tool.program),
-            Err(_) => Ok(PathBuf::new()),
-        };
-        gorp_vab::unmount_one(slot, tools::SYSTEM)?;
-        let program = copied?;
-        Ok(match found {
-            Ok(_) => Ok(tools::Tool { program, libraries: vec![E2FSCK_COPY.into(), tools::RECOVERY_LIB64.into()] }),
-            Err(tools::Missing::Unmounted(base)) => Err(Stop::Unmounted(base)),
-            Err(tools::Missing::Absent(name)) => Err(Stop::Failed(format!("the installed system has no {name}"))),
-        })
-    })();
-    copied.unwrap_or_else(|e| Err(Stop::Failed(said(&e))))
-}
-
-/// Copy `program` and the installed system's ext2 libraries into
-/// [`E2FSCK_COPY`], and give where the program is now.
-fn copy_with_libraries(program: &Path) -> Result<PathBuf> {
-    let dir = Path::new(E2FSCK_COPY);
-    std::fs::create_dir_all(dir).with_context(|| format!("make {E2FSCK_COPY}"))?;
-    let name = program.file_name().with_context(|| format!("{} names no program", program.display()))?;
-    let copy = dir.join(name);
-    std::fs::copy(program, &copy).with_context(|| format!("copy {} to {}", program.display(), copy.display()))?;
-    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).with_context(|| format!("make {} runnable", copy.display()))?;
-    for entry in std::fs::read_dir(tools::SYSTEM_LIB64).with_context(|| format!("read {}", tools::SYSTEM_LIB64))? {
-        let library = entry.with_context(|| format!("read {}", tools::SYSTEM_LIB64))?.path();
-        let own = library.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(EXT2_LIBRARIES) && n.ends_with(".so"));
-        if own {
-            let to = dir.join(library.file_name().expect("listed with a name"));
-            std::fs::copy(&library, &to).with_context(|| format!("copy {} to {}", library.display(), to.display()))?;
-        }
-    }
-    Ok(copy)
-}
-
 /// Check the whole of the filesystem a partition holds, found as it is
 /// reached, and fix what is wrong, telling what the program said. The data
 /// partition is closed first and reached through a mapping of its own,
 /// which goes again once the work is done; another partition is unmounted
 /// for it and mounted again read-only after.
-fn repair(part: Part, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
+fn repair(part: Part, tell: &mut dyn FnMut(Event)) {
     tell(Event::Listed(vec![name(&part)]));
     tell(Event::At(0));
     let done = reach(&part, |device| {
@@ -271,11 +97,10 @@ fn repair(part: Part, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
     });
     let (item, words) = done.unwrap_or_else(|e| (Item::Failed(said(&e)), String::new()));
     tell(Event::Ended(0, item, words));
-    Ok(())
 }
 
 /// Make the partition afresh as `filesystem`, with nothing mounted from it.
-fn remake(part: Part, filesystem: &str, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
+fn remake(part: Part, filesystem: &str, tell: &mut dyn FnMut(Event)) {
     tell(Event::Listed(vec![name(&part)]));
     tell(Event::At(0));
     let made = match &part {
@@ -288,7 +113,6 @@ fn remake(part: Part, filesystem: &str, tell: &mut dyn FnMut(Event)) -> Result<(
         Err(e) => Item::Failed(said(&e)),
     };
     tell(Event::Ended(0, item, String::new()));
-    Ok(())
 }
 
 /// The partition's name, as the pages list it.
@@ -329,6 +153,7 @@ fn reach<T>(part: &Part, work: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gorp_block::erase;
 
     #[test]
     fn on_the_phone_a_partition_of_the_table_is_repaired_and_mounted_again_read_only() {
@@ -356,7 +181,7 @@ mod tests {
         };
 
         let mut told = Vec::new();
-        assert_eq!(repair(Part::Entry(entry), &mut |event| told.push(event)), Ok(()));
+        repair(Part::Entry(entry), &mut |event| told.push(event));
 
         let [Event::Listed(names), Event::At(0), Event::Ended(0, item, said)] = &told[..] else {
             panic!("told {} events", told.len())

@@ -16,9 +16,6 @@ pub enum Source {
     File(Place),
     /// A file opened in the file manager; `drive` for one on the USB drive.
     Opened { drive: bool },
-    /// A package on the phone the system asked to be installed before the
-    /// recovery started; `security` for a security update.
-    Asked { security: bool },
     /// The computer, with `adb rescue`.
     Rescue,
 }
@@ -35,54 +32,20 @@ pub struct Asked {
     pub unhandled: Option<String>,
 }
 
-/// Which slots an image goes to, by the slot the phone runs from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pick {
-    Current,
-    Other,
-    Both,
-}
-
-impl Pick {
-    pub const ALL: [Pick; 3] = [Pick::Current, Pick::Other, Pick::Both];
-
-    /// The slots this means on a phone running from `current`.
-    pub fn slots(self, current: Slot) -> Vec<Slot> {
-        match self {
-            Pick::Current => vec![current],
-            Pick::Other => vec![current.other()],
-            Pick::Both => vec![Slot::A, Slot::B],
-        }
-    }
-}
-
 /// Where installing stands, as the installer last told.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Install {
     /// No installer runs.
     #[default]
     Idle,
-    /// USB is being set up for sideload or rescue, or the package the
-    /// system asked for is looked for.
+    /// USB is being set up for sideload or rescue.
     Starting,
-    /// The package the system asked for is in the data partition, which is
-    /// being opened.
-    Opening,
-    /// It is in the own files of this user, which wait on their screen
-    /// lock.
-    Locked(u32),
     Waiting,
     /// The package of `size` bytes is looked at; a zip's signature is
     /// checked, once the installer tells how far.
     Checking { size: u64, stage: Option<Stage> },
     /// An image waits to be told where it goes.
     Choosing(Choice),
-    /// An update waits for the user to agree: the version it brings, and
-    /// whether all user data is erased after it.
-    Confirming { version: Option<String>, wipe: bool },
-    /// `overwriting` says whether the update writes over the running
-    /// system.
-    Updating { version: Option<String>, stage: Option<Stage>, overwriting: bool },
     Flashing { partition: &'static str, stage: Option<Stage> },
     /// A zip with an install script waits for the user to agree to run it.
     ConfirmingScript,
@@ -103,8 +66,6 @@ pub enum Install {
 /// What a failed install may have left broken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Damage {
-    /// The update had begun writing over the running system.
-    System,
     /// The image had begun going into this partition.
     Partition(&'static str),
     /// The install script had begun to run, and may have written to any
@@ -121,35 +82,9 @@ pub struct Choice {
     pub partitions: Vec<&'static str>,
     /// Which of them is chosen.
     pub partition: usize,
-    pub pick: Pick,
 }
 
 impl App {
-    /// The system asked for the package at `name` to be installed before
-    /// the recovery started: the installing page opens over the home page,
-    /// looking for it. `security` for a security update.
-    pub fn start_asked(&mut self, security: bool, name: String) {
-        self.begin_install(Install::Starting, Source::Asked { security }, Some(name));
-        self.open(Screen::Installing);
-    }
-
-    /// The package the system asked for is in the data partition, which is
-    /// being opened for it.
-    pub fn asked_opening(&mut self) {
-        self.state.install = Install::Opening;
-        self.state.data = Data::Opening;
-        self.refresh();
-    }
-
-    /// The package the system asked for is in the own files of `user`,
-    /// which wait on their screen lock: the page says to decrypt them, and
-    /// lights for it.
-    pub fn asked_locked(&mut self, user: u32, now: u64) {
-        self.state.install = Install::Locked(user);
-        self.wake(now);
-        self.refresh();
-    }
-
     /// The system asked for rescue before the recovery started: the
     /// installing page opens over the home page, already waiting for the
     /// computer.
@@ -201,9 +136,8 @@ impl App {
     }
 
     /// Hear from the installer. Once the installing page is left, only its
-    /// end matters. An image waiting for its partition, an update or a
-    /// script waiting to be agreed to, and the end light a dark panel: all
-    /// want the user.
+    /// end matters. An image waiting for its partition, a script waiting to
+    /// be agreed to, and the end light a dark panel: all want the user.
     pub fn install(&mut self, ev: Event, now: u64) {
         if self.state.install == Install::Ending {
             if matches!(ev, Event::Finished(_)) {
@@ -216,22 +150,15 @@ impl App {
         if matches!(ev, Event::Wipe | Event::Reboot(_)) {
             return;
         }
-        if matches!(ev, Event::Image { .. } | Event::Ready { .. } | Event::Script | Event::Done(_) | Event::Finished(_)) {
+        if matches!(ev, Event::Image { .. } | Event::Script | Event::Done(_) | Event::Finished(_)) {
             self.wake(now);
         }
         let install = &mut self.state.install;
         match ev {
             Event::Waiting => *install = Install::Waiting,
             Event::Checking { size } => *install = Install::Checking { size, stage: None },
-            Event::Ready { version, wipe } => *install = Install::Confirming { version, wipe },
-            Event::Installing { version } => *install = Install::Updating { version, stage: None, overwriting: false },
-            Event::Overwriting => {
-                if let Install::Updating { overwriting, .. } = install {
-                    *overwriting = true;
-                }
-            }
             Event::Image { kind, size, partitions } => {
-                *install = Install::Choosing(Choice { kind, size, partitions, partition: 0, pick: Pick::Current })
+                *install = Install::Choosing(Choice { kind, size, partitions, partition: 0 })
             }
             Event::Script => *install = Install::ConfirmingScript,
             Event::Running => {
@@ -247,7 +174,6 @@ impl App {
             }
             Event::Progress(stage) => match install {
                 Install::Checking { stage: shown, .. }
-                | Install::Updating { stage: shown, .. }
                 | Install::Flashing { stage: shown, .. }
                 | Install::Scripting { stage: shown, .. } => *shown = Some(stage),
                 _ => {}
@@ -256,7 +182,6 @@ impl App {
             Event::Wipe | Event::Reboot(_) => unreachable!("the runtime carries out what rescue asks of it"),
             Event::Done(outcome) | Event::Finished(outcome) => {
                 let damage = match (&outcome, &*install) {
-                    (Outcome::Failed(_), Install::Updating { overwriting: true, .. }) => Some(Damage::System),
                     (Outcome::Failed(_), Install::Flashing { partition, stage: Some(Stage::Flashing { done, .. }) }) if *done > 0 => {
                         Some(Damage::Partition(partition))
                     }
@@ -308,7 +233,8 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::testing::*;
-    use gorp_install::Failure;
+    use gorp_install::{Failure, Refusal};
+    use gorp_vab::Slot;
 
     #[test]
     fn leaving_while_waiting_cancels_and_the_end_clears_it() {
@@ -341,14 +267,11 @@ mod tests {
         // The image lit the panel, so the user looks and taps past the wake
         // guard.
         tap_at(&mut app, &f, &i, Action::FlashPartition(1), 1000);
-        // A phone without slots has one place the image can go, so no
-        // slot picker shows.
-        assert!(app.frame(&f, &i).hits.iter().all(|h| !matches!(h.action, Action::FlashSlots(_))));
         let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Confirm(Confirm::Flash)).unwrap().rect;
         let y = track.centre().1 - app.top().1;
         app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 1000);
         app.touch(Touch::Move(track.x + track.w, y), &f, 1000);
-        assert_eq!(app.touch(Touch::Up, &f, 1000), vec![Effect::Flash { partition: "boot", pick: Pick::Current }]);
+        assert_eq!(app.touch(Touch::Up, &f, 1000), vec![Effect::Flash { partition: "boot" }]);
         assert_eq!(app.state.install, Install::Flashing { partition: "boot", stage: None });
         app.install(Event::Progress(Stage::Flashing { done: 10, total: 40 }), 1000);
         assert_eq!(app.state.install, Install::Flashing { partition: "boot", stage: Some(Stage::Flashing { done: 10, total: 40 }) });
@@ -363,42 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn an_update_shows_its_steps_and_cannot_be_left() {
-        let (f, i) = (fonts(), info());
-        let mut app = sideloading(&f, &i);
-        app.install(Event::Checking { size: 7_103_043_868 }, 0);
-        app.install(Event::Installing { version: Some("G9980ZHSGHZB1".into()) }, 0);
-        app.install(Event::Overwriting, 0);
-        app.install(Event::Progress(Stage::Writing { done: 1 << 30, total: 7 << 30 }), 0);
-        assert!(matches!(app.state.install, Install::Updating { overwriting: true, stage: Some(_), .. }));
-        let shown = app.frame(&f, &i).hits.len();
-        assert_eq!(shown, 0, "nothing on the page to tap while installing");
-        app.key(Key::Back, 0);
-        assert_eq!(app.screen(), Screen::Installing);
-        assert_eq!(app.deadline(0), Some(TOAST_MS), "it says why");
-        app.install(Event::Finished(Outcome::Failed(Failure::Engine(9))), 0);
-        assert!(matches!(app.state.install, Install::Finished { damage: Some(Damage::System), .. }));
-        // Sending again starts over on the same page, past the wake guard.
-        assert_eq!(tap_at(&mut app, &f, &i, Action::Sideload, 1000), vec![Effect::Sideload]);
-        assert_eq!(app.state.install, Install::Starting);
-        assert_eq!(app.screen(), Screen::Installing);
-    }
-
-    #[test]
-    fn a_refused_package_or_an_update_that_kept_the_system_broke_nothing() {
-        let (f, i) = (fonts(), info());
-        let mut app = sideloading(&f, &i);
-        app.install(Event::Checking { size: 10 }, 0);
-        app.install(Event::Finished(Outcome::Refused(Refusal::Unknown)), 0);
-        assert_eq!(app.state.install, Install::Finished { outcome: Outcome::Refused(Refusal::Unknown), damage: None });
-        tap_at(&mut app, &f, &i, Action::Sideload, 1000);
-        app.install(Event::Waiting, 1000);
-        app.install(Event::Installing { version: None }, 1000);
-        app.install(Event::Finished(Outcome::Failed(Failure::Engine(21))), 1000);
-        assert!(matches!(app.state.install, Install::Finished { damage: None, .. }));
-    }
-
-    #[test]
     fn an_image_that_failed_part_way_names_its_partition() {
         let (f, i) = (fonts(), info());
         let mut app = sideloading(&f, &i);
@@ -410,27 +297,16 @@ mod tests {
     }
 
     #[test]
-    fn an_update_that_erases_all_user_data_waits_to_be_agreed_to() {
+    fn a_refused_package_broke_nothing() {
         let (f, i) = (fonts(), info());
         let mut app = sideloading(&f, &i);
-        app.install(Event::Checking { size: 7_103_043_868 }, 0);
-        app.install(Event::Ready { version: Some("G9980ZHSGHZB1".into()), wipe: true }, 0);
-        assert_eq!(app.state.install, Install::Confirming { version: Some("G9980ZHSGHZB1".into()), wipe: true });
-        // The question lit the panel, so the user swipes past the wake guard.
-        let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Confirm(Confirm::InstallWipe)).unwrap().rect;
-        let y = track.centre().1 - app.top().1;
-        app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 1000);
-        app.touch(Touch::Move(track.x + track.w, y), &f, 1000);
-        assert_eq!(app.touch(Touch::Up, &f, 1000), vec![Effect::Install]);
-        assert_eq!(app.state.install, Install::Updating { version: Some("G9980ZHSGHZB1".into()), stage: None, overwriting: false });
-        app.key(Key::Back, 1000);
-        assert_eq!(app.screen(), Screen::Installing, "an update being written keeps the page");
-
-        let mut app = sideloading(&f, &i);
-        app.install(Event::Ready { version: None, wipe: true }, 0);
-        assert_eq!(app.key(Key::Back, 1000), vec![Effect::Cancel], "turning it down cancels before anything is written");
-        assert_eq!(app.state.install, Install::Ending);
-        assert_eq!(app.screen(), Screen::Install);
+        app.install(Event::Checking { size: 10 }, 0);
+        app.install(Event::Finished(Outcome::Refused(Refusal::Unknown)), 0);
+        assert_eq!(app.state.install, Install::Finished { outcome: Outcome::Refused(Refusal::Unknown), damage: None });
+        tap_at(&mut app, &f, &i, Action::Sideload, 1000);
+        app.install(Event::Waiting, 1000);
+        app.install(Event::Finished(Outcome::Failed(Failure::Disconnected)), 1000);
+        assert!(matches!(app.state.install, Install::Finished { damage: None, .. }));
     }
 
     #[test]
@@ -571,11 +447,12 @@ mod tests {
         assert_eq!(app.state.reflash, None, "sending again starts afresh");
 
         app.install(Event::Waiting, 1000);
-        app.install(Event::Installing { version: None }, 1000);
+        app.install(Event::Script, 1000);
+        app.install(Event::Running, 1000);
         app.install(Event::Progress(Stage::Reflashing { done: 1, total: 2 }), 1000);
-        assert!(matches!(app.state.install, Install::Updating { stage: Some(Stage::Reflashing { .. }), .. }), "an update writes it back too");
+        assert!(matches!(app.state.install, Install::Scripting { stage: Some(Stage::Reflashing { .. }), .. }), "a script writes it back too");
         app.install(Event::Reflashed(Reflash::Written(vec![Slot::A])), 1000);
-        app.install(Event::Finished(Outcome::Installed { slot: Slot::A, wipe: false }), 1000);
+        app.install(Event::Finished(Outcome::Ran { wipe_cache: false }), 1000);
         assert_eq!(app.state.reflash, Some(Reflash::Written(vec![Slot::A])));
     }
 
@@ -590,23 +467,6 @@ mod tests {
     }
 
     #[test]
-    fn an_update_the_system_asked_for_waits_for_the_files_that_hold_it() {
-        let (f, i) = (fonts(), info());
-        let mut app = App::new(Screen::Home, W, H, PPD);
-        app.start_asked(false, "/sdcard/update.zip".into());
-        assert_eq!((app.screen(), app.state.source), (Screen::Installing, Source::Asked { security: false }));
-        app.asked_opening();
-        app.key(Key::Back, 0);
-        assert_eq!((app.screen(), toast(&app)), (Screen::Installing, Some("正在打开 data 分区，请稍后再试")));
-        app.asked_locked(0, 0);
-        assert_eq!(app.state.install, Install::Locked(0));
-        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == Action::Open(Screen::Decrypt)));
-        assert_eq!(app.key(Key::Back, 5000), vec![Effect::Cancel], "leaving gives the update up");
-        app.install(Event::Finished(Outcome::Cancelled), 5000);
-        assert_eq!(app.state.install, Install::Idle);
-    }
-
-    #[test]
     fn rescue_stays_for_one_command_after_another_until_its_page_is_left() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);
@@ -614,7 +474,7 @@ mod tests {
         assert_eq!((app.screen(), app.state.source), (Screen::Installing, Source::Rescue));
         app.install(Event::Waiting, 0);
         app.install(Event::Checking { size: 4096 }, 0);
-        app.install(Event::Done(Outcome::Installed { slot: Slot::B, wipe: false }), 0);
+        app.install(Event::Done(Outcome::Flashed { partition: "boot", slots: vec![Slot::B] }), 0);
         assert!(matches!(app.state.install, Install::Finished { .. }));
         app.rescue_wiping();
         app.key(Key::Back, 5000);

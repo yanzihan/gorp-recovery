@@ -4,7 +4,6 @@ use crate::filework;
 use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
-use crate::merge;
 use crate::partwork;
 use crate::pty;
 use crate::readings::{Reading, Readings};
@@ -18,7 +17,6 @@ use gorp_block::fsck::Fixed;
 use gorp_block::{fstab, mount, probe};
 use gorp_config::{DeviceConfig, Service};
 use gorp_crypto::data::{Closed, Opened};
-use gorp_install::asked::{self, Needs};
 use gorp_install::{Detach, Installer, Options};
 use gorp_sys::bcb::{self, Work, REFORMATS};
 use gorp_sys::control::{Control, Request};
@@ -31,13 +29,12 @@ use gorp_sys::sleep::{Sleeper, Slept};
 use gorp_sys::uevent;
 use gorp_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, Effect, EraseStop, FileKind, FileOp, FileRow, FileTask,
-    FsAction, FsRow, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place, RenameRefused, Screen, Shot,
+    FsAction, FsRow, Held, ItemEnd, JobEnd, Keys, MountFailure, Part, PartKind, Place, RenameRefused, Screen, Shot,
     GorpEnd, GorpStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, INSTALL_UNFINISHED, USB_DRIVE,
 };
 use gorp_ui::settings::Keeper;
 use gorp_ui::surface::kms::KmsSurface;
 use gorp_ui::{Canvas, Fonts, Lang, Surface};
-use gorp_vab::{Merge, Standing};
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::io::Write;
@@ -354,9 +351,8 @@ fn in_place(place: Place, path: &str) -> PathBuf {
 
 /// Save the logs chosen into a folder of their own in `into`, named by when
 /// they were saved in the zone the settings chose: the recovery's own, with
-/// what update_engine wrote while it last installed an update and what the
-/// last install script wrote, and the kernel's. Each file is owned as a
-/// copy into the folder would be. Gives the folder.
+/// what the last install script wrote, and the kernel's. Each file is owned
+/// as a copy into the folder would be. Gives the folder.
 fn export_logs(recovery: bool, kernel: bool, into: &Path, zone: usize) -> Result<PathBuf> {
     let there = into.ancestors().find(|p| p.exists()).context("the root is always there")?;
     let ownership = ownership(there)?;
@@ -370,12 +366,11 @@ fn export_logs(recovery: bool, kernel: bool, into: &Path, zone: usize) -> Result
     };
     if recovery {
         save("recovery.log", &fs::read(gorp_sys::LOG).with_context(|| format!("read {}", gorp_sys::LOG))?)?;
-        for (name, path) in [("update_engine.log", gorp_install::ENGINE_LOG), ("install-script.log", gorp_install::SCRIPT_LOG)] {
-            match fs::read(path) {
-                Ok(log) => save(name, &log)?,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e).with_context(|| format!("read {path}")),
-            }
+        let path = gorp_install::SCRIPT_LOG;
+        match fs::read(path) {
+            Ok(log) => save("install-script.log", &log)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("read {path}")),
         }
     }
     if kernel {
@@ -512,7 +507,6 @@ fn backup_end(end: backup::End) -> BackupEnd {
         backup::End::Stopped => BackupEnd::Stopped,
         backup::End::Refused(refusal) => BackupEnd::Refused(match refusal {
             backup::Refusal::Room { needed, free } => BackupRefusal::Room { needed, free },
-            backup::Refusal::Update(state) => BackupRefusal::Update(state),
             backup::Refusal::OtherPhone(device) => BackupRefusal::OtherPhone(device),
             backup::Refusal::Resized(name) => BackupRefusal::Resized(name),
             backup::Refusal::DataReset => BackupRefusal::DataReset,
@@ -647,7 +641,6 @@ fn step(choice: Wipe) -> Step {
 /// How erasing stopped, as its page tells it.
 fn erase_stop(stop: wipe::Stop) -> EraseStop {
     match stop {
-        wipe::Stop::Refused(wipe::Refusal::Update(hold)) => EraseStop::Update(hold),
         wipe::Stop::Refused(wipe::Refusal::NotRebuilt) => EraseStop::NotRebuilt,
         wipe::Stop::Refused(wipe::Refusal::NoCache) => EraseStop::NoCache,
         wipe::Stop::Closed(why) => EraseStop::Closed(why),
@@ -701,37 +694,6 @@ fn parts_wipe(app: &mut App, steps: Vec<Step>, logs: &[String], asked: bool, ref
     }
 }
 
-/// The reasons the bootloader gives for a start that followed the kernel
-/// stopping, as Android's own recovery lists them; it does not start an
-/// install the system asked for before such a start.
-const PANICS: [&str; 2] = ["kernel_panic", "Panic"];
-
-/// Whether the phone came to the recovery after its kernel stopped.
-pub fn panicked() -> bool {
-    gorp_sys::prop("ro.boot.bootreason").is_some_and(|reason| PANICS.iter().any(|p| p.eq_ignore_ascii_case(&reason)))
-}
-
-/// An install the system asked for that waits for the data partition to
-/// open, or for the user whose own files hold the package to unlock them.
-struct Pending {
-    package: asked::Asked,
-    needs: Needs,
-    retry: bool,
-}
-
-/// Start installing the package the system asked for.
-fn install_asked(programs: &[Service], app: &App, pending: Pending) -> Result<Installer> {
-    if pending.needs == Needs::Cache {
-        let cache = wipe::cache()?.context("the phone has no cache partition")?;
-        let at = Path::new(&cache.mount_point);
-        if !mount::is_mount_point(at)? {
-            fs::create_dir_all(at).with_context(|| format!("make {}", at.display()))?;
-            mount::mount_ro(Path::new(&fstab::device(&cache)?), at)?;
-        }
-    }
-    Installer::asked(pending.package, pending.retry, detach(programs.to_vec()), install_options(app))
-}
-
 /// Where a reboot rescue asked for goes: the target, and whether it is
 /// rescue again, which the recovery is told in misc.
 fn rescue_target(target: &str) -> (Target, bool) {
@@ -748,24 +710,12 @@ fn rescue_target(target: &str) -> (Target, bool) {
 /// How a partition's work ended, as its page tells it.
 fn item_end(item: partwork::Item) -> ItemEnd {
     match item {
-        partwork::Item::Erased => ItemEnd::Erased,
-        partwork::Item::Unshared => ItemEnd::Unshared,
-        partwork::Item::NotShared(filesystem) => ItemEnd::NotShared(filesystem),
         partwork::Item::Fixed(Fixed::Clean) => ItemEnd::Clean,
         partwork::Item::Fixed(Fixed::Fixed) => ItemEnd::Fixed,
         partwork::Item::Made => ItemEnd::Made,
         // What the program said shows below.
         partwork::Item::Fixed(Fixed::Failed) => ItemEnd::Failed(None),
         partwork::Item::Failed(why) => ItemEnd::Failed(Some(why)),
-    }
-}
-
-/// Why work on whole partitions stopped, as its page tells it.
-fn part_stop(stop: partwork::Stop) -> PartStop {
-    match stop {
-        partwork::Stop::Refused(refusal) => PartStop::Refused(refusal),
-        partwork::Stop::Unmounted(base) => PartStop::Unmounted(base),
-        partwork::Stop::Failed(why) => PartStop::Failed(why),
     }
 }
 
@@ -965,34 +915,7 @@ fn read_mounts(services: &[Service]) -> Result<Vec<gorp_ui::app::MountRow>> {
     Ok(rows)
 }
 
-/// What the phone's boot control holds of the slots, or why it cannot be
-/// asked.
-fn read_slots() -> Result<gorp_vab::BootSlots, String> {
-    let read = || -> Result<gorp_vab::BootSlots> {
-        let (binder, hardware) = (gorp_binder::driver::Binder::open()?, gorp_binder::driver::Binder::hardware()?);
-        let control = gorp_vab::boot::BootControl::open(&binder, &hardware)?;
-        control.slots()
-    };
-    read().map_err(|e| format!("{e:#}"))
-}
-
-/// Have the bootloader start `slot` next and give what the boot control
-/// holds of the slots then, unless an update is in flight: it set the
-/// slot it needs itself.
-fn set_slot(slot: gorp_vab::Slot) -> Result<gorp_vab::BootSlots, String> {
-    let set = || -> Result<gorp_vab::BootSlots> {
-        let state = gorp_vab::snapshot_state()?;
-        ensure!(state == gorp_vab::SnapshotState::None, "an update is in flight ({state:?}), and it set the slot it needs");
-        let (binder, hardware) = (gorp_binder::driver::Binder::open()?, gorp_binder::driver::Binder::hardware()?);
-        let control = gorp_vab::boot::BootControl::open(&binder, &hardware)?;
-        control.set_active(slot)?;
-        gorp_sys::kmsg(&format!("slot {} starts next", slot.letter()))?;
-        control.slots()
-    };
-    set().map_err(|e| format!("{e:#}"))
-}
-
-/// What has to happen before an update writes over the installed system's
+/// What has to happen before an install writes over the installed system's
 /// partitions: the booted slot's partitions come off, and whatever runs
 /// from them is stopped. Pinning the programs' files in memory, as the
 /// services page does, keeps those files open in this process and with
@@ -1137,9 +1060,6 @@ struct Pages<'a> {
     leave: Target,
     leave_at: Option<u64>,
     installer: Option<Installer>,
-    /// The install the system asked for, until the data partition it is in
-    /// opens, or the user whose own files hold it unlocks them.
-    pending: Option<Pending>,
     /// Where rescue asked the phone to leave for, once it lets USB go.
     rescue_leaves: Option<(Target, bool)>,
     eraser: Option<Eraser>,
@@ -1165,10 +1085,6 @@ struct Pages<'a> {
     relabeler: Option<filework::Worker>,
     /// Backing up or restoring under way.
     backuper: Option<backup::Worker>,
-    /// An update's merge followed: one the recovery found under way, which
-    /// the kernel took up again as the snapshots were mapped, or one started
-    /// on the update page.
-    merger: Option<merge::Merger>,
     /// The DNS servers the network joined gave, for looking names up.
     servers: Servers,
     /// The WLAN, on a phone whose driver the recovery brings up.
@@ -1233,15 +1149,7 @@ impl<'a> Pages<'a> {
             Work::Fastboot => Screen::Fastboot,
             Work::PromptWipeData => Screen::CantStart,
             Work::Unsupported(_) => Screen::Unhandled,
-            Work::Menu
-            | Work::Exit
-            | Work::Update(_)
-            | Work::WipeData { .. }
-            | Work::WipeCache { .. }
-            | Work::WipeAb { .. }
-            | Work::Sideload { .. }
-            | Work::Rescue
-            | Work::UnshareBlocks => start,
+            Work::Menu | Work::Exit | Work::WipeData { .. } | Work::WipeCache { .. } | Work::Sideload { .. } | Work::Rescue => start,
         };
         let mut app = App::new(first, w, h, cfg.display.density as f32 / 160.0);
         app.set_screen_corners(cfg.display.corner_radius as f32);
@@ -1269,11 +1177,6 @@ impl<'a> Pages<'a> {
             if app.state.language_chosen { "the language chosen" } else { "with none chosen" },
             locale.unwrap_or("none")
         ))?;
-        // The home page tells of a restart into the slot the system does not
-        // run from now: an update or a switch left for the next boot.
-        if info.slot.is_some() {
-            app.set_boot_slots(read_slots());
-        }
         app.set_asked(asked(&request));
         let screen = Canvas::new(w, h);
         // A page sliding over another draws on three screens' worth of canvas
@@ -1355,7 +1258,6 @@ impl<'a> Pages<'a> {
             leave_at: None,
             request,
             installer: None,
-            pending: None,
             rescue_leaves: None,
             eraser: None,
             erase_had_data: false,
@@ -1367,7 +1269,6 @@ impl<'a> Pages<'a> {
             worker: None,
             relabeler: None,
             backuper: None,
-            merger: None,
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
             wlan_on,
@@ -1405,39 +1306,6 @@ impl<'a> Pages<'a> {
                 self.installer = Some(Installer::rescue(detach(self.programs.to_vec()), install_options(&self.app))?);
                 self.sideloading = true;
             }
-            Work::Update(update) => {
-                self.app.start_asked(update.security, update.package.clone());
-                let retry = update.retry > 0;
-                if !retry && panicked() {
-                    gorp_sys::kmsg("the phone came here after its kernel stopped, so the update asked for is not installed")?;
-                    self.app.install(gorp_install::Event::Finished(gorp_install::Outcome::Refused(gorp_install::Refusal::Panicked)), monotonic_ms());
-                    bcb::clear(&self.misc)?;
-                    self.kept = false;
-                } else {
-                    let (package, needs) = asked::locate(&update.package, self.app.state.cache_partition);
-                    gorp_sys::kmsg(&format!("the update asked for is {package:?}, which needs {needs:?}"))?;
-                    let wanted = Pending { package, needs, retry };
-                    match needs {
-                        Needs::Data | Needs::User(_) => {
-                            self.app.asked_opening();
-                            self.decryptor = Some(Decryptor::start(decrypt::Job::Open)?);
-                            self.pending = Some(wanted);
-                        }
-                        Needs::Nothing | Needs::Cache => self.installer = Some(install_asked(self.programs, &self.app, wanted)?),
-                    }
-                }
-            }
-            Work::WipeAb { package_size } => {
-                self.app.part_work_started(PartKind::Disable, true);
-                self.part_worker = Some(partwork::Worker::start(partwork::Task::Disable { package_size: *package_size })?);
-            }
-            Work::UnshareBlocks => {
-                // Snapshots are a thing of A/B updates; a phone without
-                // slots has none to unshare, and asking is harmless.
-                let slot = gorp_vab::booted_slot()?;
-                self.app.part_work_started(PartKind::Unshare, true);
-                self.part_worker = Some(partwork::Worker::start(partwork::Task::Unshare { slot })?);
-            }
             Work::Menu | Work::Exit | Work::Fastboot | Work::PromptWipeData | Work::Unsupported(_) => {}
         }
         // The port came up with adb alone; at rest it offers file transfer
@@ -1449,14 +1317,6 @@ impl<'a> Pages<'a> {
         {
             gorp_sys::kmsg(&format!("the port did not take file transfer: {e:#}"))?;
             self.app.report(&format!("{e:#}"), monotonic_ms());
-        }
-        if let Some(slot) = self.info.slot {
-            let standing = gorp_vab::standing(slot)?;
-            if matches!(standing, Standing::Merging(_)) && gorp_vab::snapshots_mapped(slot)? {
-                gorp_sys::kmsg("the update's merge goes on")?;
-                self.merger = Some(merge::Merger::start(slot, false)?);
-            }
-            self.app.set_update(standing);
         }
         // The WLAN starts off. Without the bundle of the vendor interface's
         // libraries the supplicant does not start, and the WLAN page says why.
@@ -1531,7 +1391,6 @@ impl<'a> Pages<'a> {
         self.relabel_told(now);
         self.parts_told(now)?;
         self.backup_told(now);
-        self.merge_told(now)?;
         self.wlan_told()?;
         self.keep_settings(now)?;
         self.gorp_told(now)?;
@@ -1719,9 +1578,6 @@ impl<'a> Pages<'a> {
         if let Some(b) = &self.backuper {
             fds.push(b.fd());
         }
-        if let Some(m) = &self.merger {
-            fds.push(m.fd());
-        }
         if let Some(d) = &self.decryptor {
             fds.push(d.fd());
         }
@@ -1752,7 +1608,6 @@ impl<'a> Pages<'a> {
             || self.worker.is_some()
             || self.relabeler.is_some()
             || self.backuper.is_some()
-            || self.merger.is_some()
             || self.decryptor.is_some()
             || self.part_worker.is_some()
             || self.gorp_checker.is_some()
@@ -1800,8 +1655,6 @@ impl Pages<'_> {
         let told = self.installer.as_ref().map(Installer::events).unwrap_or_default();
         for ev in told {
             let finished = matches!(ev, Told::Finished(_));
-            let installed = matches!(ev, Told::Finished(Outcome::Installed { .. } | Outcome::Ran { .. }));
-            let wipe_after = matches!(ev, Told::Finished(Outcome::Installed { wipe: true, .. }));
             let script_cache = matches!(ev, Told::Finished(Outcome::Ran { wipe_cache: true, .. }));
             eprintln!("install {ev:?}");
             match &ev {
@@ -1830,22 +1683,17 @@ impl Pages<'_> {
                 // sideload asked to leaves on its own after it, and an
                 // update that went in does, once what the package or the
                 // request asked to be erased is.
-                if matches!(self.request.work, Work::Sideload { .. } | Work::Update(_) | Work::Rescue) {
+                if matches!(self.request.work, Work::Sideload { .. } | Work::Rescue) {
                     self.done_with_request()?;
                 }
                 let (leaves, cache_after) = match &self.request.work {
                     Work::Sideload { auto_reboot } => (*auto_reboot, script_cache),
-                    Work::Update(update) => (installed, script_cache || (installed && update.wipe_cache)),
                     _ => (false, script_cache),
                 };
                 if cache_after && !self.app.state.cache_partition {
                     gorp_sys::kmsg("the install asked for the cache partition to be erased, and the phone has none")?;
                 }
-                if wipe_after {
-                    ensure!(self.eraser.is_none(), "erasing is under way already");
-                    self.eraser = Some(factory_reset(&mut self.app, false, false, None)?);
-                    self.erase_leaves = leaves;
-                } else if cache_after && self.app.state.cache_partition {
+                if cache_after && self.app.state.cache_partition {
                     ensure!(self.eraser.is_none(), "erasing is under way already");
                     self.eraser = Some(parts_wipe(&mut self.app, vec![Step::Cache], &self.cfg.wipe.logs, false, None)?);
                     self.erase_leaves = leaves;
@@ -1999,26 +1847,15 @@ impl Pages<'_> {
                     gorp_sys::kmsg(&format!("partition work: item {index} ended as {item:?}"))?;
                     self.app.part_ended(index, item_end(item), &said);
                 }
-                partwork::Event::Done(done) => {
-                    gorp_sys::kmsg(&format!("partition work ended: {done:?}"))?;
+                partwork::Event::Done => {
+                    gorp_sys::kmsg("partition work ended")?;
                     let work = self.app.state.part_work.as_ref().context("partition work shows on its page")?;
-                    let whole = done.is_ok() && !work.items.iter().any(|(_, s)| matches!(s, ItemState::Ended(ItemEnd::Failed(_))));
                     let data = work.items.iter().any(|(name, _)| name == DATA_PARTITION);
-                    let asked = work.asked;
-                    // What the system asked for is done with either way,
-                    // and the phone leaves on its own once it went
-                    // through every partition.
-                    if asked {
-                        self.done_with_request()?;
-                        if whole {
-                            self.leave_at = Some(now + LEAVE_AFTER_MS);
-                        }
-                    }
                     // Work on the data partition leaves it closed.
                     if data {
                         self.closed.clear();
                     }
-                    self.app.part_work_ended(done.map_err(part_stop), now);
+                    self.app.part_work_ended(now);
                     parted = true;
                 }
             }
@@ -2051,39 +1888,6 @@ impl Pages<'_> {
         }
     }
 
-    /// What the merge followed told.
-    fn merge_told(&mut self, now: u64) -> Result<()> {
-        let Some(m) = &self.merger else { return Ok(()) };
-        let slot = self.info.slot.context("only an A/B phone merges an update")?;
-        for ev in m.events() {
-            match ev {
-                merge::Event::Looked(look) => {
-                    eprintln!("merge {look:?}");
-                    self.app.set_update(match look {
-                        Merge::Going(done) => Standing::Merging(done),
-                        Merge::Done | Merge::NeedsReboot => Standing::Merged,
-                        Merge::Failed(code) => Standing::Failed(code),
-                        Merge::Cancelled | Merge::Idle(_) => gorp_vab::standing(slot)?,
-                    });
-                }
-                merge::Event::Failed(why) => {
-                    gorp_sys::kmsg(&format!("the update did not merge: {why}"))?;
-                    self.app.report(&gorp_ui::fmt::merge_failed(self.app.state.lang, &why), now);
-                    self.app.set_update(gorp_vab::standing(slot)?);
-                }
-            }
-        }
-        // Merged or not, the phone's readings say where the update
-        // stands now.
-        if m.ended() {
-            self.merger = None;
-            self.read_at = Instant::now();
-            read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
-            self.app.refresh();
-        }
-        Ok(())
-    }
-
     /// What the WLAN told; its page scans again now and then while it
     /// shows, as the stock settings do.
     fn wlan_told(&mut self) -> Result<()> {
@@ -2105,12 +1909,11 @@ impl Pages<'_> {
 
     /// Settings changed go into their file a moment after the last change,
     /// while nothing else has /metadata: not in fastboot, whose fastbootd
-    /// may, nor while an install, a merge, erasing, a backup or work on
+    /// may, nor while an install, erasing, a backup or work on
     /// whole partitions is under way.
     fn keep_settings(&mut self, now: u64) -> Result<()> {
         let metadata_busy = self.fastboot
             || self.installer.is_some()
-            || self.merger.is_some()
             || self.eraser.is_some()
             || self.backuper.is_some()
             || self.part_worker.is_some();
@@ -2187,13 +1990,6 @@ impl Pages<'_> {
             }
             decrypt::Ended::Opened(Err(why)) => {
                 gorp_sys::kmsg(&format!("the data partition stays closed: {why}"))?;
-                // The update the system asked for cannot be read, and
-                // is done with.
-                if self.pending.take().is_some() {
-                    let failed = gorp_install::Outcome::Failed(gorp_install::Failure::Unreadable(why.clone()));
-                    self.app.install(gorp_install::Event::Finished(failed), now);
-                    self.done_with_request()?;
-                }
                 self.app.data_failed(why);
             }
             decrypt::Ended::Unlocked(Ok(still)) => {
@@ -2213,18 +2009,6 @@ impl Pages<'_> {
             let why = format!("{e:#}");
             gorp_sys::kmsg(&format!("the screenshots held did not go into the gallery's: {why}"))?;
             self.app.screenshots_not_kept(&why, now);
-        }
-        // The update the system asked for starts once what holds it is
-        // open; until the user whose own files hold it unlocks them,
-        // its page says to.
-        if let Some(wanted) = self.pending.take() {
-            match wanted.needs {
-                Needs::User(user) if self.closed.iter().any(|c| c.user == user) => {
-                    self.app.asked_locked(user, now);
-                    self.pending = Some(wanted);
-                }
-                _ => self.installer = Some(install_asked(self.programs, &self.app, wanted)?),
-            }
         }
         Ok(())
     }
@@ -2386,16 +2170,11 @@ impl Pages<'_> {
                     self.installer = Some(Installer::open(PathBuf::from(path), detach(self.programs.to_vec()), install_options(&self.app))?);
                 }
             }
-            Effect::Flash { partition, pick } => {
-                // A phone without slots writes the plain partition; A is
-                // only a name for it here.
-                let slot = gorp_vab::current_slot()?.unwrap_or(gorp_vab::Slot::A);
-                self.installer.as_ref().context("no installer holds an image")?.flash(partition, pick.slots(slot));
+            Effect::Flash { partition } => {
+                self.installer.as_ref().context("no installer holds an image")?.flash(partition);
             }
-            Effect::Cancel => self.cancel_install(now)?,
+            Effect::Cancel => self.cancel_install()?,
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
-            Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
-            Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
             // The decrypt page shows meanwhile that the work is
             // under way, and takes nothing more until it is done.
             Effect::OpenData => {
@@ -2429,25 +2208,6 @@ impl Pages<'_> {
                 return Ok(self.app.backup_deleted(deleted, now));
             }
             Effect::StopBackup => self.backuper.as_ref().context("there is no backup or restore to stop")?.stop(),
-            Effect::ReadUpdate => {
-                // A phone that is not A/B keeps no other slot to update into:
-                // the page reads and says so instead of ending the recovery.
-                if let Some(slot) = self.info.slot {
-                    // A merge followed tells where it stands itself.
-                    if self.merger.is_none() {
-                        self.app.set_update(gorp_vab::standing(slot)?);
-                    }
-                }
-                // An update in the other slot starts with that slot,
-                // which a system's updater may not have set yet.
-                self.app.set_boot_slots(read_slots());
-            }
-            Effect::Merge => {
-                ensure!(self.merger.is_none(), "the update is being merged already");
-                let slot = self.info.slot.context("only an A/B phone merges an update")?;
-                gorp_sys::kmsg("merging the update, as the update page asked")?;
-                self.merger = Some(merge::Merger::start(slot, true)?);
-            }
             Effect::Wlan(on) => wlan_worker(&self.wlan)?.send(if on { wlan::Command::On } else { wlan::Command::Off }),
             Effect::ScanWlan => {
                 self.scanned_at = Instant::now();
@@ -2620,23 +2380,10 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// Stop waiting for the computer, for where an image goes, or for an
-    /// update to be agreed to.
-    fn cancel_install(&mut self, now: u64) -> Result<()> {
-        match &self.installer {
-            Some(i) => i.cancel()?,
-            // The update the system asked for, waiting on the
-            // lock of the user whose files hold it, is given up
-            // as its page is left, and is done with.
-            None => {
-                ensure!(self.pending.take().is_some(), "no installer to cancel");
-                gorp_sys::kmsg("the update asked for is given up, its page left")?;
-                self.done_with_request()?;
-                let cancelled = gorp_install::Event::Finished(gorp_install::Outcome::Cancelled);
-                self.app.install(cancelled, now);
-            }
-        }
-        Ok(())
+    /// Stop waiting for the computer, for where an image goes, or for a
+    /// script to be agreed to.
+    fn cancel_install(&mut self) -> Result<()> {
+        self.installer.as_ref().context("no installer to cancel")?.cancel()
     }
 
     /// Copy or move `path` into the folder `into`. A name taken where an
@@ -2719,7 +2466,7 @@ impl Pages<'_> {
             FsAction::Remake(filesystem) => (PartKind::Remake(filesystem.clone()), partwork::Task::Remake(part, filesystem)),
         };
         gorp_sys::kmsg(&format!("{kind:?} the filesystem of {name}, as the filesystem page asked"))?;
-        self.app.part_work_started(kind, false);
+        self.app.part_work_started(kind);
         self.part_worker = Some(partwork::Worker::start(task)?);
         Ok(())
     }

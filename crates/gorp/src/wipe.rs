@@ -7,7 +7,6 @@ use gorp_block::{erase, mount};
 use gorp_crypto::data::{self, Opening};
 use gorp_sys::bcb;
 use gorp_sys::worker::Worker;
-use gorp_vab::Hold;
 use std::ffi::CString;
 use std::fs;
 use std::os::fd::RawFd;
@@ -123,8 +122,6 @@ impl Step {
 /// Why erasing does not start.
 #[derive(Debug)]
 pub enum Refusal {
-    /// An update the system has still to finish.
-    Update(Hold),
     /// The system does not make an emptied data partition afresh: the
     /// phone's table does not have it encrypted whole, with its key in
     /// /metadata, and formattable.
@@ -170,9 +167,6 @@ pub struct Plan {
 /// unless `reformat` names the filesystem the system asked for.
 pub fn factory_reset(reformat: Option<String>) -> Result<Plan, Stop> {
     let plan = (|| -> Result<Result<Plan, Refusal>> {
-        if let Some(hold) = update_hold()? {
-            return Ok(Err(Refusal::Update(hold)));
-        }
         let data = first(DATA)?;
         let rebuilt = data.extra("keydirectory").is_some() && data.extras.iter().any(|e| e == "formattable");
         let reformat = match reformat {
@@ -194,23 +188,6 @@ pub fn factory_reset(reformat: Option<String>) -> Result<Plan, Stop> {
         Ok(Err(refusal)) => Err(Stop::Refused(refusal)),
         Err(e) => Err(Stop::Failed(Step::Data, e)),
     }
-}
-
-/// The update that keeps the data partition from being erased, if one does,
-/// as /metadata tells it: mounted already, or mounted read-only to tell. A
-/// /metadata that does not mount keeps track of no update to lose, and
-/// erasing makes it afresh.
-fn update_hold() -> Result<Option<Hold>> {
-    let Some(current) = gorp_vab::current_slot()? else { return Ok(None) };
-    let at = Path::new(METADATA);
-    if !mount::is_mount_point(at)? {
-        let device = fstab::device(&first(METADATA)?)?;
-        if let Err(e) = mount::mount_ro(Path::new(&device), at) {
-            gorp_sys::kmsg(&format!("{METADATA} does not mount, so it keeps no update: {e:#}"))?;
-            return Ok(None);
-        }
-    }
-    Ok(gorp_vab::update()?.and_then(|u| u.holds_wipe(current)))
 }
 
 impl Plan {

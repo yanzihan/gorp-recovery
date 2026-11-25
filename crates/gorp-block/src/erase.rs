@@ -254,7 +254,7 @@ mod tests {
 
     #[cfg(target_os = "android")]
     #[test]
-    fn on_the_phone_ext4_is_made_checked_and_has_its_blocks_unshared() {
+    fn on_the_phone_ext4_is_made_checked() {
         use crate::fsck::{self, Fixed};
         let (image, device) = partition("ext4", 64);
         let dev = Path::new(&device);
@@ -262,9 +262,6 @@ mod tests {
         assert_eq!(crate::probe::filesystem(dev).unwrap().as_deref(), Some("ext4"));
         let (fixed, ran) = fsck::repair(dev, "ext4").unwrap();
         assert_eq!(fixed, Fixed::Clean, "{}", ran.said);
-        let e2fsck = crate::tools::find(fsck::E2FSCK).unwrap();
-        let (fixed, ran) = fsck::unshare_blocks(&e2fsck, dev).unwrap();
-        assert_eq!(fixed, Fixed::Clean, "no blocks are shared: {}", ran.said);
         let_go(&device);
         std::fs::remove_file(&image).unwrap();
     }

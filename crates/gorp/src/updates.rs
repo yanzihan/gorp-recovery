@@ -2,7 +2,7 @@
 //! the phone and writing it into the recovery partitions: on a thread of
 //! its own that tells the screen how far it has come.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use gorp_install::upgrade;
 use gorp_net::download::{self, Damaged, Failure, NoRoom, Progress, Refused, Sum};
 use gorp_net::github::{self, Build, Newest};
@@ -283,13 +283,9 @@ fn write(path: &Path, codename: &str, tell: &dyn Fn(Event)) -> End {
     let ready = || -> Result<(Vec<u8>, Vec<Slot>)> {
         let image = upgrade::unzip(path)?;
         upgrade::check(&image, codename)?;
-        // A phone with slots writes the one that starts next, so the build it
-        // runs stays where it is. One without slots has the single recovery
-        // partition, the one it runs from; A is the name this code gives it.
-        let next = match gorp_vab::current_slot()? {
-            Some(_) => gorp_vab::boot::next_slot().context("ask which slot starts next")?,
-            None => Slot::A,
-        };
+        // A phone without slots has the single recovery partition, the one
+        // it runs from; A is the name this code gives it.
+        let next = gorp_vab::booted_slot()?;
         Ok((image, upgrade::slots(dir, next)?))
     };
     let (image, slots) = match ready() {

@@ -379,6 +379,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::testing::*;
+    use gorp_install::Refusal;
     use gorp_install::Failure;
 
     #[test]

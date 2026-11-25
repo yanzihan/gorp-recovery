@@ -32,7 +32,6 @@ pub(super) fn info() -> DeviceInfo {
         storage: Storage { total: 496_550_785_024, free: None },
         battery: None,
         slot: None,
-        snapshot: SnapshotState::None,
         boot: Boot { unlocked: None, verified: None },
     }
 }
@@ -177,9 +176,6 @@ pub(super) fn scroll_to(app: &mut App, f: &Fonts, to: f32, now: u64) {
     app.tick(now + 800);
     assert!((app.top().1 - to).abs() < 0.01, "{} {to}", app.top().1);
 }
-
-/// A screen the home page's rows fit on with a little room to spare.
-pub(super) const SNUG: u32 = 3180;
 
 /// The installing page, opened from the install page, with the
 /// installer started and waiting for the computer.

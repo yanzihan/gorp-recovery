@@ -90,8 +90,6 @@ impl App {
         let left = self.screen();
         match left {
             Screen::Mount => self.state.mount_failure = None,
-            // A slot picked and not switched to is put down.
-            Screen::Slot => self.state.next_slot = None,
             Screen::Files => {
                 if let Some(up) = self.state.files.up() {
                     return vec![Effect::ReadDir(up)];
@@ -156,7 +154,7 @@ impl App {
             // partition may hold another filesystem, and what is to be done
             // to it is chosen afresh.
             Screen::PartWork => {
-                if self.state.part_work.as_ref().is_some_and(|w| w.outcome.is_none()) {
+                if self.state.part_work.as_ref().is_some_and(|w| !w.ended) {
                     self.say(l.pick(["请等待完成后再返回", "請等待完成後再返回", "Wait for it to finish before going back"]), now);
                     return fx;
                 }
@@ -205,7 +203,7 @@ impl App {
                     self.say(l.pick(["正在读取文件，请稍后再试", "正在讀取檔案，請稍後再試", "Reading the file. Try again shortly"]), now);
                     return fx;
                 }
-                Install::Updating { .. } | Install::Scripting { .. } => {
+                Install::Scripting { .. } => {
                     self.say(l.pick(["正在安装，请等待安装完成", "正在安裝，請等待安裝完成", "Installing. Wait for it to finish"]), now);
                     return fx;
                 }
@@ -213,19 +211,13 @@ impl App {
                     self.say(l.pick(["正在刷入，请等待刷入完成", "正在刷入，請等待刷入完成", "Flashing. Wait for it to finish"]), now);
                     return fx;
                 }
-                Install::Opening => {
-                    self.say(l.pick(DATA_OPENING), now);
-                    return fx;
-                }
                 Install::Wiping => {
                     self.say(l.pick(["正在清除，请等待清除完成", "正在清除，請等待清除完成", "Wiping. Wait for it to finish"]), now);
                     return fx;
                 }
                 Install::Starting
-                | Install::Locked(_)
                 | Install::Waiting
                 | Install::Choosing(_)
-                | Install::Confirming { .. }
                 | Install::ConfirmingScript => {
                     self.state.install = Install::Ending;
                     fx.push(Effect::Cancel);
@@ -271,7 +263,6 @@ impl App {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
-            Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
             Screen::Restore => vec![self.find_backups()],
             Screen::Files => vec![Effect::ReadDir(self.state.files.path.clone())],
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],
@@ -290,8 +281,6 @@ impl App {
                 }
             }
             Screen::Decrypt if matches!(self.state.data, Data::Closed | Data::Failed(_)) => self.open_data(),
-            // The page reads where an update the system installed stands.
-            Screen::Update => vec![Effect::ReadUpdate],
             // GORP's own page asks GitHub the same way.
             Screen::GorpUpdate if matches!(self.state.gorp_check, GorpCheck::Idle | GorpCheck::Failed(_)) && self.state.online() => {
                 self.state.gorp_check = GorpCheck::Asking;
@@ -307,6 +296,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::testing::*;
+    use gorp_vab::Slot;
 
     #[test]
     fn rows_open_pages_and_back_returns() {
@@ -442,8 +432,5 @@ mod tests {
             tap(&mut app, &f, &i, Action::Open(to));
             assert_eq!(app.screen(), to, "from {from:?}");
         }
-        let mut app = App::new(Screen::Reboot, W, H, PPD);
-        tap(&mut app, &f, &i, Action::Open(Screen::Slot));
-        assert_eq!(app.screen(), Screen::Slot);
     }
 }
