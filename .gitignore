@@ -34,3 +34,6 @@ NOTES.md
 TODO.md
 *.draft.md
 notes/
+# The update notes and the screenshots that go with a release stay on the
+# machine that makes them; what the release says goes into its page.
+gorp-更新日志&图片/
