@@ -291,7 +291,7 @@ pub fn home(cx: &Ctx) -> Frame {
         });
         opens.push(Action::Open(Screen::GorpUpdate));
     }
-    rows.push(Row::new(l.pick(ABOUT)).icon(PURPLE, Icon::Info).trail(Trail::Value(VERSION)));
+    rows.push(Row::new(l.pick(ABOUT)).icon(PURPLE, Icon::Info));
     opens.push(Action::Open(Screen::About));
     let about = widgets::list(&mut c, t, f, y, &rows);
     out.extend(hits(&about.rows, &opens));
