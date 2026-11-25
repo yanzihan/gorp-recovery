@@ -13,6 +13,29 @@ pub struct Part {
     pub share: f32,
 }
 
+/// How much of the viewport a generation's mark inks: its bounds left, top,
+/// right and bottom. The drawables pad their boxes unevenly and each
+/// generation pads them its own way, so the bar places the mark by its ink,
+/// as it places every mark on it.
+#[derive(Clone, Copy)]
+pub struct Bounds {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+/// The ink of the mark of `generation` in its viewport, measured from the
+/// drawables: the Wi-Fi 5 mark stands where its own drawable puts it, the
+/// sixth and seventh where theirs do.
+pub fn bounds(generation: Option<u8>) -> Bounds {
+    match generation {
+        Some(5) => Bounds { left: 2.0, top: 2.22, right: 15.0, bottom: 11.16 },
+        Some(7) => Bounds { left: 1.62, top: 1.4, right: 14.63, bottom: 10.64 },
+        _ => Bounds { left: 1.62, top: 1.46, right: 14.57, bottom: 10.62 },
+    }
+}
+
 /// The mark of `generation` at `level`, as the drawable of that generation
 /// and level has it; the sixth generation's where none is told.
 pub fn parts(generation: Option<u8>, level: u8) -> &'static [Part] {

@@ -268,17 +268,22 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     // Left of the battery, as One UI 9 keeps it, the network's fan; left of
     // that the data partition's lock and the battery's temperature.
     let gap = m.dp(MARK_GAP_DP);
+    // The lock is a solid block of ink, not thin strokes: the room One UI 9
+    // leaves between its own thin marks reads as none beside it, so it is
+    // given a wider gap on both sides.
+    let lock_gap = m.dp(LOCK_GAP_DP);
     let mut left = right;
     if let Some(w) = &bar.wlan {
-        // The mark stands a mark's gap off the battery, as every mark on the
-        // bar stands off the one right of it.
-        left = wlan_mark(c, t, w, right - gap, cy, ink) - gap;
+        // Every mark stands its gap off the ink of the one right of it.
+        left = wlan_mark(c, t, w, right - gap, cy, ink);
     }
     if let Some(open) = bar.data {
-        left -= gap + lock_mark(c, t, open, left - gap, cy, ink);
+        let room = if bar.wlan.is_some() { lock_gap } else { gap };
+        left = lock_mark(c, t, open, left - room, cy, ink);
     }
     if let Some(tenths) = bar.temp {
-        speed(c, t, f, &fmt::degrees(tenths), "°C", left - gap, cy, ink);
+        let room = if bar.data.is_some() { lock_gap } else { gap };
+        speed(c, t, f, &fmt::degrees(tenths), "°C", left - room, cy, ink);
     }
 }
 
@@ -296,12 +301,16 @@ fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: 
     let (vw, vh) = wlan_icon::VIEWPORT;
     let across = m.dp(WLAN_ICON_DP);
     let down = across * vh / vw;
-    let left = right - across;
-    let top = cy - down / 2.0;
+    // Placed by its ink, the way the battery's pill and the lock's body are:
+    // the drawable's own margins do not count as room between marks.
+    let bounds = wlan_icon::bounds(w.generation);
+    let unit = across / vw;
+    let left = right - bounds.right * unit;
+    let top = cy - (bounds.top + bounds.bottom) / 2.0 * unit;
     for part in wlan_icon::parts(w.generation, w.level) {
         icons::fill_path(c, part.path, (vw, vh), left, top, across, down, ink, part.share);
     }
-    left
+    left + bounds.left * unit
 }
 
 
@@ -379,18 +388,27 @@ fn bolt(_kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
 /// after its network speed and before its battery, in dp.
 const MARK_GAP_DP: f32 = 4.33;
 
+/// Room around the data partition's lock, in dp: its block of ink needs
+/// more air around it than the stock bar's thin strokes do.
+const LOCK_GAP_DP: f32 = 8.0;
+
 
 // The data partition's lock, in dp: how tall One UI 9's padlock stands in
 // the bar.
 const LOCK_MARK_DP: f32 = 15.0;
 
+/// The lock's ink of its 28-unit box: its body and shackle fill these
+/// columns, so the bar places it by them like the marks beside it.
+const LOCK_INK: (f32, f32) = (7.192, 20.808);
+
 /// The data partition's lock in `ink`, shut, or open with its shackle risen
-/// off the body, ending at `right` on the bar's middle `cy`: One UI 9's own
-/// padlock. Returns how wide it stands.
+/// off the body, its ink ending at `right` on the bar's middle `cy`: One UI
+/// 9's own padlock. Returns where its ink starts.
 fn lock_mark(c: &mut Canvas, t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> f32 {
     let size = t.m.dp(LOCK_MARK_DP);
-    icons::glyph(c, if open { Icon::Unlock } else { Icon::Lock }, right - size / 2.0, cy, size, ink);
-    size
+    let corner = right - size * LOCK_INK.1 / 28.0;
+    icons::glyph(c, if open { Icon::Unlock } else { Icon::Lock }, corner + size / 2.0, cy, size, ink);
+    corner + size * LOCK_INK.0 / 28.0
 }
 
 // How fast data goes, as the stock status bar writes it, in dp: the size
