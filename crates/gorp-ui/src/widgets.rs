@@ -269,9 +269,7 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
         left = wlan_mark(c, t, w, right, cy, ink);
     }
     if let Some(open) = bar.data {
-        let (art, ox, oy, w) = lock_mark(t, open, left - gap, cy, ink);
-        c.lay(&art, ox, oy, 1.0);
-        left -= gap + w;
+        left -= gap + lock_mark(c, t, open, left - gap, cy, ink);
     }
     if let Some(tenths) = bar.temp {
         speed(c, t, f, &fmt::degrees(tenths), "°C", left - gap, cy, ink);
@@ -428,105 +426,17 @@ fn bolt(_kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
 const MARK_GAP_DP: f32 = 4.33;
 
 
-/// The stock status bar icons' corners, which ease into their sides: from
-/// where a side starts to bend to where the next one is straight again,
-/// three cubic pieces, in shares of how far along each side the bend
-/// reaches, in the corner's own frame, the side coming in along x and the
-/// side going out along y. Read off the stock NFC icon.
-const SMOOTH_CORNER: [[(f32, f32); 4]; 3] = [
-    [(-1.0, 0.0), (-0.65, 0.0), (-0.475, 0.0), (-0.341, 0.068)],
-    [(-0.341, 0.068), (-0.2236, 0.128), (-0.128, 0.2236), (-0.068, 0.341)],
-    [(-0.068, 0.341), (0.0, 0.475), (0.0, 0.65), (0.0, 1.0)],
-];
+// The data partition's lock, in dp: how tall One UI 9's padlock stands in
+// the bar.
+const LOCK_MARK_DP: f32 = 12.5;
 
-/// Points taken along each cubic piece of a corner.
-const SMOOTH_STEPS: usize = 4;
-
-/// Where the cubic `piece` stands at `s` of the way along it.
-fn cubic([p0, p1, p2, p3]: [(f32, f32); 4], s: f32) -> (f32, f32) {
-    let r = 1.0 - s;
-    let (a, b, c, d) = (r * r * r, 3.0 * r * r * s, 3.0 * r * s * s, s * s * s);
-    (a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0, a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1)
-}
-
-/// The outline of a rectangle whose corners ease into its sides as the
-/// stock status bar's icons' do, bending `bend` along each side from each
-/// corner: points round it, clockwise, for a convex fill.
-fn smooth_rect(x: f32, y: f32, w: f32, h: f32, bend: f32) -> Vec<(f32, f32)> {
-    // Each corner, the way the outline comes into it and the way it leaves.
-    let corners = [
-        ((x + w, y), (1.0, 0.0), (0.0, 1.0)),
-        ((x + w, y + h), (0.0, 1.0), (-1.0, 0.0)),
-        ((x, y + h), (-1.0, 0.0), (0.0, -1.0)),
-        ((x, y), (0.0, -1.0), (1.0, 0.0)),
-    ];
-    let mut pts = Vec::with_capacity(4 * (3 * SMOOTH_STEPS + 1));
-    for ((kx, ky), (ax, ay), (bx, by)) in corners {
-        let at = |(u, v): (f32, f32)| (kx + (u * ax + v * bx) * bend, ky + (u * ay + v * by) * bend);
-        for piece in SMOOTH_CORNER {
-            pts.extend((0..SMOOTH_STEPS).map(|k| at(cubic(piece, k as f32 / SMOOTH_STEPS as f32))));
-        }
-        pts.push(at(SMOOTH_CORNER[2][3]));
-    }
-    pts
-}
-
-/// `shape`'s coverage less `cut`'s, in `ink`: a mark filled, its details
-/// cut out of it, as the stock bar draws its icons.
-fn knock_out(shape: &Canvas, cut: &Canvas, ink: Rgba) -> Canvas {
-    let mut art = Canvas::new(shape.w, shape.h);
-    for (i, px) in art.data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let (a, hole) = (shape.data[i * 4 + 3] as u32, cut.data[i * 4 + 3] as u32);
-        *px = [ink.r, ink.g, ink.b, (a * (255 - hole) / 255 * ink.a as u32 / 255) as u8];
-    }
-    art
-}
-
-
-// The data partition's lock, drawn as the stock bar draws its icons, in
-// dp: how tall it stands shut, its body's width and height and how far the
-// body's corners bend, its shackle's stroke and outer width, how far an
-// open one rises and how far its right leg reaches below the arc, and the
-// keyhole cut out of the body: its round, and the slot under it.
-const LOCK_MARK_H_DP: f32 = 12.67;
-const LOCK_BODY_W_DP: f32 = 10.0;
-const LOCK_BODY_H_DP: f32 = 7.0;
-const LOCK_BEND_DP: f32 = 2.0;
-const LOCK_STROKE_DP: f32 = 1.5;
-const LOCK_SHACKLE_W_DP: f32 = 7.0;
-const LOCK_RISE_DP: f32 = 2.3;
-const LOCK_STUB_DP: f32 = 0.9;
-const KEYHOLE_R_DP: f32 = 1.0;
-const KEYHOLE_SLOT_DP: (f32, f32) = (0.9, 1.9);
-
-/// The data partition's lock in `ink`, shut, or `open` with its shackle
-/// risen and its right leg out of the body, ending at `right` with the
-/// shut lock on the bar's middle `cy`: its own canvas, where it goes, and
-/// how wide it is.
-fn lock_mark(t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> (Canvas, i32, i32, f32) {
-    let m = &t.m;
-    let (w, h, bh, sw) = (m.dp(LOCK_BODY_W_DP), m.dp(LOCK_MARK_H_DP), m.dp(LOCK_BODY_H_DP), m.dp(LOCK_STROKE_DP));
-    // The canvas has room for the shackle risen, shut or not.
-    let top = cy - h / 2.0;
-    let (ox, oy) = ((right - w - 1.0).floor(), (top - m.dp(LOCK_RISE_DP) - 1.0).floor());
-    let (cw, ch) = ((right - ox + 1.0).ceil() as u32, (top + h - oy + 1.0).ceil() as u32);
-    let (x, top) = (right - w - ox, top - oy);
-    let (mid, body) = (x + w / 2.0, top + h - bh);
-    // The arc through the shackle's middle, and where it centres.
-    let r = (m.dp(LOCK_SHACKLE_W_DP) - sw) / 2.0;
-    let crown = top + sw / 2.0 + r - if open { m.dp(LOCK_RISE_DP) } else { 0.0 };
-    let white = Rgba::rgb(255, 255, 255);
-    let mut shape = Canvas::new(cw, ch);
-    shape.fill_convex(&smooth_rect(x, body, w, bh, m.dp(LOCK_BEND_DP)), white);
-    shape.stroke_arc(mid, crown, r, std::f32::consts::PI, std::f32::consts::PI, sw, white);
-    shape.line(mid - r, crown, mid - r, body + sw, sw, white);
-    let foot = if open { crown + m.dp(LOCK_STUB_DP) } else { body + sw };
-    shape.line(mid + r, crown, mid + r, foot, sw, white);
-    let mut hole = Canvas::new(cw, ch);
-    let (round, (slot_w, slot_h)) = (body + bh * 0.42, (m.dp(KEYHOLE_SLOT_DP.0), m.dp(KEYHOLE_SLOT_DP.1)));
-    hole.fill_circle(mid, round, m.dp(KEYHOLE_R_DP), white);
-    hole.fill_round_rect(mid - slot_w / 2.0, round, slot_w, slot_h, slot_w / 2.0, white);
-    (knock_out(&shape, &hole, ink), ox as i32, oy as i32, w)
+/// The data partition's lock in `ink`, shut, or open with its shackle risen
+/// off the body, ending at `right` on the bar's middle `cy`: One UI 9's own
+/// padlock. Returns how wide it stands.
+fn lock_mark(c: &mut Canvas, t: &Theme, open: bool, right: f32, cy: f32, ink: Rgba) -> f32 {
+    let size = t.m.dp(LOCK_MARK_DP);
+    icons::glyph(c, if open { Icon::Unlock } else { Icon::Lock }, right - size / 2.0, cy, size, ink);
+    size
 }
 
 // How fast data goes, as the stock status bar writes it, in dp: the size

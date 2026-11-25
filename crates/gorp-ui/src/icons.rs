@@ -55,6 +55,9 @@ pub enum Icon {
     Phone,
     /// A padlock, as the stock Settings' lock screen shows it.
     Lock,
+    /// The same padlock with its shackle risen off the body, its right leg
+    /// short of it: what is open.
+    Unlock,
     /// Three dots in a circle, as the stock Settings' more settings show
     /// them.
     More,
@@ -319,6 +322,17 @@ const FOLDER: &[Part] = &[add(Shape::Fill(
 /// across; on a tile it is drawn as wide as the widest stock glyphs.
 const FOLDER_SCALE: f32 = 18.6 / 21.0;
 
+const UNLOCK: &[Part] = &[
+    // The shut lock's body, a unit lower in its box for the shackle's room.
+    add(Shape::Fill(
+        "M11.529,12.355H16.471C18.748,12.355 19.887,12.355 20.348,12.816C20.808,13.276 20.808,14.415 20.808,16.692V19.355\
+     C20.808,21.632 20.808,22.771 20.348,23.232C19.887,23.692 18.748,23.692 16.471,23.692H11.529C9.252,23.692 8.113,23.692 7.652,23.232\
+     C7.192,22.771 7.192,21.632 7.192,19.355V16.692C7.192,14.415 7.192,13.276 7.652,12.816C8.113,12.355 9.252,12.355 11.529,12.355Z",
+    )),
+    // The shackle, risen off the body with its right leg short of it.
+    add(Shape::Line("M11.079,13.0V8.073A3.752,3.752 0 0 1 18.583,8.073V9.6", 1.7)),
+];
+
 const LOG: &[Part] = &[
     add(Shape::Fill("M10.3,4.8H17.7A3,3 0 0 1 20.7,7.8V20.2A3,3 0 0 1 17.7,23.2H10.3A3,3 0 0 1 7.3,20.2V7.8A3,3 0 0 1 10.3,4.8Z")),
     cut(Shape::Line("M10.6,10H17.4", 1.8)),
@@ -372,6 +386,7 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
         Icon::Layers => (LAYERS, 1.0),
         Icon::Phone => (PHONE, 1.0),
         Icon::Lock => (LOCK, 1.0),
+        Icon::Unlock => (UNLOCK, 1.0),
         Icon::More => (MORE, 1.0),
         Icon::Folder => (FOLDER, FOLDER_SCALE),
         Icon::Log => (LOG, 1.0),
@@ -497,7 +512,7 @@ fn path(d: &str) -> tiny_skia::Path {
 mod tests {
     use super::*;
 
-    const ALL: [Icon; 23] = [
+    const ALL: [Icon; 24] = [
         Icon::Install,
         Icon::Backup,
         Icon::Restore,
@@ -515,6 +530,7 @@ mod tests {
         Icon::Layers,
         Icon::Phone,
         Icon::Lock,
+        Icon::Unlock,
         Icon::More,
         Icon::Folder,
         Icon::Log,
