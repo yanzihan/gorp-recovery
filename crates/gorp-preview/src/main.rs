@@ -203,28 +203,34 @@ fn main() -> Result<()> {
             let (w, h) = (b4q.display.width, b4q.display.height);
             let ppd = b4q.display.density as f32 / 160.0;
             for dark in [false, true] {
-                let mark = WlanMark {
-                    level: 4,
-                    receiving: true,
-                    sending: true,
-                    speed: "0.5".into(),
-                    unit: "KB/s",
-                    generation: Some(6),
-                };
                 let t = if dark { Theme::dark(w, h, ppd) } else { Theme::light(w, h, ppd) };
                 let strip = (t.m.status_cy * 2.0).ceil() as u32 + 8;
-                let mut row = Canvas::filled(w, strip, t.pal.bg);
-                let bar = Bar {
-                    clock: "12:34",
-                    battery: Some((100, Some(Bolt::Charging))),
-                    wlan: Some(mark),
-                    data: Some(false),
-                    temp: Some(316),
-                };
-                widgets::status_bar(&mut row, &t, &fonts, &bar, t.pal.status);
+                // One strip for a link that names its generation, one for a
+                // 2.4 GHz link that carries no figure.
+                let mut rows = Canvas::filled(w, strip * 2, t.pal.bg);
+                for (k, generation) in [Some(6), None].into_iter().enumerate() {
+                    let mark = WlanMark {
+                        level: 4,
+                        receiving: true,
+                        sending: true,
+                        speed: "0.5".into(),
+                        unit: "KB/s",
+                        generation,
+                    };
+                    let mut row = Canvas::filled(w, strip, t.pal.bg);
+                    let bar = Bar {
+                        clock: "12:34",
+                        battery: Some((100, Some(Bolt::Charging))),
+                        wlan: Some(mark),
+                        data: Some(false),
+                        temp: Some(316),
+                    };
+                    widgets::status_bar(&mut row, &t, &fonts, &bar, t.pal.status);
+                    rows.lay(&row, 0, (k as u32 * strip) as i32, 1.0);
+                }
                 let name = if dark { "bar-dark.png" } else { "bar-light.png" };
                 let path = out.join(name);
-                write_png(&path, &row)?;
+                write_png(&path, &rows)?;
                 println!("wrote {}", path.display());
             }
             return Ok(());
