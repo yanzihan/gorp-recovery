@@ -130,7 +130,7 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
 
 /// The home page's large title, and what its search bar and the search
 /// page's field say while nothing is typed.
-pub const HOME_TITLE: &str = "GORP";
+pub const HOME_TITLE: Text = ["GORP恢复模式", "GORP恢復模式", "GORP-Recovery"];
 pub const SEARCH_HINT: Text = ["搜索功能与分区", "搜尋功能與分割區", "Search features and partitions"];
 
 const REBOOT_TARGETS: [(Text, Option<Text>); 6] = [
@@ -287,7 +287,7 @@ pub fn home(cx: &Ctx) -> Frame {
     out.extend(hits(&about.rows, &opens));
     // The page keeps the pill's strip clear under its end.
     let height = fitted(t, about.bottom + dock.canvas.h as f32);
-    Frame { back: false, dock: Some(dock), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
+    Frame { back: false, dock: Some(dock), ..Frame::new(t, c.crop_height(height), out, l.pick(HOME_TITLE), cards_top) }
 }
 
 /// Preferences, opening with the stock「显示与亮度」theme previews.
