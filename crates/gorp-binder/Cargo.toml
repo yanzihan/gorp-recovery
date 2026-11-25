@@ -7,4 +7,3 @@ license.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 libc = { workspace = true }
-gorp-sys = { path = "../gorp-sys" }
