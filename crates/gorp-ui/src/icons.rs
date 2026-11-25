@@ -402,6 +402,32 @@ pub fn glyph(c: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, ink: Rgba)
     draw(c, icon, cx, cy, size, ink);
 }
 
+/// Fill the stock drawable whose outline is `data`, in its `viewport`, over
+/// `c` in `ink` at `share` of its strength, the viewport filling the box
+/// whose top-left corner is (`x`, `y`) and whose sides are `w` and `h`.
+#[allow(clippy::too_many_arguments)]
+pub fn fill_path(c: &mut Canvas, data: &str, viewport: (f32, f32), x: f32, y: f32, w: f32, h: f32, ink: Rgba, share: f32) {
+    if w <= 0.0 || h <= 0.0 || share <= 0.0 {
+        return;
+    }
+    let (w, h) = (w.ceil() as u32, h.ceil() as u32);
+    let mut art = Pixmap::new(w, h).expect("a mark's box holds pixels");
+    let mut paint = Paint::default();
+    paint.set_color(Color::WHITE);
+    let at = Transform::from_scale(w as f32 / viewport.0, h as f32 / viewport.1);
+    art.fill_path(&path(data), &paint, FillRule::Winding, at, None);
+    let alpha = ink.a as f32 / 255.0 * share;
+    let (left, top) = (x.round() as i32, y.round() as i32);
+    for row in 0..h {
+        for col in 0..w {
+            let a = art.pixels()[(row * w + col) as usize].alpha();
+            if a > 0 {
+                c.blend(left + col as i32, top + row as i32, ink, a as f32 / 255.0 * alpha);
+            }
+        }
+    }
+}
+
 /// Draw `icon` as a row shows it: its circle in `color`, the circle's box
 /// with its top-left corner at (`x`, `y`), and its glyph in white over it.
 pub fn tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, color: Rgba, icon: Icon) {

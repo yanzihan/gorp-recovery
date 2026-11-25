@@ -272,7 +272,7 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     if let Some(w) = &bar.wlan {
         // The mark stands a mark's gap off the battery, as every mark on the
         // bar stands off the one right of it.
-        left = wlan_mark(c, t, f, w, right - gap, cy, ink) - gap;
+        left = wlan_mark(c, t, w, right - gap, cy, ink) - gap;
     }
     if let Some(open) = bar.data {
         left -= gap + lock_mark(c, t, open, left - gap, cy, ink);
@@ -294,24 +294,15 @@ const WLAN_GEN_Y_DP: f32 = 2.2;
 /// 9's own mark, its bands lit as far as the signal reaches and the arrows
 /// out and in as data goes that way, with the link's generation over the
 /// arrows where the supplicant tells it. Returns where it starts.
-fn wlan_mark(c: &mut Canvas, t: &Theme, f: &Fonts, w: &WlanMark, right: f32, cy: f32, ink: Rgba) -> f32 {
+fn wlan_mark(c: &mut Canvas, t: &Theme, w: &WlanMark, right: f32, cy: f32, ink: Rgba) -> f32 {
     let m = &t.m;
-    let dim = t.pal.battery.empty;
+    let (vw, vh) = wlan_icon::VIEWPORT;
     let across = m.dp(WLAN_ICON_DP);
-    let scale = across / wlan_icon::WIDTH;
+    let down = across * vh / vw;
     let left = right - across;
-    let top = cy - across * wlan_icon::HEIGHT / wlan_icon::WIDTH / 2.0;
-    // The bands light as far as the signal reaches, the dot always; the
-    // arrows light as data goes out and in.
-    for (part, at) in [(wlan_icon::BAND1, 3), (wlan_icon::BAND2, 2), (wlan_icon::BAND3, 1)] {
-        wlan_icon::draw(c, part, left, top, scale, if w.level as usize >= at { ink } else { dim });
-    }
-    wlan_icon::draw(c, wlan_icon::DOT, left, top, scale, ink);
-    wlan_icon::draw(c, wlan_icon::DOWN, left, top, scale, if w.sending { ink } else { dim });
-    wlan_icon::draw(c, wlan_icon::UP, left, top, scale, if w.receiving { ink } else { dim });
-    if let Some(generation) = w.generation {
-        let at = (left + m.dp(WLAN_GEN_X_DP), top + m.dp(WLAN_GEN_Y_DP));
-        c.text_center(&f.speed, &generation.to_string(), at.0, at.1, m.dp(WLAN_GEN_DP), ink);
+    let top = cy - down / 2.0;
+    for part in wlan_icon::parts(w.generation, w.level) {
+        icons::fill_path(c, part.path, (vw, vh), left, top, across, down, ink, part.share);
     }
     left
 }
