@@ -14,7 +14,7 @@ use gorp_ui::app::{
     Place, Screen, GorpEnd, GorpJob, GorpStage, Source, TermEnd, Touch, UsbDrive,
     UsbLink, SCREEN_OFF,
 };
-use gorp_ui::widgets::{self, Bar, Bolt, Cap, Layer};
+use gorp_ui::widgets::{self, Bar, Bolt, Cap, Layer, WlanMark};
 use gorp_ui::{editor, fmt, pages, Canvas, Ctx, Fonts, Lang, Theme};
 use std::fs::File;
 use std::io::BufWriter;
@@ -191,6 +191,40 @@ fn main() -> Result<()> {
                 let name = if dark { "home-long-dark.png" } else { "home-long-light.png" };
                 let path = out.join(name);
                 write_png(&path, &whole_page(&mut app, &fonts, &info))?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
+        // The bar's whole right end at the Flip4's size: the network joined
+        // on its sixth generation with data going both ways, the data
+        // partition open, the battery's temperature told and the cable in.
+        Some("--bar") => {
+            let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
+            let (w, h) = (b4q.display.width, b4q.display.height);
+            let ppd = b4q.display.density as f32 / 160.0;
+            for dark in [false, true] {
+                let mark = WlanMark {
+                    level: 4,
+                    receiving: true,
+                    sending: true,
+                    speed: "0.5".into(),
+                    unit: "KB/s",
+                    generation: Some(6),
+                };
+                let t = if dark { Theme::dark(w, h, ppd) } else { Theme::light(w, h, ppd) };
+                let strip = (t.m.status_cy * 2.0).ceil() as u32 + 8;
+                let mut row = Canvas::filled(w, strip, t.pal.bg);
+                let bar = Bar {
+                    clock: "12:34",
+                    battery: Some((100, Some(Bolt::Charging))),
+                    wlan: Some(mark),
+                    data: Some(false),
+                    temp: Some(316),
+                };
+                widgets::status_bar(&mut row, &t, &fonts, &bar, t.pal.status);
+                let name = if dark { "bar-dark.png" } else { "bar-light.png" };
+                let path = out.join(name);
+                write_png(&path, &row)?;
                 println!("wrote {}", path.display());
             }
             return Ok(());
