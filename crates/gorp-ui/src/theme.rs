@@ -247,7 +247,7 @@ const LIGHT: Palette = Palette {
     value: Rgba::rgb(153, 153, 153),
     section: Rgba::rgb(143, 156, 174),
     chevron: Rgba::rgb(178, 178, 178),
-    accent: Rgba::rgb(74, 128, 247),
+    accent: Rgba::rgb(70, 125, 247),
     track: Rgba::rgb(240, 240, 240),
     switch_off: Rgba::rgb(229, 229, 229),
     search: Rgba::rgb(229, 229, 229),

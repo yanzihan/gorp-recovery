@@ -117,6 +117,22 @@ mod tests {
     use crate::color::over;
 
     #[test]
+    fn the_home_row_opens_the_wlan_and_its_switch_turns_it() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.set_wlan(Wlan::default());
+        let frame = app.frame(&f, &i);
+        let sw = frame.hits.iter().find(|h| h.action == Action::Toggle(Switch::Wlan)).expect("the row ends with a switch").rect;
+        let open = frame.hits.iter().find(|h| h.action == Action::Open(Screen::Wlan)).expect("the row opens the page").rect;
+        assert!(sw.x > open.x + open.w / 2.0, "the switch sits at the row's end, the row before it");
+        assert!(sw.x + sw.w <= open.x + open.w + 1.0, "the switch stays within the row");
+        assert_eq!(tap(&mut app, &f, &i, Action::Toggle(Switch::Wlan)), vec![Effect::Wlan(true)]);
+        assert_eq!(app.screen(), Screen::Home, "the switch turns the WLAN and goes no further");
+        assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Wlan)), Vec::new());
+        assert_eq!(app.screen(), Screen::Wlan, "the rest of the row opens the page");
+    }
+
+    #[test]
     fn the_status_bar_states_the_generation_only_from_5_ghz_up() {
         let mut app = App::new(Screen::Home, W, H, PPD);
         app.set_wlan(connected("GORP"));

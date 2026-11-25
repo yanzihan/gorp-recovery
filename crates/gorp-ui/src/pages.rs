@@ -232,12 +232,21 @@ pub fn home(cx: &Ctx) -> Frame {
     let mut rows = Vec::new();
     let mut opens = Vec::new();
     if let Some(w) = &cx.state.wlan {
-        rows.push(Row::new(l.pick(WLAN)).icon(BLUE, Icon::Wlan).trail(Trail::Value(fmt::wlan_value(l, w))));
+        let on = !matches!(w.power, Power::Off | Power::Failed(_));
+        rows.push(Row::new(l.pick(WLAN)).icon(BLUE, Icon::Wlan).trail(Trail::Split(on)));
         opens.push(Action::Open(Screen::Wlan));
     }
     if !rows.is_empty() {
         let first = widgets::list(&mut c, t, f, y, &rows);
         out.extend(hits(&first.rows, &opens));
+        // The switch at the row's end turns the WLAN on or off on its own;
+        // the rest of the row opens the page, as One UI 9 splits its own.
+        let m = &t.m;
+        let right = m.w as f32 - m.margin;
+        let row = first.rows[0];
+        let reach = m.dp(6.0);
+        let zone = Rect::new(right - m.inner - m.switch_w - reach, row.y, m.switch_w + reach, row.h);
+        out.push(Hit { rect: zone, action: Action::Toggle(Switch::Wlan) });
         y = first.bottom + t.m.card_gap;
     }
     let tools = widgets::list(&mut c, t, f, y, &[
@@ -255,13 +264,12 @@ pub fn home(cx: &Ctx) -> Frame {
         Action::Open(Screen::Decrypt),
     ]));
     y = tools.bottom + t.m.card_gap;
-    let target = l.pick(REBOOT_TARGETS[cx.state.reboot].0);
     let system = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(["清除数据", "清除資料", "Wipe data"])).icon(RED, Icon::Wipe),
         Row::new(l.pick(LOCK_SCREEN)).icon(SLATE, Icon::Lock),
         Row::new(l.pick(ADVANCED)).icon(SLATE, Icon::More),
         Row::new(l.pick(SETTINGS)).icon(SLATE, Icon::Gear),
-        Row::new(l.pick(REBOOT)).icon(ORANGE, Icon::Power).trail(Trail::Value(target)),
+        Row::new(l.pick(REBOOT)).icon(ORANGE, Icon::Power),
     ]);
     out.extend(hits(&system.rows, &[
         Action::Open(Screen::Wipe),

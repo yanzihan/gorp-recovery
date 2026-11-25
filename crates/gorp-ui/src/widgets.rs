@@ -383,6 +383,13 @@ fn bolt(_kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
 /// after its network speed and before its battery, in dp.
 const MARK_GAP_DP: f32 = 4.33;
 
+/// The hairline that sets a switch apart from the row it ends, as One UI
+/// 9 rules it, in dp: how tall it stands, how wide, and the room before the
+/// switch.
+const SPLIT_LINE_H: f32 = 24.0;
+const SPLIT_LINE_W: f32 = 1.0;
+const SPLIT_LINE_GAP: f32 = 8.0;
+
 /// Room around the data partition's lock, in dp: its block of ink needs
 /// more air around it than the stock bar's thin strokes do.
 const LOCK_GAP_DP: f32 = 8.0;
@@ -1230,6 +1237,10 @@ pub enum Trail<'a> {
     /// Right-aligned grey text (read-only information).
     Text(&'a str),
     Switch(bool),
+    /// A switch the row does not share its tap with: the row opens what it
+    /// names and the switch alone sets it, with a hairline between them as
+    /// One UI 9's WLAN row has.
+    Split(bool),
     Badge(&'a str),
     Check(bool),
     /// A WLAN network's padlock, where joining it takes a password, and the
@@ -1304,6 +1315,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         Trail::Value(s) => m.inner + c.text_width(&f.value, s, m.sub_px),
         Trail::Text(s) => m.inner + m.value_gap + c.text_width(&f.value, s, m.sub_px),
         Trail::Switch(_) => m.inner + m.switch_w + m.value_gap,
+        Trail::Split(_) => m.inner + m.switch_w + m.value_gap + m.dp(SPLIT_LINE_GAP) + m.dp(SPLIT_LINE_W),
         Trail::Badge(_) => m.inner + m.badge_w + m.value_gap,
         Trail::Check(_) => m.inner + m.dp(24.0) + m.value_gap,
         Trail::Network { locked } => {
@@ -1382,6 +1394,11 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
             c.text_vc(&f.value, s, right - m.inner - w, cy, m.sub_px, tone.value, None);
         }
         Trail::Switch(on) => switch(c, t, right - m.inner, cy, on),
+        Trail::Split(on) => {
+            switch(c, t, right - m.inner, cy, on);
+            let x = right - m.inner - m.switch_w - m.dp(SPLIT_LINE_GAP);
+            c.fill_rect(x, cy - m.dp(SPLIT_LINE_H / 2.0), m.dp(SPLIT_LINE_W).round().max(1.0), m.dp(SPLIT_LINE_H), tone.rule);
+        }
         Trail::Badge(s) => {
             let (bw, bh) = (m.badge_w, m.badge_h);
             let bx = right - m.inner - bw;
