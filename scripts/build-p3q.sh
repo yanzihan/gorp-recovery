@@ -4,7 +4,7 @@
 # the kernel asks for before init starts (without it, the boot waits out
 # the 60-second firmware timeout).
 set -eu
-C=/home/yanzihan/build2/skyward
+C=/home/yanzihan/build2/gorp
 X=$C/work/p3q-extra
 
 bash $C/scripts/build-model.sh p3q $C/work/p3q-fox/recovery.img 81788928 \

@@ -1,0 +1,17 @@
+[package]
+name = "gorp-info"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+libc = { workspace = true }
+rsproperties = { version = "0.6.0", features = ["builder"] }
+gorp-block = { path = "../gorp-block" }
+gorp-config = { path = "../gorp-config" }
+gorp-sys = { path = "../gorp-sys" }
+gorp-vab = { path = "../gorp-vab" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

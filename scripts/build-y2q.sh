@@ -1,16 +1,16 @@
 #!/bin/bash
-# 打 y2q 的 Skyward 镜像: Fox 基底 + Skyward + 按 y2q 分区大小签名
+# 打 y2q 的 GORP 镜像: Fox 基底 + GORP + 按 y2q 分区大小签名
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
-C=/home/yanzihan/build2/skyward
+C=/home/yanzihan/build2/gorp
 AVB=/home/yanzihan/android/fox_16.0/external/avb/avbtool.py
 KEYS=$C/work/avb-keys
 PART=82694144   # BOARD_RECOVERYIMAGE_PARTITION_SIZE
 
-# 输出名 Skyward-Galaxy_<Cargo.toml 里的版本>-y2q.后缀;再编加 _01、_02
+# 输出名 GORP_<Cargo.toml 里的版本>-y2q.后缀;再编加 _01、_02
 mkdir -p "$C/target"
 VER=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$C/Cargo.toml" | head -1)
-BASE="Skyward-Galaxy_${VER}-y2q"
+BASE="GORP_${VER}-y2q"
 N=0
 while :; do
   TAG=''
@@ -22,8 +22,8 @@ while :; do
 done
 OUT="$C/target/$BASE$TAG"
 
-$C/target/release/skyward-pack recovery --stock $C/work/y2q/recovery.img \
-  --binary $C/target/aarch64-linux-android/release/skyward \
+$C/target/release/gorp-pack recovery --stock $C/work/y2q/recovery.img \
+  --binary $C/target/aarch64-linux-android/release/gorp \
   --system-init $C/target/system-init/aarch64-linux-android/release/system-init \
   --config $C/devices/y2q.toml --font $C/resources/fonts/MiSansVF.ttf \
   --mono $C/resources/fonts/KirkMono-Regular.ttf --mono-license $C/resources/fonts/KirkMono-OFL.txt \
@@ -42,8 +42,8 @@ PY
 
 python3 "$AVB" add_hash_footer --image "$C/work/y2q/raw.img" \
   --partition_size "$PART" --partition_name recovery \
-  --algorithm SHA256_RSA4096 --key "$KEYS/skyward-4096.pem" \
-  --salt "$(printf '68%.0s' {1..32})" --internal_release_string skyward-pack >/dev/null
+  --algorithm SHA256_RSA4096 --key "$KEYS/gorp-4096.pem" \
+  --salt "$(printf '68%.0s' {1..32})" --internal_release_string gorp-pack >/dev/null
 mv "$C/work/y2q/raw.img" "$OUT.img"
 
 cd "$C/target"

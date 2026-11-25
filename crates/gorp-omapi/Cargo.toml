@@ -1,0 +1,12 @@
+[package]
+name = "gorp-omapi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+gorp-binder = { path = "../gorp-binder" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+gorp-sys = { path = "../gorp-sys" }

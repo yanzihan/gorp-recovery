@@ -987,6 +987,356 @@ dependencies = [
 ]
 
 [[package]]
+name = "gorp"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "evdev",
+ "gorp-backup",
+ "gorp-binder",
+ "gorp-block",
+ "gorp-config",
+ "gorp-crypto",
+ "gorp-files",
+ "gorp-info",
+ "gorp-install",
+ "gorp-lp",
+ "gorp-modules",
+ "gorp-mtp",
+ "gorp-net",
+ "gorp-omapi",
+ "gorp-programs",
+ "gorp-sys",
+ "gorp-systems",
+ "gorp-ui",
+ "gorp-vab",
+ "hex",
+ "libc",
+ "procfs",
+ "tempfile",
+ "ureq",
+ "zip 8.6.0",
+ "zstd",
+]
+
+[[package]]
+name = "gorp-backup"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-files",
+ "hex",
+ "libc",
+ "lz4_flex 0.14.0",
+ "serde",
+ "sha2 0.10.9",
+ "tar",
+ "toml",
+]
+
+[[package]]
+name = "gorp-binder"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-sys",
+ "libc",
+]
+
+[[package]]
+name = "gorp-block"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "hex",
+ "libc",
+ "procfs",
+ "serde",
+ "zerocopy",
+]
+
+[[package]]
+name = "gorp-bootimg"
+version = "0.4.1"
+dependencies = [
+ "abootimg-oxide",
+ "anyhow",
+ "cpio",
+ "flate2",
+ "libc",
+ "lz4_flex 0.14.0",
+ "sha1 0.10.7",
+ "tempfile",
+]
+
+[[package]]
+name = "gorp-config"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "gorp-crypto"
+version = "0.4.1"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "gorp-binder",
+ "gorp-block",
+ "hex",
+ "hmac",
+ "libc",
+ "rusqlite",
+ "scrypt",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "gorp-files"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "libc",
+]
+
+[[package]]
+name = "gorp-info"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-block",
+ "gorp-config",
+ "gorp-sys",
+ "gorp-vab",
+ "libc",
+ "rsproperties",
+ "tempfile",
+]
+
+[[package]]
+name = "gorp-install"
+version = "0.4.1"
+dependencies = [
+ "abootimg-oxide",
+ "anyhow",
+ "cms",
+ "cpio",
+ "flate2",
+ "gorp-block",
+ "gorp-bootimg",
+ "gorp-config",
+ "gorp-info",
+ "gorp-sys",
+ "gorp-systems",
+ "gorp-vab",
+ "libc",
+ "lz4_flex 0.14.0",
+ "p256",
+ "polyfuse-kernel",
+ "rsa",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "tempfile",
+ "x509-cert",
+ "zerocopy",
+ "zip 8.6.0",
+ "zstd",
+]
+
+[[package]]
+name = "gorp-lp"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "sha2 0.10.9",
+ "zerocopy",
+]
+
+[[package]]
+name = "gorp-modules"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "libc",
+ "tempfile",
+]
+
+[[package]]
+name = "gorp-mtp"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-block",
+ "gorp-files",
+ "gorp-sys",
+ "jiff",
+ "libc",
+ "zerocopy",
+]
+
+[[package]]
+name = "gorp-net"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "dhcproto",
+ "gorp-block",
+ "hex",
+ "hickory-proto",
+ "httparse",
+ "libc",
+ "md-5",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "ureq",
+]
+
+[[package]]
+name = "gorp-omapi"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-binder",
+ "gorp-sys",
+]
+
+[[package]]
+name = "gorp-pack"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "gorp-bootimg",
+ "gorp-config",
+ "gorp-programs",
+ "hex",
+ "rust-fs-core",
+ "rust-fs-erofs",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "unpayload",
+]
+
+[[package]]
+name = "gorp-preview"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-config",
+ "gorp-info",
+ "gorp-install",
+ "gorp-net",
+ "gorp-systems",
+ "gorp-ui",
+ "gorp-vab",
+ "png",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "gorp-programs"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-config",
+ "gorp-omapi",
+ "gorp-sys",
+ "roxmltree",
+ "tempfile",
+]
+
+[[package]]
+name = "gorp-sys"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-block",
+ "libc",
+]
+
+[[package]]
+name = "gorp-system-init"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-block",
+ "gorp-bootimg",
+ "gorp-modules",
+ "gorp-sys",
+ "gorp-systems",
+ "libc",
+]
+
+[[package]]
+name = "gorp-systems"
+version = "0.4.1"
+dependencies = [
+ "abootimg-oxide",
+ "anyhow",
+ "gorp-block",
+ "gorp-bootimg",
+ "gorp-config",
+ "gorp-vab",
+ "hex",
+ "libc",
+ "serde",
+ "sha2 0.10.9",
+ "tempfile",
+ "toml",
+ "zip 8.6.0",
+]
+
+[[package]]
+name = "gorp-ui"
+version = "0.4.1"
+dependencies = [
+ "ab_glyph",
+ "ab_glyph_rasterizer",
+ "anyhow",
+ "drm",
+ "drm-ffi",
+ "gorp-info",
+ "gorp-install",
+ "gorp-net",
+ "gorp-systems",
+ "gorp-vab",
+ "hex",
+ "icu_locale_core",
+ "jiff",
+ "libc",
+ "png",
+ "proc-macro2",
+ "serde",
+ "serde_json",
+ "svgtypes",
+ "syn 2.0.119",
+ "tiny-skia",
+ "ttf-parser",
+ "unicode-width",
+ "vt100",
+]
+
+[[package]]
+name = "gorp-vab"
+version = "0.4.1"
+dependencies = [
+ "anyhow",
+ "gorp-binder",
+ "gorp-block",
+ "gorp-lp",
+ "libc",
+ "prost",
+]
+
+[[package]]
 name = "group"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2334,356 +2684,6 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
-
-[[package]]
-name = "skyward"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "clap",
- "evdev",
- "hex",
- "libc",
- "procfs",
- "skyward-backup",
- "skyward-binder",
- "skyward-block",
- "skyward-config",
- "skyward-crypto",
- "skyward-files",
- "skyward-info",
- "skyward-install",
- "skyward-lp",
- "skyward-modules",
- "skyward-mtp",
- "skyward-net",
- "skyward-omapi",
- "skyward-programs",
- "skyward-sys",
- "skyward-systems",
- "skyward-ui",
- "skyward-vab",
- "tempfile",
- "ureq",
- "zip 8.6.0",
- "zstd",
-]
-
-[[package]]
-name = "skyward-backup"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "hex",
- "libc",
- "lz4_flex 0.14.0",
- "serde",
- "sha2 0.10.9",
- "skyward-files",
- "tar",
- "toml",
-]
-
-[[package]]
-name = "skyward-binder"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "libc",
- "skyward-sys",
-]
-
-[[package]]
-name = "skyward-block"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "hex",
- "libc",
- "procfs",
- "serde",
- "zerocopy",
-]
-
-[[package]]
-name = "skyward-bootimg"
-version = "0.4.1"
-dependencies = [
- "abootimg-oxide",
- "anyhow",
- "cpio",
- "flate2",
- "libc",
- "lz4_flex 0.14.0",
- "sha1 0.10.7",
- "tempfile",
-]
-
-[[package]]
-name = "skyward-config"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "skyward-crypto"
-version = "0.4.1"
-dependencies = [
- "aes-gcm",
- "anyhow",
- "hex",
- "hmac",
- "libc",
- "rusqlite",
- "scrypt",
- "sha2 0.10.9",
- "skyward-binder",
- "skyward-block",
-]
-
-[[package]]
-name = "skyward-files"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "libc",
-]
-
-[[package]]
-name = "skyward-info"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "libc",
- "rsproperties",
- "skyward-block",
- "skyward-config",
- "skyward-sys",
- "skyward-vab",
- "tempfile",
-]
-
-[[package]]
-name = "skyward-install"
-version = "0.4.1"
-dependencies = [
- "abootimg-oxide",
- "anyhow",
- "cms",
- "cpio",
- "flate2",
- "libc",
- "lz4_flex 0.14.0",
- "p256",
- "polyfuse-kernel",
- "rsa",
- "sha1 0.10.7",
- "sha2 0.10.9",
- "skyward-block",
- "skyward-bootimg",
- "skyward-config",
- "skyward-info",
- "skyward-sys",
- "skyward-systems",
- "skyward-vab",
- "tempfile",
- "x509-cert",
- "zerocopy",
- "zip 8.6.0",
- "zstd",
-]
-
-[[package]]
-name = "skyward-lp"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "sha2 0.10.9",
- "zerocopy",
-]
-
-[[package]]
-name = "skyward-modules"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "libc",
- "tempfile",
-]
-
-[[package]]
-name = "skyward-mtp"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "jiff",
- "libc",
- "skyward-block",
- "skyward-files",
- "skyward-sys",
- "zerocopy",
-]
-
-[[package]]
-name = "skyward-net"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "dhcproto",
- "hex",
- "hickory-proto",
- "httparse",
- "libc",
- "md-5",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "skyward-block",
- "ureq",
-]
-
-[[package]]
-name = "skyward-omapi"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "skyward-binder",
- "skyward-sys",
-]
-
-[[package]]
-name = "skyward-pack"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "clap",
- "hex",
- "rust-fs-core",
- "rust-fs-erofs",
- "serde_json",
- "sha2 0.10.9",
- "skyward-bootimg",
- "skyward-config",
- "skyward-programs",
- "tempfile",
- "unpayload",
-]
-
-[[package]]
-name = "skyward-preview"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "png",
- "serde",
- "skyward-config",
- "skyward-info",
- "skyward-install",
- "skyward-net",
- "skyward-systems",
- "skyward-ui",
- "skyward-vab",
- "toml",
-]
-
-[[package]]
-name = "skyward-programs"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "roxmltree",
- "skyward-config",
- "skyward-omapi",
- "skyward-sys",
- "tempfile",
-]
-
-[[package]]
-name = "skyward-sys"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "libc",
- "skyward-block",
-]
-
-[[package]]
-name = "skyward-system-init"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "libc",
- "skyward-block",
- "skyward-bootimg",
- "skyward-modules",
- "skyward-sys",
- "skyward-systems",
-]
-
-[[package]]
-name = "skyward-systems"
-version = "0.4.1"
-dependencies = [
- "abootimg-oxide",
- "anyhow",
- "hex",
- "libc",
- "serde",
- "sha2 0.10.9",
- "skyward-block",
- "skyward-bootimg",
- "skyward-config",
- "skyward-vab",
- "tempfile",
- "toml",
- "zip 8.6.0",
-]
-
-[[package]]
-name = "skyward-ui"
-version = "0.4.1"
-dependencies = [
- "ab_glyph",
- "ab_glyph_rasterizer",
- "anyhow",
- "drm",
- "drm-ffi",
- "hex",
- "icu_locale_core",
- "jiff",
- "libc",
- "png",
- "proc-macro2",
- "serde",
- "serde_json",
- "skyward-info",
- "skyward-install",
- "skyward-net",
- "skyward-systems",
- "skyward-vab",
- "svgtypes",
- "syn 2.0.119",
- "tiny-skia",
- "ttf-parser",
- "unicode-width",
- "vt100",
-]
-
-[[package]]
-name = "skyward-vab"
-version = "0.4.1"
-dependencies = [
- "anyhow",
- "libc",
- "prost",
- "skyward-binder",
- "skyward-block",
- "skyward-lp",
-]
 
 [[package]]
 name = "smallvec"

@@ -13,10 +13,10 @@ lang = "zh-CN"
 # V2 TWRP 的 ramdisk 是按 F721B 编的，probe/默认属性里机型是 SM-F721B；
 # 这台是港版 F7210，覆盖掉，USB/MTP 才会显示正确型号。
 product = "SM-F7210"
-# TWRP 的主题图在 Skyward 里用不到，100MiB 要塞 QCA 固件，去掉腾地方。
+# TWRP 的主题图在 GORP 里用不到，100MiB 要塞 QCA 固件，去掉腾地方。
 drop = ["twres/"]
 # 港版官方 recovery 基底:内核 5.10.236 和港版 vendor 的 QCA 模块同版本。
-# 100MiB 要塞下 Skyward + 完整 MiSans + qca_cld3,丢掉 recovery 用不到的:
+# 100MiB 要塞下 GORP + 完整 MiSans + qca_cld3,丢掉 recovery 用不到的:
 # 图形/摄像头之外的 GPU、Broadcom 的 dhd、mac80211、integrated WLAN 的
 # icnss2,以及官方 recovery 自己的界面图。
 

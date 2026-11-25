@@ -1,11 +1,11 @@
 #!/bin/bash
-# 通用打包脚本:给任意三星机型出 Skyward recovery 镜像
+# 通用打包脚本:给任意三星机型出 GORP recovery 镜像
 # 用法: build-model.sh <代号> <Fox 的 recovery.img> <recovery 分区大小> [额外的 --add-file 参数...]
 #   devices/<代号>.toml 必须存在;分区大小取 BoardConfig.mk 的
 #   BOARD_RECOVERYIMAGE_PARTITION_SIZE(或官方 recovery.img 的长度)。
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
-C=/home/yanzihan/build2/skyward
+C=/home/yanzihan/build2/gorp
 AVB=/home/yanzihan/android/fox_16.0/external/avb/avbtool.py
 KEYS=$C/work/avb-keys
 
@@ -20,10 +20,10 @@ CFG=$C/devices/$CODE.toml
 WORK=$C/work/$CODE
 mkdir -p "$WORK"
 
-# 输出名 Skyward-Galaxy_<Cargo.toml 里的版本>-<代号>.后缀;再编加 _01、_02
+# 输出名 GORP_<Cargo.toml 里的版本>-<代号>.后缀;再编加 _01、_02
 mkdir -p "$C/target"
 VER=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$C/Cargo.toml" | head -1)
-BASE="Skyward-Galaxy_${VER}-${CODE}"
+BASE="GORP_${VER}-${CODE}"
 N=0
 while :; do
   TAG=''
@@ -37,8 +37,8 @@ OUT="$C/target/$BASE$TAG"
 # 默认用仓库里未修改的 MiSans;FONT=... 可临时换一款(比如空间不够的测试版)
 FONT=${FONT:-$C/resources/fonts/MiSansVF.ttf}
 
-$C/target/release/skyward-pack recovery --stock "$FOX" \
-  --binary $C/target/aarch64-linux-android/release/skyward \
+$C/target/release/gorp-pack recovery --stock "$FOX" \
+  --binary $C/target/aarch64-linux-android/release/gorp \
   --system-init $C/target/system-init/aarch64-linux-android/release/system-init \
   --config "$CFG" --font "$FONT" \
   --mono $C/resources/fonts/KirkMono-Regular.ttf --mono-license $C/resources/fonts/KirkMono-OFL.txt \
@@ -58,8 +58,8 @@ PY
 
 python3 "$AVB" add_hash_footer --image "$WORK/raw.img" \
   --partition_size "$PART" --partition_name recovery \
-  --algorithm SHA256_RSA4096 --key "$KEYS/skyward-4096.pem" \
-  --salt "$(printf '6a%.0s' {1..32})" --internal_release_string skyward-pack >/dev/null
+  --algorithm SHA256_RSA4096 --key "$KEYS/gorp-4096.pem" \
+  --salt "$(printf '6a%.0s' {1..32})" --internal_release_string gorp-pack >/dev/null
 mv "$WORK/raw.img" "$OUT.img"
 
 cd "$C/target"

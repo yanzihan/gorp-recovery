@@ -1,0 +1,44 @@
+[package]
+name = "gorp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "gorp"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { version = "4.5.51", features = ["derive"] }
+gorp-config = { path = "../gorp-config" }
+gorp-block = { path = "../gorp-block" }
+gorp-vab = { path = "../gorp-vab" }
+gorp-modules = { path = "../gorp-modules" }
+gorp-info = { path = "../gorp-info" }
+gorp-install = { path = "../gorp-install" }
+gorp-sys = { path = "../gorp-sys" }
+gorp-lp = { path = "../gorp-lp" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zstd = { version = "0.14.3", default-features = false }
+
+[target.'cfg(target_os = "android")'.dependencies]
+evdev = "0.13.2"
+hex = { workspace = true }
+gorp-backup = { path = "../gorp-backup" }
+gorp-binder = { path = "../gorp-binder" }
+gorp-crypto = { path = "../gorp-crypto" }
+gorp-files = { path = "../gorp-files" }
+zip = { version = "8.6.0", default-features = false }
+libc = { workspace = true }
+procfs = { version = "0.18.0", default-features = false }
+gorp-ui = { path = "../gorp-ui" }
+gorp-mtp = { path = "../gorp-mtp" }
+gorp-omapi = { path = "../gorp-omapi" }
+gorp-programs = { path = "../gorp-programs" }
+gorp-systems = { path = "../gorp-systems" }
+gorp-net = { path = "../gorp-net" }
+ureq = { version = "=3.5.0", default-features = false }
