@@ -398,6 +398,9 @@ fn save_screenshot(frame: &Canvas, storage: bool, zone: usize) -> Result<Shot> {
     out.flush().with_context(|| format!("write {}", path.display()))?;
     drop(out);
     file.sync_all().with_context(|| format!("write {}", path.display()))?;
+    // The folder's own entry goes down too: a phone switched off before it
+    // would leave a file of nought bytes behind.
+    gorp_files::sync_dir(&folder)?;
     gorp_sys::kmsg(&format!("screenshot saved as {}", path.display()))?;
     Ok(shot)
 }
@@ -421,6 +424,7 @@ fn keep_held_screenshots() -> Result<()> {
     gorp_files::make_folders(&album, ownership)?;
     let stop = std::sync::atomic::AtomicBool::new(false);
     gorp_files::move_into(&shots, &album, gorp_files::Clash::KeepBoth, ownership, &stop, &mut |_| {})?;
+    gorp_files::sync_dir(&album)?;
     gorp_sys::kmsg(&format!("{} screenshots held in {} moved into {}", shots.len(), held.display(), album.display()))
 }
 

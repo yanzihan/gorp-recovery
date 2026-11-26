@@ -1657,7 +1657,7 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     // card's own edge, as One UI 9 keeps its account card's: a row says
     // what it opens by opening, with no arrow to say it.
     let sub_top = ink_top + (tb - tt) + m.sub_gap;
-    c.text_top(&f.strong, sub, tx, sub_top, m.sub_px, t.pal.accent, Some(right - tx));
+    c.text_top(&f.body, sub, tx, sub_top, m.sub_px, t.pal.accent, Some(right - tx));
     let width = c.text_width(&f.body, sub, m.sub_px);
     if tx + width > right - m.inner - m.icon_gap {
         let solid = right - m.inner - m.icon_gap - 8.0;
