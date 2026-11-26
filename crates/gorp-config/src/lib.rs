@@ -715,7 +715,7 @@ mod tests {
         assert_eq!(cfg.device.codename, "p3q");
         assert_eq!(cfg.device.os_version_prop, "ro.build.display.id");
         assert!(!cfg.device.ab, "Samsung does not use A/B updates");
-        assert_eq!((cfg.display.width, cfg.display.height, cfg.display.density), (1440, 3200, 500));
+        assert_eq!((cfg.display.width, cfg.display.height, cfg.display.density), (1440, 3200, 560));
         assert_eq!(cfg.display.corner_radius, 60);
         assert_eq!(cfg.device.recovery_size, None, "the base image is the whole partition");
         let wlan = cfg.wlan.expect("the S21 Ultra's WLAN is described");
