@@ -635,8 +635,9 @@ const MAX_FLING_DP: f32 = 8000.0;
 const FLING_STRETCH_S: f32 = 0.01;
 const FLING_STRETCH_DP: f32 = 30.0;
 /// How far, in dp, a page is pulled down before its large title stands
-/// whole.
-const PULL_TITLE_DP: f32 = 70.0;
+/// whole, and how far the pull has to open before any of it shows.
+const PULL_TITLE_DP: f32 = 110.0;
+const PULL_TITLE_ROOM_DP: f32 = 60.0;
 /// How far above its top a page opens for its large title, in dp: the
 /// stock display page's own room for it, its cards 202.7 dp lower with it
 /// standing than without.

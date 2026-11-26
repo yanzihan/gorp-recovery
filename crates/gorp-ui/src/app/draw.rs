@@ -659,7 +659,10 @@ impl App {
             return;
         }
         let m = &t.m;
-        let x = (pulled / m.dp(PULL_TITLE_DP)).clamp(0.0, 1.0);
+        // It comes in only once the pull has opened the room for it, as the
+        // stock's does: a short pull still has the page's own content where
+        // the name would stand.
+        let x = ((pulled - m.dp(PULL_TITLE_ROOM_DP)) / (m.dp(PULL_TITLE_DP) - m.dp(PULL_TITLE_ROOM_DP))).clamp(0.0, 1.0);
         let risen = x * x * (3.0 - 2.0 * x);
         if risen <= 0.0 {
             return;

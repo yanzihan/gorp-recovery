@@ -542,7 +542,7 @@ pub fn edge_chip(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, shown: f32) {
         return;
     }
     let swell = 0.62 + 0.38 * shown;
-    c.fill_circle(cx, cy, m.dp(24.0) * swell, t.pal.bg.with_alpha((255.0 * shown) as u8));
+    c.fill_circle(cx, cy, m.dp(24.0) * swell, t.pal.bg.with_alpha((227.0 * shown) as u8));
     // The `<`, `9 dp` across and `17 dp` tall, its arms `3 dp` thick.
     let (w, h, sw) = (m.dp(9.0) * swell, m.dp(16.7) * swell, m.dp(2.8) * swell);
     let ink = ARROW.with_alpha((255.0 * shown) as u8);
@@ -1648,16 +1648,16 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     // The stock's account card is two lines of words and nothing else, its
     // left inset its own: no badge in front and no picture behind.
     let tx = card_x + m.dp(21.7);
-    let (tt, tb) = f.heading.ink(m.account_title_px);
+    let (tt, tb) = f.page.ink(m.account_title_px);
     let (st, sb) = f.body.ink(m.sub_px);
     let block = (tb - tt) + m.sub_gap + (sb - st);
     let ink_top = cy - block / 2.0;
-    c.text_top(&f.heading, title, tx, ink_top, m.account_title_px, t.pal.text, None);
+    c.text_top(&f.page, title, tx, ink_top, m.account_title_px, t.pal.text, None);
     // A subtitle longer than the card holds fades into the card before the
     // card's own edge, as One UI 9 keeps its account card's: a row says
     // what it opens by opening, with no arrow to say it.
     let sub_top = ink_top + (tb - tt) + m.sub_gap;
-    c.text_top(&f.body, sub, tx, sub_top, m.sub_px, t.pal.accent, Some(right - tx));
+    c.text_top(&f.strong, sub, tx, sub_top, m.sub_px, t.pal.accent, Some(right - tx));
     let width = c.text_width(&f.body, sub, m.sub_px);
     if tx + width > right - m.inner - m.icon_gap {
         let solid = right - m.inner - m.icon_gap - 8.0;

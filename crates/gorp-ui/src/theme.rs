@@ -241,7 +241,7 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         after_search: dp(12.7),
         row_title_px: dp(16.9),
         sub_px: dp(14.0),
-        sub_gap: dp(6.7),
+        sub_gap: dp(17.0),
         sub_pitch: dp(18.7),
         label_px: dp(13.2),
         account_title_px: dp(20.8),
