@@ -293,7 +293,10 @@ impl App {
         self.render(f, info, if opening { 0 } else { self.w });
         let screen = self.screen();
         let scroll = self.top().1;
-        let offset = (scroll + self.overscroll(now)).round();
+        let offset = scroll.round();
+        // Past an end the page itself stands where it stops: the give is
+        // taken by stretching it from its pinned end, as the stock does.
+        self.stretch = self.overscroll(now).round() as i32;
         let caret_on = match self.frame.as_ref().is_some_and(|fr| fr.caret.is_some()) {
             true => self.caret_up(screen, now),
             false => {
@@ -433,7 +436,15 @@ impl App {
         }
         self.shown = Some(view);
 
+        if self.stretch != 0 {
+            // The page's end stays pinned to the screen and the whole of it
+            // gives, as far as the stock's own does.
+            out.stretch(self.stretch, out.h);
+        }
         self.put_pull_title(out, &t, (-offset).max(0.0));
+        if self.stretch != 0 {
+            self.put_dock(out, &t, &view);
+        }
 
         widgets::status_bar(out, &t, f, &self.bar(clock, info), t.pal.status);
         if let Some((text, _)) = &self.toast {
@@ -594,7 +605,13 @@ impl App {
         // The page thins into its colour under the pill, as it does under
         // the bar at the top; then the dock, see-through but for what it
         // holds, is laid over it — putting it would black out the page
-        // showing through.
+        // showing through. A page stretched at its end has it laid on after
+        // the stretch, it being the screen's own.
+        // The page thins into its colour under the pill, as it does under
+        // the bar at the top; then the dock, see-through but for what it
+        // holds, is laid over it — putting it would black out the page
+        // showing through. A page stretched at its end is given the dock
+        // again once the stretch is on, it being the screen's own.
         if let Some(d) = &frame.dock {
             let top = out.h - d.canvas.h;
             widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
@@ -625,7 +642,6 @@ impl App {
         self.put_bar_title(out, t, pulled, risen);
     }
 
-    /// Name the page's top bar: the compact name beside the `<`, from the
     /// start, as the stock display page does. It is drawn with the page, so
     /// a page shrunk or stretched carries its name with it.
     fn put_bar_title(&mut self, out: &mut Canvas, t: &Theme, pulled: f32, risen: f32) {
@@ -648,9 +664,9 @@ impl App {
             return;
         }
         let m = &t.m;
-        // It comes in only once the pull has opened the room for it, as the
-        // stock's does: a short pull still has the page's own content where
-        // the name would stand.
+        // It comes in only once the pull has opened the room for it, and
+        // goes again at the very top of the pull: there the chip alone is
+        // left, as the stock has it.
         let x = ((pulled - m.dp(PULL_TITLE_ROOM_DP)) / (m.dp(PULL_TITLE_DP) - m.dp(PULL_TITLE_ROOM_DP))).clamp(0.0, 1.0);
         let risen = x * x * (3.0 - 2.0 * x);
         if risen <= 0.0 {
@@ -658,6 +674,23 @@ impl App {
         }
         let (_, _, pull_title) = self.titles.as_mut().expect("a page's titles are drawn with it");
         draw_faded(out, pull_title, 0.0, m.pull_title_cy - m.title_top, t.pal.text, risen, 0.0);
+    }
+
+    /// Lay the page's dock — the home page's pill, say — at the foot of
+    /// `out`: the page thins into its colour under it, as it does under the
+    /// bar at the top, and the dock, see-through but for what it holds, goes
+    /// over — putting it would black out the page showing through.
+    fn put_dock(&mut self, out: &mut Canvas, t: &Theme, view: &View) {
+        let Some(frame) = self.frame.as_ref() else { return };
+        let Some(d) = &frame.dock else { return };
+        let top = out.h - d.canvas.h;
+        widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
+        out.lay(&d.canvas, 0, top as i32, 1.0);
+        if let Some((g, r, radius, tint)) = view.light
+            && g == Group::Dock
+        {
+            out.fill_round_rect(r.x, r.y, r.w, r.h, radius, tint);
+        }
     }
 
     /// Where a page sliding in over the page left, or the page left

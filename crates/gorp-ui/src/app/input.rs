@@ -127,7 +127,7 @@ impl App {
                 // Anywhere else it stops such a page and holds it; the
                 // control under the finger is not pressed.
                 if self.catch(now) {
-                    self.drag = Drag::Scroll { last: y };
+                    self.drag = Drag::Scroll { last: y, dir: 0.0 };
                     return fx;
                 }
                 // The `<` stays put while the page scrolls; under the bar
@@ -208,7 +208,7 @@ impl App {
                                 if !self.catch(now) {
                                     self.drag_by(y0 - y);
                                 }
-                                Drag::Scroll { last: y }
+                                Drag::Scroll { last: y, dir: (y0 - y).signum() }
                             }
                         }
                         _ => Drag::Press { x: x0, y: y0, action, edge: at_edge, at },
@@ -217,10 +217,11 @@ impl App {
                         self.let_row_go(now);
                     }
                 }
-                Drag::Scroll { last } => {
+                Drag::Scroll { last, dir } => {
                     self.tracker.add(now, y);
-                    self.drag_by(last - y);
-                    self.drag = Drag::Scroll { last: y };
+                    let d = last - y;
+                    self.drag_by(d);
+                    self.drag = Drag::Scroll { last: y, dir: if d != 0.0 { d.signum() } else { dir } };
                 }
                 Drag::Edge { start, from_left, armed, cy, .. } => {
                     let travel = if from_left { x - start } else { start - x };
@@ -282,21 +283,32 @@ impl App {
                     self.pull = 0.0;
                     self.dirty = true;
                 }
-                Drag::Scroll { .. } => {
+                Drag::Scroll { dir, .. } => {
                     // A finger lifted while still moving sends the page
                     // gliding on. One lifted slower leaves it where it is,
                     // but for a search bar part folded, which settles
                     // folded or unfolded; so does one lifted in the fold
                     // whose glide would end in it too.
                     let speed = -self.tracker.velocity(now);
-                    let folding = |s: f32| self.frame.as_ref().is_some_and(|fr| fr.settle(s) != s);
-                    let glide = (speed.abs() >= m.dp(MIN_FLING_DP)).then(|| {
-                        let speed = speed.clamp(-m.dp(MAX_FLING_DP), m.dp(MAX_FLING_DP));
-                        Fling::new(now, scroll, speed, self.px_per_dp * 160.0)
-                    });
-                    match glide {
-                        Some(glide) if !(folding(scroll) && folding(glide.at(u64::MAX).0)) => self.fling = Some(glide),
-                        _ => self.settle_fold(now),
+                    if scroll < 0.0 {
+                        // In the range its large title opens in the stock
+                        // draws the page home as if by a magnet — let go on
+                        // its way up, or short of half its room, it goes all
+                        // the way back to the bar, and from here a glide
+                        // never carries on into the content. The way the
+                        // page was last moved tells, as a finger that
+                        // stopped a moment before lifting still pushed up.
+                        self.settle_head(now, dir > 0.0 || speed > 0.0);
+                    } else {
+                        let folding = |s: f32| self.frame.as_ref().is_some_and(|fr| fr.settle(s) != s);
+                        let glide = (speed.abs() >= m.dp(MIN_FLING_DP)).then(|| {
+                            let speed = speed.clamp(-m.dp(MAX_FLING_DP), m.dp(MAX_FLING_DP));
+                            Fling::new(now, scroll, speed, self.px_per_dp * 160.0)
+                        });
+                        match glide {
+                            Some(glide) if !(folding(scroll) && folding(glide.at(u64::MAX).0)) => self.fling = Some(glide),
+                            _ => self.settle_fold(now),
+                        }
                     }
                 }
                 Drag::Edge { armed: true, start, from_left, x, .. } => {

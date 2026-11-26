@@ -22,6 +22,21 @@ impl App {
         }
     }
 
+    /// A page let go in the range its large title opens in is drawn home as
+    /// if by a magnet, as the stock's is: one let go on its way up goes all
+    /// the way back to the bar, its title landing in its place, and one
+    /// pulled on past half its room opens the rest of the way and stays.
+    /// `up` is whether the finger was still going up as it lifted.
+    pub(super) fn settle_head(&mut self, now: u64, up: bool) {
+        let at = self.top().1;
+        let head = self.head_max();
+        let target = if up || -at < head / 2.0 { 0.0 } else { -head };
+        if target != at {
+            self.seek = Some((target, Spring::new(now, at - target, 0.0, HEAD_SNAP_PERIOD)));
+            self.dirty = true;
+        }
+    }
+
     /// Scroll the page to `target` for the keys, easing there.
     pub(super) fn seek_to(&mut self, target: f32, now: u64) {
         let at = self.top().1;
@@ -142,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn pulling_the_page_down_at_its_top_opens_its_large_title_and_it_stays_open() {
+    fn a_page_let_go_in_its_large_title_comes_home_or_opens_whole() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
@@ -150,26 +165,44 @@ mod tests {
         assert!(head > 0.0, "a page with a title has room for it");
         // Down the page's margin, clear of what it holds.
         let x = app.theme().m.margin / 2.0;
-        // Half way down the page follows the finger, and let go it stays.
-        app.touch(Touch::Down(x, 2000.0), &f, 0);
-        app.touch(Touch::Move(x, 2000.0 + head / 2.0), &f, 100);
-        assert_eq!(app.top().1, -head / 2.0, "the page follows the finger down");
-        app.touch(Touch::Up, &f, 200);
-        app.tick(1000);
-        assert_eq!(app.top().1, -head / 2.0, "let go, the page stays where it was pulled");
-        // Down to the end of the title's room, then the pull resists.
-        app.touch(Touch::Down(x, 2000.0), &f, 1200);
-        app.touch(Touch::Move(x, 2000.0 + head), &f, 1300);
-        assert_eq!(app.top().1, -head, "as far down as its large title's room");
-        app.touch(Touch::Move(x, 2000.0 + head + 400.0), &f, 1400);
-        assert!(app.overscroll(1400) < 0.0, "past that the pull resists");
-        app.touch(Touch::Up, &f, 1500);
-        app.tick(3000);
+        // The page follows the finger, and let go inside the range its
+        // title opens in it is drawn home as the stock draws it: a pull
+        // short of half the room goes back to the bar, one past it opens
+        // the rest of the way, and a push up always goes back.
+        let let_go = |app: &mut App, d: f32, now: u64| {
+            app.touch(Touch::Down(x, 2000.0), &f, now);
+            app.touch(Touch::Move(x, 2000.0 + d), &f, now + 100);
+            let at = app.top().1;
+            app.touch(Touch::Up, &f, now + 110);
+            app.tick(now + 3000);
+            at
+        };
+        assert_eq!(let_go(&mut app, head / 4.0, 0), -head / 4.0, "a small pull follows the finger");
+        assert_eq!(app.top().1, 0.0, "let go short of half the room, it comes home");
+        assert_eq!(let_go(&mut app, head, 4000), -head, "as far down as the room goes");
+        assert_eq!(app.top().1, -head, "pulled whole, it stays open");
+        // Half way open, a push up takes it all the way home.
+        app.touch(Touch::Down(x, 2000.0), &f, 8000);
+        for k in 1..=5u64 {
+            app.touch(Touch::Move(x, 2000.0 - head / 20.0 * k as f32), &f, 8000 + 16 * k);
+        }
+        assert!(app.top().1 < -head / 2.0, "the page closes under the finger");
+        app.touch(Touch::Up, &f, 8088);
+        assert!(app.seek.is_some(), "let go on its way up, it is on its way home");
+        app.tick(11000);
+        assert_eq!(app.top().1, 0.0, "and lands with its title in the bar");
+        // The pull past the room still resists and comes back to it whole.
+        app.touch(Touch::Down(x, 2000.0), &f, 12000);
+        app.touch(Touch::Move(x, 2000.0 + head), &f, 12100);
+        app.touch(Touch::Move(x, 2000.0 + head + 400.0), &f, 12200);
+        assert!(app.overscroll(12200) < 0.0, "past that the pull resists");
+        app.touch(Touch::Up, &f, 12300);
+        app.tick(15000);
         assert_eq!(app.top().1, -head, "let go, it comes back to the title whole");
-        assert_eq!(app.overscroll(3000), 0.0);
+        assert_eq!(app.overscroll(15000), 0.0);
         // Dragged up again, the title goes away.
-        app.touch(Touch::Down(x, 2000.0), &f, 3200);
-        app.touch(Touch::Move(x, 2000.0 - head), &f, 3300);
+        app.touch(Touch::Down(x, 2000.0), &f, 16000);
+        app.touch(Touch::Move(x, 2000.0 - head), &f, 16100);
         assert_eq!(app.top().1, 0.0, "the page closes over its title again");
     }
 

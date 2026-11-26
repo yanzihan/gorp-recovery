@@ -528,7 +528,9 @@ enum Drag {
     /// A press held long enough to have done its work; nothing it does
     /// counts until it lifts.
     Held,
-    Scroll { last: f32 },
+    /// A finger dragging the page: where it last stood on the glass, and
+    /// which way the page was last moved — up (1), down (−1), neither (0).
+    Scroll { last: f32, dir: f32 },
     /// Swiping in from a screen edge, the finger now `x` across; the cue
     /// keeps to height `cy`, set by where the swipe began. Past the
     /// threshold, lifting goes back.
@@ -633,15 +635,22 @@ const MAX_FLING_DP: f32 = 8000.0;
 /// whole, and how far the pull has to open before any of it shows.
 const PULL_TITLE_DP: f32 = 110.0;
 const PULL_TITLE_ROOM_DP: f32 = 60.0;
+
 /// How far above its top a page opens for its large title, in dp: the
 /// stock display page's own room for it, its cards 202.7 dp lower with it
 /// standing than without.
 const HEAD_DP: f32 = 203.0;
-/// How far past an end a page gives, in dp: the stock's list stands still
-/// at its end, only a hair's give in it — a few pixels, measured off a
-/// Flip4 with the finger held past the end, the page moved a pixel or two
-/// at its foot and nothing more.
-const OVERSCROLL_DP: f32 = 2.0;
+
+/// How long the large title's room takes to take the page the rest of the
+/// way in or out on its own, in seconds: the stock's bar slides home after
+/// a release that barely moved the page.
+const HEAD_SNAP_PERIOD: f32 = 0.35;
+
+/// How far past an end a page gives, in dp: the stock's list keeps its
+/// foot pinned and the page above it stretches — its last row standing
+/// where it stood while its first rows rise, about 20 dp over a full pull,
+/// measured off the editor's own photographs of the pull.
+const OVERSCROLL_DP: f32 = 20.0;
 /// Blur, in dp, of a title faded out completely.
 const TITLE_BLUR_DP: f32 = 25.0 / 3.0;
 /// A search bar folding away: its icon and words fade out over the first
@@ -659,7 +668,6 @@ const BACK_SWIPE_DP: f32 = 56.0;
 /// page below — its own corners square, only the screen's rounded — and
 /// let go past the threshold the slide carries on off the screen. The page
 /// below is dimmed and shifted as the slide has it, nothing more.
-
 /// A page let go short of going back eases home on a spring of this
 /// period.
 const EDGE_BACK_PERIOD: f32 = 0.25;
@@ -1159,6 +1167,9 @@ pub struct App {
     /// A page slid back from an edge and let go short of going back: how
     /// far it had come, easing home under no finger.
     edge_back: Option<Spring>,
+    /// How far the page is stretched past its end as the frame is drawn,
+    /// in pixels, its end pinned: a hair, as the stock's own is.
+    stretch: i32,
 
     /// How round the screen's corners are, in pixels.
     corners: f32,
@@ -1236,6 +1247,7 @@ impl App {
             cols: 0,
             backdrop: None,
             edge_back: None,
+            stretch: 0,
             corners: 0.0,
             dirty: true,
             w,
@@ -1405,7 +1417,10 @@ impl App {
         }
         if let Some(fling) = self.fling {
             let (y, done) = fling.at(now);
-            let next = y.clamp(-self.head_max(), self.max_scroll());
+            // A glide never runs into the room the large title opens in:
+            // that room is a finger's pull, and a glide stops on the top,
+            // its title in the bar.
+            let next = y.clamp(0.0, self.max_scroll());
             let top = self.top_mut();
             if next != top.1 {
                 top.1 = next;
@@ -1423,8 +1438,6 @@ impl App {
                 if end > 0.0 {
                     self.seek = Some((end, Spring::new(now, y - end, speed, SEEK_PERIOD)));
                 }
-                // At the head the pull it ran into stays where the finger
-                // left it: the glide is let go there.
                 self.fling = None;
             } else if done {
                 self.fling = None;

@@ -653,6 +653,44 @@ impl Canvas {
         self.data[dst..dst + len].copy_from_slice(&src.data[at..at + len]);
     }
 
+    /// Stretch the canvas's last `band` pixels over `d` more of it, its
+    /// edge staying where it is and the rows beside it growing; or, `d`
+    /// negative, its first `band` the same way up — the whole canvas when
+    /// `band` is its height, which is how far a page gives past its end.
+    pub fn stretch(&mut self, d: i32, band: u32) {
+        assert!(self.whole(), "a canvas stretched is whole");
+        let (w, h) = (self.w as usize, self.h as usize);
+        if d == 0 || band == 0 || band as usize > h {
+            return;
+        }
+        let row = w * 4;
+        let last = h - 1;
+        let d = d.clamp(-(last as i32), last as i32);
+        let band = band as usize;
+        let give = d.unsigned_abs() as usize;
+        let src = |y: usize| -> usize {
+            let inside = if d > 0 { y + band + give >= h } else { y < band + give };
+            if inside {
+                let u = if d > 0 { (h - y) as f32 / (band + give) as f32 } else { y as f32 / (band + give) as f32 };
+                let k = (u * band as f32).round() as usize;
+                if d > 0 { h - k } else { k }
+            } else if d > 0 {
+                y + give
+            } else {
+                y - give
+            }
+        };
+        let rows = (0..h).map(|i| if d > 0 { i } else { last - i });
+        for y in rows {
+            let s = src(y).min(last);
+            if s != y {
+                let (to, from) = (y * row, s * row);
+
+                self.data.copy_within(from..from + row, to);
+            }
+        }
+    }
+
     /// Each row as runs of clear, solid and partly covered pixels, for
     /// laying the canvas over something that keeps changing.
     pub fn runs(&self) -> Vec<Vec<Run>> {
