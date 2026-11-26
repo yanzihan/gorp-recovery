@@ -282,7 +282,7 @@ pub fn home(cx: &Ctx) -> Frame {
         Row::new(l.pick(LOCK_SCREEN)).icon(BLUE, Icon::ScreenLock),
         Row::new(l.pick(ADVANCED)).icon(ORANGE, Icon::Advanced),
         Row::new(l.pick(SETTINGS)).icon(PURPLE, Icon::General),
-        Row::new(l.pick(REBOOT)).icon(ORANGE, Icon::Power),
+        Row::new(l.pick(REBOOT)).icon(PURPLE, Icon::Power),
     ]);
     out.extend(hits(&system.rows, &[
         Action::Open(Screen::Wipe),
