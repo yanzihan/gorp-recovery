@@ -213,6 +213,38 @@ mod tests {
     }
 
     #[test]
+    fn a_page_let_go_pulling_down_rides_into_the_title_without_dropping_to_the_top() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Settings, W, H, PPD);
+        app.frame(&f, &i);
+        let head = app.head_max();
+        let x = app.theme().m.margin / 2.0;
+        // A small pull let go: the page rides on into the title's room as
+        // one movement — it must not drop back to the top on the way and
+        // only jump into the room at the end.
+        app.touch(Touch::Down(x, 2000.0), &f, 0);
+        app.touch(Touch::Move(x, 2000.0 + head / 4.0), &f, 100);
+        assert_eq!(app.top().1, -head / 4.0);
+        app.touch(Touch::Up, &f, 110);
+        app.tick(200);
+        let part = app.top().1;
+        assert!(part < -head / 4.0 - 20.0, "it goes on into the room: {part}");
+        assert!(part >= -head, "and not past its end: {part}");
+        app.tick(3000);
+        assert_eq!(app.top().1, -head, "it comes to rest with the title whole");
+        // Pushing up from there rides back out the same way.
+        app.touch(Touch::Down(x, 2000.0), &f, 4000);
+        app.touch(Touch::Move(x, 2000.0 - head / 3.0), &f, 4100);
+        app.touch(Touch::Up, &f, 4110);
+        app.tick(4200);
+        let part = app.top().1;
+        assert!(part > -head * 2.0 / 3.0 + 20.0, "it goes on out of the room: {part}");
+        assert!(part <= 0.0, "and not past the top: {part}");
+        app.tick(6000);
+        assert_eq!(app.top().1, 0.0, "it comes to rest with the title in the bar");
+    }
+
+    #[test]
     fn dragging_scrolls_and_does_not_tap() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);

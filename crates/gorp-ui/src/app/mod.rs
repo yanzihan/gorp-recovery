@@ -632,10 +632,14 @@ const MIN_FLING_DP: f32 = 50.0;
 /// The fastest a page starts gliding, in dp per second.
 const MAX_FLING_DP: f32 = 8000.0;
 
-/// How far, in dp, a page is pulled down before its large title stands
-/// whole, and how far the pull has to open before any of it shows.
-const PULL_TITLE_DP: f32 = 110.0;
-const PULL_TITLE_ROOM_DP: f32 = 60.0;
+/// How far, in dp, a page is pulled down before its large title starts
+/// coming in and before it stands whole: the stock's own bar keeps its
+/// name, standing still, until the pull is most of the way open, and the
+/// large name only comes in over the last of it — a page pulled 100 dp of
+/// its 203 still has no large name, one pulled 167 has it whole, measured
+/// off a Flip4's own settings page.
+const PULL_TITLE_FROM_DP: f32 = 100.0;
+const PULL_TITLE_DP: f32 = 160.0;
 
 /// How far above its top a page opens for its large title, in dp: the
 /// stock display page's own room for it, its cards 202.7 dp lower with it
@@ -1467,7 +1471,11 @@ impl App {
         }
         if let Some((target, spring)) = self.seek {
             let (off, done) = spring.at(now);
-            let at = if done { target } else { (target + off).clamp(0.0, self.max_scroll()) };
+            // Where a page may come to rest by itself is the whole of what
+            // the screen shows of it: the content between its ends, and the
+            // room the large title opens in above its top.
+            let (low, high) = (-self.head_max(), self.max_scroll());
+            let at = if done { target } else { (target + off).clamp(low, high) };
             let top = self.top_mut();
             if top.1 != at {
                 top.1 = at;

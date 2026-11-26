@@ -486,8 +486,11 @@ impl App {
         // How far the page is pulled down over its top, and how much of the
         // large title that has brought in.
         let pulled = (-offset).max(0.0);
+        // How much of the way from the name standing in the bar to the
+        // large name come in: over the last part of the pull, as the stock
+        // has it.
         let risen = if frame.header {
-            let x = (pulled / m.dp(PULL_TITLE_DP)).clamp(0.0, 1.0);
+            let x = ((pulled - m.dp(PULL_TITLE_FROM_DP)) / (m.dp(PULL_TITLE_DP) - m.dp(PULL_TITLE_FROM_DP))).clamp(0.0, 1.0);
             x * x * (3.0 - 2.0 * x)
         } else {
             0.0
@@ -639,12 +642,12 @@ impl App {
         if frame.back || frame.button.is_some() {
             shine(out, Group::Fixed);
         }
-        self.put_bar_title(out, t, pulled, risen);
+        self.put_bar_title(out, t, risen);
     }
 
     /// start, as the stock display page does. It is drawn with the page, so
     /// a page shrunk or stretched carries its name with it.
-    fn put_bar_title(&mut self, out: &mut Canvas, t: &Theme, pulled: f32, risen: f32) {
+    fn put_bar_title(&mut self, out: &mut Canvas, t: &Theme, risen: f32) {
         let Some(frame) = self.frame.as_ref() else { return };
         if !(frame.header || frame.hero.is_some()) {
             return;
@@ -652,7 +655,7 @@ impl App {
         let m = &t.m;
         let dx = if self.screen() == Screen::Home { m.title_x - m.head_title_x } else { 0.0 };
         let (_, named, _) = self.titles.as_mut().expect("a page's titles are drawn with it");
-        draw_faded(out, named, dx, pulled, t.pal.text, 1.0 - risen, 0.0);
+        draw_faded(out, named, dx, 0.0, t.pal.text, 1.0 - risen, 0.0);
     }
 
     /// The large name a pull over the top brings in, held where the stock
@@ -664,10 +667,9 @@ impl App {
             return;
         }
         let m = &t.m;
-        // It comes in only once the pull has opened the room for it, and
-        // goes again at the very top of the pull: there the chip alone is
-        // left, as the stock has it.
-        let x = ((pulled - m.dp(PULL_TITLE_ROOM_DP)) / (m.dp(PULL_TITLE_DP) - m.dp(PULL_TITLE_ROOM_DP))).clamp(0.0, 1.0);
+        // It comes in over the last part of the pull, and goes again at the
+        // very top of it: there the chip alone is left, as the stock has it.
+        let x = ((pulled - m.dp(PULL_TITLE_FROM_DP)) / (m.dp(PULL_TITLE_DP) - m.dp(PULL_TITLE_FROM_DP))).clamp(0.0, 1.0);
         let risen = x * x * (3.0 - 2.0 * x);
         if risen <= 0.0 {
             return;
