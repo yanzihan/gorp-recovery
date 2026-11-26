@@ -311,38 +311,54 @@ mod tests {
     }
 
     #[test]
-    fn the_bar_title_comes_after_the_large_title_fades_and_the_bar_once_content_slides_under() {
+    fn the_title_stands_in_the_bar_from_the_start_and_the_bar_comes_once_content_slides_under() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
-        let fr = app.frame(&f, &i);
-        let content_top = fr.content_top;
-        let m = app.theme().m;
-        scroll_to(&mut app, &f, m.dp(TITLE_FADE_DP) - 2.0, 0);
-        assert!(!app.title.on && !app.bar.on);
-        scroll_to(&mut app, &f, m.dp(TITLE_FADE_DP) + 2.0, 1000);
-        assert!(app.title.on, "the large title is gone");
-        assert!(!app.bar.on, "the content is not under the bar yet");
-        assert!(app.title.level(1900) < 1.0 && app.title.level(1900) > 0.0, "it eases in");
-        assert_eq!(app.title.level(3000), 1.0);
-        let under = content_top - widgets::bar_bottom(&app.theme()) - m.dp(20.0);
-        scroll_to(&mut app, &f, under + 10.0, 4000);
-        assert!(app.bar.on);
-        assert_eq!(app.bar.level(4800 + 100), 1.0, "the bar comes in 100 ms");
-        scroll_to(&mut app, &f, 0.0, 6000);
-        assert!(!app.title.on && !app.bar.on);
+        app.frame(&f, &i);
+        assert!(!app.bar.on, "no bar over any content yet");
+        scroll_to(&mut app, &f, 10.0, 0);
+        assert!(app.bar.on, "the content slides under the bar");
+        assert_eq!(app.bar.level(900), 1.0, "the bar comes in 100 ms");
+        scroll_to(&mut app, &f, 0.0, 1000);
+        assert!(!app.bar.on);
     }
 
     #[test]
-    fn the_about_page_brings_title_and_bar_together_once_the_version_fades() {
+    fn pulling_the_page_down_over_its_top_brings_the_large_title_in() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Settings, W, H, PPD);
+        let m = app.theme().m;
+        // Ink standing in the middle of the space above the content: none
+        // at rest, the page naming itself at the left of the bar.
+        let middle = |app: &mut App, now: u64| {
+            let mut c = Canvas::new(W, H);
+            app.compose(&mut c, &f, &i, "09:22", now);
+            let (x0, x1) = (W * 2 / 5, W * 3 / 5);
+            let (y0, y1) = ((m.status_cy + m.status_px) as u32, (m.back_cy + m.dp(60.0)) as u32);
+            (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| c.pixel(x, y).r < 100).count()
+        };
+        app.frame(&f, &i);
+        assert_eq!(middle(&mut app, 0), 0, "nothing stands in the middle at rest");
+        app.touch(Touch::Down(700.0, 600.0), &f, 16);
+        app.touch(Touch::Move(700.0, 1000.0), &f, 32);
+        assert!(app.overscroll(32) < 0.0, "the page is pulled down over its top");
+        assert!(middle(&mut app, 32) > 200, "the pull has brought the large title in, centred");
+        app.touch(Touch::Up, &f, 48);
+        app.tick(2000);
+        assert_eq!(app.overscroll(2000), 0.0, "let go, the page comes back");
+    }
+
+    #[test]
+    fn the_about_page_brings_the_bar_once_the_version_fades() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::About, W, H, PPD);
         app.frame(&f, &i);
         let t = app.theme();
         let gone = t.m.dp(ABOUT_LOGO_DP) - widgets::bar_bottom(&t);
         scroll_to(&mut app, &f, gone - 4.0, 0);
-        assert!(!app.title.on && !app.bar.on);
+        assert!(!app.bar.on);
         scroll_to(&mut app, &f, gone + 4.0, 1000);
-        assert!(app.title.on && app.bar.on);
+        assert!(app.bar.on);
         assert!((app.bar.level(1800 + 75) - 0.5).abs() < 0.01, "a straight 150 ms fade");
     }
 
@@ -355,7 +371,7 @@ mod tests {
         let end = app.max_scroll();
         scroll_to(&mut app, &f, end, 0);
         app.tick(2000);
-        assert_eq!((app.title.level(2000), app.bar.level(2000)), (1.0, 1.0), "scrolled down, the bar is up");
+        assert_eq!(app.bar.level(2000), 1.0, "scrolled down, the bar is up");
         tap_at(&mut app, &f, &i, Action::Open(Screen::Language), 3000);
         assert_eq!(app.screen(), Screen::Language);
         tap_back(&mut app, &f, &i, 4000);
@@ -364,6 +380,6 @@ mod tests {
         app.tick(4008);
         app.compose(&mut c, &f, &i, "12:00", 4008);
         assert_eq!(app.top().1, end, "the page is where it was left");
-        assert_eq!((app.title.level(4008), app.bar.level(4008)), (1.0, 1.0), "its bar is up from the first frame");
+        assert_eq!(app.bar.level(4008), 1.0, "its bar is up from the first frame");
     }
 }

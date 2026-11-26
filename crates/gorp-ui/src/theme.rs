@@ -107,6 +107,10 @@ pub struct Metrics {
     pub title_px: f32,
     pub title_x: f32,
     pub title_top: f32,
+    /// The page's title in the bar at the top, beside the `<`: where its
+    /// ink starts, and the type it is set at.
+    pub head_title_x: f32,
+    pub head_title_px: f32,
     /// Back chevron: tip x, centre y, width, height and stroke.
     pub back_x: f32,
     pub back_cy: f32,
@@ -208,13 +212,19 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         title_px: dp(32.0),
         title_x: dp(28.6),
         title_top: dp(117.7),
+        // The stock display page's own title row: the ink 61 dp in, set at
+        // the size of its 16.7 dp ink.
+        head_title_x: dp(61.0),
+        head_title_px: dp(18.0),
         back_x: dp(26.3),
         back_cy: dp(75.7),
         back_w: dp(11.7),
         back_h: dp(21.0),
         back_stroke: dp(1.8),
         stroke: dp(2.0),
-        content_top: dp(167.7),
+        // The page's content starts just under the bar that names it, as
+        // the stock display page keeps its cards.
+        content_top: dp(105.7),
         search_h: dp(43.7),
         search_text_inset: dp(43.7),
         after_search: dp(12.7),

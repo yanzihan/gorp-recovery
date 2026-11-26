@@ -628,8 +628,9 @@ const MAX_FLING_DP: f32 = 8000.0;
 /// A glide running into a page's end faster than this, in dp per second,
 /// swings out on the slower spring.
 const HARD_BOUNCE_DP: f32 = 1667.0;
-/// Scroll, in dp, over which a large title fades out.
-const TITLE_FADE_DP: f32 = 20.0;
+/// How far, in dp, a page is pulled down before its large title stands
+/// whole.
+const PULL_TITLE_DP: f32 = 70.0;
 /// Blur, in dp, of a title faded out completely.
 const TITLE_BLUR_DP: f32 = 25.0 / 3.0;
 /// A search bar folding away: its icon and words fade out over the first
@@ -723,8 +724,6 @@ const CHARGE_MS: u64 = 3000;
 /// How a part of the screen eases between shown and hidden.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Ease {
-    /// A critically damped spring of this period, in seconds.
-    Spring(f32),
     /// A straight run over this many milliseconds.
     Linear(u64),
     /// A run over this many milliseconds that slows to a stop, what is
@@ -735,7 +734,6 @@ enum Ease {
 impl Ease {
     fn progress(self, ms: u64) -> f32 {
         match self {
-            Ease::Spring(period) => motion::settle(ms, period),
             Ease::Linear(span) => (ms as f32 / span as f32).min(1.0),
             Ease::Out(span, power) => 1.0 - (1.0 - (ms as f32 / span as f32).min(1.0)).powi(power),
         }
@@ -794,17 +792,8 @@ impl Fade {
     }
 }
 
-/// How the bar's title comes and goes: sharpening in on a spring and
-/// blurring away on a quicker one, or on the About page, fading in a
-/// straight line together with the bar.
-fn title_fade(hero: bool) -> Fade {
-    if hero {
-        Fade::hidden(Ease::Linear(150), Ease::Linear(150))
-    } else {
-        Fade::hidden(Ease::Spring(0.3), Ease::Spring(0.15))
-    }
-}
-
+/// How the bar over the content comes and goes: a straight fade of a
+/// tenth of a second either way.
 fn bar_fade(hero: bool) -> Fade {
     if hero {
         Fade::hidden(Ease::Linear(150), Ease::Linear(150))
@@ -930,15 +919,14 @@ impl RowPress {
 }
 
 /// How a page showed on a frame: how far scrolled, and how far past an end
-/// with that; how far its bar and the bar's title had come in; where the
-/// keys' light was; whether the cursor showed; how dark the row a finger
-/// held was; and the button a finger held.
+/// with that; how far its bar had come in; where the keys' light was;
+/// whether the cursor showed; how dark the row a finger held was; and the
+/// button a finger held.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct View {
     scroll: f32,
     offset: f32,
     bar: f32,
-    title: f32,
     light: Option<(Group, Rect, f32, Rgba)>,
     caret: bool,
     row: f32,
@@ -1044,9 +1032,10 @@ pub struct App {
     /// next rows to be drawn on.
     drawn: Vec<(usize, Canvas)>,
     spare: Vec<Canvas>,
-    /// The current page's large and bar titles, for their words and the
-    /// theme, with their blurred versions as they are needed. A page can
-    /// change its title in place, as work on files does once it ends.
+    /// The current page's titles — the one in the bar and the one a pull
+    /// shows — for their words and the theme, with their blurred versions
+    /// as they are needed. A page can change its title in place, as work on
+    /// files does once it ends.
     titles: Option<((&'static str, bool), Blurs, Blurs)>,
     /// The icon and words of the current page's folding search bar, for
     /// its words and the theme.
@@ -1080,11 +1069,10 @@ pub struct App {
     /// The back cue shrinking away after a swipe that did not go back:
     /// its edge, where it sits, and its depth.
     cue: Option<(bool, f32, Spring)>,
-    title: Fade,
     bar: Fade,
     /// A page was put up, or the file manager's folder changed: once it is
-    /// rendered, the bar and its title stand as its scroll has them,
-    /// without easing in or out.
+    /// rendered, the bar stands as its scroll has it, without easing in or
+    /// out.
     snap: bool,
     /// The About page's moving field, while that page shows.
     glow: Option<GlowClock>,
@@ -1194,7 +1182,6 @@ impl App {
             pull: 0.0,
             bounce: None,
             cue: None,
-            title: title_fade(start == Screen::About),
             bar: bar_fade(start == Screen::About),
             snap: false,
             glow: None,
@@ -1272,7 +1259,6 @@ impl App {
                 || self.seek.is_some()
                 || sliding
                 || self.cue.is_some()
-                || self.title.moving(now)
                 || self.bar.moving(now)
                 || self.morph.is_some()
                 || self.turn.is_some()
@@ -1476,29 +1462,26 @@ impl App {
         self.glow.is_some() && self.display_on && self.top().1 < self.theme().m.dp(ABOUT_FIELD_DP)
     }
 
-    /// Whether the bar's title and the bar belong over the rendered page
-    /// where it is scrolled: the title once the large one has faded, the bar
-    /// once the content slides under it. On the About page both come once
-    /// the version has faded out.
-    fn bar_wanted(&self) -> Option<(bool, bool)> {
+    /// Whether the bar belongs over the rendered page where it is scrolled:
+    /// once the content slides under it, or on the About page once the
+    /// version has faded out.
+    fn bar_wanted(&self) -> Option<bool> {
         let fr = self.frame.as_ref()?;
         let t = self.theme();
         let scroll = self.top().1;
         Some(if fr.hero.is_some() {
-            let gone = scroll >= t.m.dp(ABOUT_LOGO_DP) - widgets::bar_bottom(&t);
-            (gone, gone)
+            scroll >= t.m.dp(ABOUT_LOGO_DP) - widgets::bar_bottom(&t)
         } else {
             let under = (fr.content_top - widgets::bar_bottom(&t) - t.m.dp(20.0)).max(0.0);
-            (fr.header && fr.title_lift(scroll) >= t.m.dp(TITLE_FADE_DP), scroll > under)
+            scroll > under
         })
     }
 
-    /// Bring the bar and its title in or out as the page scrolls.
+    /// Bring the bar in or out as the page scrolls.
     fn follow_scroll(&mut self, now: u64) {
-        let Some((title, bar)) = self.bar_wanted() else { return };
-        self.title.set(title, now);
+        let Some(bar) = self.bar_wanted() else { return };
         self.bar.set(bar, now);
-        if self.title.moving(now) || self.bar.moving(now) {
+        if self.bar.moving(now) {
             self.dirty = true;
         }
     }

@@ -700,7 +700,7 @@ mod tests {
         app.frame(&f, &i);
         scroll_to(&mut app, &f, 9000.0, 0);
         app.tick(2000);
-        assert_eq!((app.title.level(2000), app.bar.level(2000)), (1.0, 1.0), "scrolled down, the bar is up");
+        assert_eq!(app.bar.level(2000), 1.0, "scrolled down, the bar is up");
         // The runtime lists a folder as it is asked to, then goes round its
         // loop: time passes, and the next frame is the folder's first.
         let mut c = Canvas::new(W, H);
@@ -708,13 +708,13 @@ mod tests {
         app.set_files("/dir036".into(), Ok(vec![entry("a", FileKind::File)]), LISTED);
         app.tick(3008);
         app.compose(&mut c, &f, &i, "12:00", 3008);
-        assert_eq!((app.title.level(3008), app.bar.level(3008)), (0.0, 0.0), "a folder opened at its top has only its large title");
+        assert_eq!(app.bar.level(3008), 0.0, "a folder opened at its top has no bar over it");
         app.tick(4008);
         assert_eq!(app.key(Key::Back, 4100), vec![Effect::ReadDir("/".into())]);
         app.set_files("/".into(), Ok(folders), LISTED);
         app.tick(4108);
         app.compose(&mut c, &f, &i, "12:00", 4108);
-        assert_eq!((app.title.level(4108), app.bar.level(4108)), (1.0, 1.0), "back up, the list is under the bar from the first frame");
+        assert_eq!(app.bar.level(4108), 1.0, "back up, the list is under the bar from the first frame");
         assert_ne!(app.deadline(4108), Some(0), "nothing eases in after it");
     }
 

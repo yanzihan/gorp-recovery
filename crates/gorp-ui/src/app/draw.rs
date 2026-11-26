@@ -67,8 +67,7 @@ impl App {
             self.frame = Some(frame);
             self.clamp_scroll();
             if std::mem::take(&mut self.snap) {
-                let (title, bar) = self.bar_wanted().expect("rendered above");
-                self.title.jump(title);
+                let bar = self.bar_wanted().expect("rendered above");
                 self.bar.jump(bar);
             }
         }
@@ -318,7 +317,11 @@ impl App {
         let title = self.frame.as_ref().expect("rendered above").title;
         let key = (title, self.state.dark);
         if self.titles.as_ref().is_none_or(|(k, _, _)| *k != key) {
-            self.titles = Some((key, Blurs::new(widgets::big_title(&t, f, title)), Blurs::new(widgets::small_title(&t, f, title))));
+            self.titles = Some((
+                key,
+                Blurs::new(widgets::bar_title(&t, f, title)),
+                Blurs::new(widgets::pull_title(&t, f, title)),
+            ));
         }
         if let Some(fold) = self.frame.as_ref().and_then(|fr| fr.fold) {
             let key = (fold.hint, self.state.dark);
@@ -367,7 +370,6 @@ impl App {
             scroll,
             offset,
             bar: self.bar.level(now),
-            title: self.title.level(now),
             light: self.light(offset),
             caret: caret_on,
             row: self.row_press.map_or(0.0, |p| p.level(now)),
@@ -442,7 +444,16 @@ impl App {
             }
         };
         let frame = self.frame.as_ref().expect("a page is drawn from its frame");
-        let (_, big, small) = self.titles.as_mut().expect("a page's titles are drawn with it");
+        let (_, named, pull_title) = self.titles.as_mut().expect("a page's titles are drawn with it");
+        // How far the page is pulled down over its top, and how much of the
+        // large title that has brought in.
+        let pulled = (-offset).max(0.0);
+        let risen = if frame.header {
+            let x = (pulled / m.dp(PULL_TITLE_DP)).clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        } else {
+            0.0
+        };
         // The row a finger holds darkens as part of the page, under what is
         // laid over the page.
         let press_row = |out: &mut Canvas| {
@@ -517,10 +528,6 @@ impl App {
                 let (_, words) = self.search_words.as_ref().expect("a folding search bar's words are made with its page");
                 fold.draw(out, t, words, offset);
             }
-            if frame.header {
-                let level = (1.0 - frame.title_lift(scroll) / m.dp(TITLE_FADE_DP)).clamp(0.0, 1.0);
-                draw_faded(out, big, 0.0, -frame.title_lift(offset), t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
-            }
         }
         // The search page's round button and the home page's search bar
         // darken at once under a finger.
@@ -573,7 +580,7 @@ impl App {
             if pressing == Some(Action::Back) {
                 widgets::back_held(out, t);
             } else {
-                widgets::back_arrow(out, t, t.pal.text);
+                widgets::back_arrow_down(out, t, t.pal.text, pulled);
             }
         }
         if let Some((glyph, action)) = frame.button {
@@ -588,12 +595,18 @@ impl App {
         if frame.back || frame.button.is_some() {
             shine(out, Group::Fixed);
         }
-        // The home page keeps its title at the head of the page alone:
-        // scrolled, its bar stays bare, while every other page names itself
-        // there.
-        let level = if screen == Screen::Home { 0.0 } else { view.title };
-        let blur = if frame.hero.is_some() { 0.0 } else { (1.0 - level) * m.dp(TITLE_BLUR_DP) };
-        draw_faded(out, small, 0.0, 0.0, t.pal.text, level, blur);
+        // The page names itself beside the `<` from the start, as the stock
+        // display page does; a pull over the top hands the name to the
+        // large title, centred over the space the pull opens.
+        if frame.header || frame.hero.is_some() {
+            let dx = if screen == Screen::Home { m.title_x - m.head_title_x } else { 0.0 };
+            draw_faded(out, named, dx, pulled, t.pal.text, 1.0 - risen, 0.0);
+            if risen > 0.0 {
+                let top = m.status_cy + m.status_px / 2.0;
+                let cy = (top + m.back_cy + pulled) / 2.0;
+                draw_faded(out, pull_title, 0.0, cy - m.title_top, t.pal.text, risen, 0.0);
+            }
+        }
     }
 
     /// Where a page sliding in over the page left, or the page left
@@ -670,9 +683,11 @@ impl App {
             let below = m.content_top + m.search_h;
             out.put_rows(&frame.canvas, below.floor() as i32, frame.canvas.h as i32, (below - morph.scroll + rise).floor() as i32);
         }
-        let title = morph.title.get_or_insert_with(|| Blurs::new(widgets::big_title(&t, f, self.state.lang.pick(pages::HOME_TITLE))));
+        // The home page's title, in the bar at its left, rises with the page
+        // it names and fades away over the search page.
+        let title = morph.title.get_or_insert_with(|| Blurs::new(widgets::bar_title(&t, f, self.state.lang.pick(pages::HOME_TITLE))));
         let level = (1.0 - q / MORPH_TITLE_GONE).clamp(0.0, 1.0);
-        draw_faded(out, title, 0.0, rise - morph.scroll, t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
+        draw_faded(out, title, m.title_x - m.head_title_x, rise - morph.scroll, t.pal.text, level, (1.0 - level) * m.dp(TITLE_BLUR_DP));
         if let Some((keys, top)) = &morph.keyboard {
             out.put(keys, (*top as f32 + (1.0 - q) * keys.h as f32).round() as i32);
         }
@@ -711,7 +726,6 @@ impl App {
         self.row_press = None;
         self.row_art = None;
         let hero = self.screen() == Screen::About;
-        self.title = title_fade(hero);
         self.bar = bar_fade(hero);
         self.snap = true;
     }

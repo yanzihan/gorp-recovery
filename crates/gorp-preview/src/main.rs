@@ -293,6 +293,32 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
+        // A page pulled down over its top, as a finger pulls it: the phone
+        // 1080 pixels wide at 480 dpi, its large title brought in.
+        Some("--pull") => {
+            let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
+            let (w, h) = (b4q.display.width, b4q.display.height);
+            let ppd = b4q.display.density as f32 / 160.0;
+            let mut info = p3q(&b4q);
+            info.model = "Galaxy Z Flip4 5G".into();
+            info.codename = "b4q".into();
+            for (name, screen, dark) in [("pull-settings-light", Screen::Settings, false), ("pull-settings-dark", Screen::Settings, true), ("pull-home-light", Screen::Home, false)] {
+                let mut app = opened(screen, w, h, ppd);
+                app.state.dark = dark;
+                app.state.wlan = Some(Wlan::default());
+                app.state.recovery_partitions = true;
+                app.frame(&fonts, &info);
+                // Held a third of the screen down, as far as a pull goes.
+                app.touch(Touch::Down(w as f32 / 2.0, h as f32 * 0.3), &fonts, 0);
+                app.touch(Touch::Move(w as f32 / 2.0, h as f32 * 0.3 + h as f32 / 3.0), &fonts, 50);
+                let mut c = Canvas::new(w, h);
+                app.compose(&mut c, &fonts, &info, CLOCK, 50);
+                let path = out.join(format!("{name}.png"));
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         // The home and settings pages on the Flip4, at the size its One UI 9
         // shows them: 1080 pixels wide at 480 dpi.
         Some("--b4q") => {
@@ -1503,10 +1529,15 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
     if let Some(p) = &frame.pinned {
         c.put(&p.canvas, p.top.round() as i32);
     }
-    // The page's large title stands over it, as the panel shows it; a hero
-    // page keeps its own.
-    if frame.hero.is_none() {
-        widgets::big_title(&t, f, frame.title).draw(&mut c, 0.0, 0.0, t.pal.text, 1.0);
+    // The page names itself in the bar at its top, as the panel shows it;
+    // a hero page keeps its own. The `<` stands beside the name.
+    if frame.back {
+        widgets::back_arrow(&mut c, &t, t.pal.text);
+    }
+    if frame.header || frame.hero.is_some() {
+        let m = &t.m;
+        let dx = if screen == Screen::Home { m.title_x - m.head_title_x } else { 0.0 };
+        widgets::bar_title(&t, f, frame.title).draw(&mut c, dx, 0.0, t.pal.text, 1.0);
     }
     if let Some(d) = &frame.dock {
         let top = c.h - d.canvas.h;
