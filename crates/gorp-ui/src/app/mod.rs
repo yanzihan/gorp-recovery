@@ -628,12 +628,10 @@ const LONG_PRESS_MS: u64 = 400;
 const MIN_FLING_DP: f32 = 50.0;
 /// The fastest a page starts gliding, in dp per second.
 const MAX_FLING_DP: f32 = 8000.0;
-/// A glide running into an end goes on past it by this much time's worth
-/// of the speed it had left — a hundredth of a second's — but never
-/// further than the stretch below, in dp: the stock's list shows a small,
-/// quick stretch at a fling, not the finger's own long pull.
+/// A glide running into an end gives this much, in dp, and no more: the
+/// stock's list stops with a hair's give and is back at once.
 const FLING_STRETCH_S: f32 = 0.01;
-const FLING_STRETCH_DP: f32 = 30.0;
+const FLING_STRETCH_DP: f32 = 4.0;
 /// How far, in dp, a page is pulled down before its large title stands
 /// whole, and how far the pull has to open before any of it shows.
 const PULL_TITLE_DP: f32 = 110.0;
@@ -642,9 +640,11 @@ const PULL_TITLE_ROOM_DP: f32 = 60.0;
 /// stock display page's own room for it, its cards 202.7 dp lower with it
 /// standing than without.
 const HEAD_DP: f32 = 203.0;
-/// How far past an end a page stretches, in dp: the stock settings list
-/// gives up 52 dp and no more, measured at its foot.
-const OVERSCROLL_DP: f32 = 52.0;
+/// How far past an end a page gives, in dp: the stock's list stands still
+/// at its end, only a hair's give in it — a few pixels, measured off a
+/// Flip4 with the finger held past the end, the page moved a pixel or two
+/// at its foot and nothing more.
+const OVERSCROLL_DP: f32 = 2.0;
 /// Blur, in dp, of a title faded out completely.
 const TITLE_BLUR_DP: f32 = 25.0 / 3.0;
 /// A search bar folding away: its icon and words fade out over the first

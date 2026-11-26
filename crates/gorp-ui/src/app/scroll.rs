@@ -108,10 +108,12 @@ mod tests {
         let max = app.theme().m.dp(OVERSCROLL_DP);
         assert!((shown + max).abs() < 0.5, "the page stops at the stock list's stretch: {shown}");
         assert_eq!(app.top().1, 0.0);
-        // Dragging back first undoes the pull, the stretch easing off the
-        // stock's limit with it.
+        // Dragging back first undoes the pull itself; the page stands at
+        // the same hair's give until the finger is back over it.
+        let pull = app.pull;
         app.touch(Touch::Move(700.0, 1150.0), &f, 1000);
-        assert!(app.overscroll(1000) > shown && app.overscroll(1000) < 0.0);
+        assert!(app.pull.abs() < pull.abs(), "the pull eases off: {} then {}", pull, app.pull);
+        assert!((app.overscroll(1000) + max).abs() < 0.5, "and the page holds its hair's give");
         app.touch(Touch::Up, &f, 1400);
         assert!(app.overscroll(1400) < 0.0);
         assert_eq!(app.deadline(1400), Some(0));
@@ -273,7 +275,7 @@ mod tests {
             }
         }
         assert_eq!(app.top().1, app.max_scroll());
-        assert!(furthest > m.dp(2.0), "it ran on past the end a little: {furthest}");
+        assert!(furthest > m.dp(0.5), "it ran on past the end a little: {furthest}");
         let back = back.expect("it came back");
         assert!(back <= 400, "and at once, not left out there: {back} ms");
         assert_eq!(app.overscroll(lift + 2000), 0.0);
@@ -298,14 +300,14 @@ mod tests {
         app.touch(Touch::Down(x, 2400.0), &f, 1400);
         app.touch(Touch::Move(x, 1800.0), &f, 1500);
         let give = app.overscroll(1500);
-        assert!(give > 10.0 && give <= app.theme().m.dp(OVERSCROLL_DP) + 0.5, "past the end, within the stock's give: {give}");
+        assert!(give > 0.5 && give <= app.theme().m.dp(OVERSCROLL_DP) + 0.5, "past the end, within the stock's give: {give}");
         app.compose(&mut c, &f, &i, "12:00", 1600);
         let pulled = shot(&c);
         // The page moved up whole by the give and no more: row for row,
         // what stands at a height in the pulled frame stood that many
         // pixels lower at rest — nothing of it was stretched.
         let d = (app.overscroll(1600)).round() as i64;
-        assert!(d > 1, "the page moved: {d}");
+        assert!(d > 0, "the page moved: {d}");
         for y in (600..1800).step_by(16) {
             for x in (0..W).step_by(24) {
                 let now = grey_at(&pulled, x as f32, y as f32) as i32;
