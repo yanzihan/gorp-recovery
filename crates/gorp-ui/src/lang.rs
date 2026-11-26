@@ -23,6 +23,16 @@ impl Lang {
         self.pick(["简体中文", "繁體中文", "English"])
     }
 
+    /// The language as One UI 9's own settings name it, the region it is
+    /// written in brackets after it.
+    pub fn named(self) -> &'static str {
+        match self {
+            Lang::Hans => "简体中文（中国）",
+            Lang::Hant => "繁體中文（台灣）",
+            Lang::En => "English (United States)",
+        }
+    }
+
     /// The language as a locale, which [`Lang::for_locale`] reads back.
     pub fn tag(self) -> &'static str {
         self.pick(["zh-Hans", "zh-Hant", "en"])

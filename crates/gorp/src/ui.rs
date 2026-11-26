@@ -805,9 +805,10 @@ fn answer(request: Request, fastboot: bool) -> Vec<Effect> {
     }
 }
 
-/// The time of day for the status bar, in the zone the settings chose.
-fn clock(zone: usize) -> Result<String> {
-    Ok(gorp_ui::fmt::clock(unix_now()?, zone))
+/// The time of day for the status bar, in the zone the settings chose,
+/// over twenty-four hours or over twelve as the settings say.
+fn clock(zone: usize, hour24: bool) -> Result<String> {
+    Ok(gorp_ui::fmt::clock(unix_now()?, zone, hour24))
 }
 
 /// Tell the kernel log how the data partition was mounted, where opening
@@ -1425,15 +1426,20 @@ impl<'a> Pages<'a> {
             }
         }
         let (zone, lang) = (self.app.state.time_zone, self.app.state.lang);
-        let time = clock(zone)?;
+        let time = clock(zone, self.app.state.hour24)?;
         if time != self.shown_clock {
-            self.shown_clock = time;
-            self.app.redraw();
+            self.shown_clock = time.clone();
+            // The pages that tell the time as it stands are drawn again,
+            // and so is the bar's clock.
+            self.app.state.now = time;
+            self.app.refresh();
         }
         let day = gorp_ui::fmt::date(lang, unix_now()?, zone);
         if day != self.shown_date {
             self.shown_date = day.clone();
+            self.app.state.date = day.clone();
             self.app.set_today(day);
+            self.app.refresh();
         }
         Ok(())
     }

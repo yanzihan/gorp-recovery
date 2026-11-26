@@ -46,6 +46,8 @@ pub struct Settings {
     pub screen_off: u64,
     /// The time zone, by its name in the tz database.
     pub time_zone: String,
+    /// The clock tells its hours over twenty-four rather than over twelve.
+    pub hour24: bool,
     pub vibrate: bool,
     /// The vibration slider's place, from 0 at its left end to 1.
     pub vibration: f32,
@@ -186,6 +188,7 @@ impl Settings {
             brightness: state.brightness,
             screen_off: SCREEN_OFF[state.screen_off].map_or(0, |ms| ms / 1000),
             time_zone: TIME_ZONES[state.time_zone].2.to_string(),
+            hour24: state.hour24,
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
@@ -248,6 +251,7 @@ impl Settings {
         if let Some(at) = TIME_ZONES.iter().position(|zone| zone.2 == self.time_zone) {
             state.time_zone = at;
         }
+        state.hour24 = self.hour24;
         state.vibrate = self.vibrate;
         if (0.0..=1.0).contains(&self.vibration) {
             state.vibration = self.vibration;

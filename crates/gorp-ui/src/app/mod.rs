@@ -131,6 +131,10 @@ pub enum Screen {
     PartWork,
     Language,
     TimeZone,
+    /// The date and the time: the zone the pages keep, whether the clock
+    /// tells its hours over twenty-four or twelve, and the time as it
+    /// stands.
+    DateTime,
     /// Saving the logs, as a bug report asks for them.
     Logs,
     /// GORP's newest release, and updating to it: its build for the

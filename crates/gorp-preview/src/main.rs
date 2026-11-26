@@ -679,7 +679,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 142] = [
+    let pages: [PageShot; 144] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1040,6 +1040,14 @@ fn main() -> Result<()> {
             app.term_ended(TermEnd::Exited(0));
         }),
         ("55-language-light", Screen::Language, false, &|_| {}),
+        ("56-date-time-light", Screen::DateTime, false, &|app| {
+            app.state.now = "05:12".into();
+            app.state.date = "2026年11月27日".into();
+        }),
+        ("56-date-time-dark-over-twelve", Screen::DateTime, true, &|app| {
+            app.state.now = "11:05".into();
+            app.state.hour24 = false;
+        }),
         ("56-time-zone-light", Screen::TimeZone, false, &|_| {}),
         ("56-time-zone-dark-london", Screen::TimeZone, true, &|app| app.state.time_zone = 5),
         ("57-logs-light", Screen::Logs, false, &|_| {}),

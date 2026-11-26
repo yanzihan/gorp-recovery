@@ -28,6 +28,8 @@ pub enum Switch {
     Wlan,
     /// Show the password typed rather than a dot for each character.
     ShowPassword,
+    /// The clock's hours over twenty-four rather than over twelve.
+    Hour24,
 }
 
 /// How long the screen stays on with nothing touched, in milliseconds, in
@@ -237,6 +239,7 @@ mod tests {
     fn a_time_zone_chosen_is_the_one_kept() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
+        tap(&mut app, &f, &i, Action::Open(Screen::DateTime));
         tap(&mut app, &f, &i, Action::Open(Screen::TimeZone));
         assert_eq!(app.state.time_zone, 0, "China until another is chosen");
         let london = TIME_ZONES.iter().position(|&(_, _, name)| name == "Europe/London").expect("London is listed");

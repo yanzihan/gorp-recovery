@@ -90,6 +90,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::PartWork => part_work(cx),
         Screen::Language => language(cx),
         Screen::TimeZone => time_zone(cx),
+        Screen::DateTime => date_time(cx),
         Screen::Logs => logs(cx),
         Screen::GorpUpdate => gorp_update(cx),
         Screen::License => license(cx),
@@ -160,6 +161,12 @@ const FILES: Text = ["文件管理", "檔案管理", "File manager"];
 const TERMINAL: Text = ["终端", "終端機", "Terminal"];
 const LANGUAGE: Text = ["语言", "語言", "Language"];
 const TIME_ZONE: Text = ["时区", "時區", "Time zone"];
+const DATE_TIME: Text = ["日期和时间", "日期與時間", "Date and time"];
+const AUTO_DATE_TIME: Text = ["自动日期和时间", "自動日期與時間", "Automatic date and time"];
+const SET_DATE: Text = ["设置日期", "設定日期", "Set date"];
+const SET_TIME: Text = ["设置时间", "設定時間", "Set time"];
+const SET_TIME_ZONE: Text = ["选择时区", "選擇時區", "Select time zone"];
+const HOUR24: Text = ["使用24小时制", "使用24小時制", "Use 24-hour format"];
 const LICENSE: Text = ["开源许可", "開放原始碼授權", "Open source licenses"];
 const FONTS: Text = ["界面字体", "介面字型", "UI fonts"];
 
@@ -327,12 +334,12 @@ pub fn settings(cx: &Ctx) -> Frame {
     }
     y = widgets::section(&mut c, t, f, vibration.bottom, l.pick(["通用", "一般", "General"]));
     let general = widgets::list(&mut c, t, f, y, &[
-        Row::new(l.pick(LANGUAGE)).icon(BLUE, Icon::Globe).trail(Trail::Value(l.name())),
-        Row::new(l.pick(TIME_ZONE)).icon(ORANGE, Icon::Clock).trail(Trail::Value(l.pick(TIME_ZONES[s.time_zone].0))),
+        Row::new(l.pick(LANGUAGE)).subtitle(l.named()),
+        Row::new(l.pick(DATE_TIME)),
     ]);
-    out.extend(hits(&general.rows, &[Action::Open(Screen::Language), Action::Open(Screen::TimeZone)]));
+    out.extend(hits(&general.rows, &[Action::Open(Screen::Language), Action::Open(Screen::DateTime)]));
     y = widgets::section(&mut c, t, f, general.bottom, "USB");
-    let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["文件传输", "檔案傳輸", "File transfer"])).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
+    let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["文件传输", "檔案傳輸", "File transfer"])).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
     let note = l.pick([
         "开启后，可在电脑上管理内部存储中的文件，需先完成「解密」。",
@@ -2961,6 +2968,43 @@ pub fn language(cx: &Ctx) -> Frame {
 }
 
 /// The time zone the status bar's clock and the times on the pages keep.
+/// The date and the time: the zone the pages keep and whether the clock's
+/// hours run over twenty-four or over twelve, with the time as it stands
+/// under the card, told the way the switch says.
+pub fn date_time(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = page(cx);
+    let m = &t.m;
+    let top = m.content_top;
+    // The stock page's own rows: the time as the phone keeps it — set by
+    // itself, so the date and the time stand told but not to be changed —
+    // then the zone, then how the clock tells its hours.
+    let mut out = Vec::new();
+    let auto = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(AUTO_DATE_TIME)).trail(Trail::Switch(true))]);
+    let told = widgets::list(&mut c, t, f, auto.bottom, &[
+        Row::new(l.pick(SET_DATE)).subtitle(s.date.as_str()).tint(t.pal.subtitle),
+        Row::new(l.pick(SET_TIME)).subtitle(s.now.as_str()).tint(t.pal.subtitle),
+    ]);
+    let out = {
+        out.extend(hits(&auto.rows, &[]));
+        out.extend(hits(&told.rows, &[]));
+        out
+    };
+    let mut out = out;
+    let zones = widgets::list(&mut c, t, f, told.bottom, &[Row::new(l.pick(SET_TIME_ZONE)).subtitle(l.pick(TIME_ZONES[s.time_zone].0))]);
+    out.extend(hits(&zones.rows, &[Action::Open(Screen::TimeZone)]));
+    let hours = widgets::list(&mut c, t, f, zones.bottom, &[Row::new(l.pick(HOUR24)).trail(Trail::Switch(s.hour24))]);
+    out.extend(hits(&hours.rows, &[Action::Toggle(Switch::Hour24)]));
+    // The time as it stands under them, told the way the switch says.
+    if let Ok(face) = f.face(m.dp(64.0)) {
+        let line = hours.bottom + m.dp(52.0);
+        c.text_center(&face, s.now.as_str(), m.w as f32 / 2.0, line, m.dp(64.0), t.pal.text);
+    }
+    Frame::new(t, fit(c, t, hours.bottom + m.dp(120.0)), out, l.pick(DATE_TIME), top)
+}
+
+/// The date and the time: the zone and the clock's hours, and the time as
+/// it stands under them.
 pub fn time_zone(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);

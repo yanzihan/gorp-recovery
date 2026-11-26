@@ -100,19 +100,15 @@ const BOX: f32 = 28.0;
 /// glyphs stand a little over half of their circle across.
 const GLYPH_SHARE: f32 = 0.66;
 
-/// The share the connections tile gives its wifi drawable: the stock one is
-/// 20dp wide in a 26dp circle, where the other glyphs are drawn smaller.
-const WLAN_SHARE: f32 = 20.0 / 26.0;
-
-/// What share of its circle an icon's glyph is drawn at: One UI 9's own
-/// drawables are 18 or 20 dp across in its 26 dp circle, and are drawn at
-/// that size; the rest of the glyphs here are made to one share.
-fn glyph_share(icon: Icon) -> f32 {
+/// The size in dp each icon's glyph is drawn at, whatever its circle's
+/// size: the stock drawables' own, 18 or 20 dp, and the wlan fan's 20 dp —
+/// and the glyphs drawn here as large as they stood in the 26 dp circle
+/// they were made for, so that a smaller circle takes none of their size.
+fn glyph_dp(icon: Icon) -> f32 {
     match icon {
-        Icon::Wlan => WLAN_SHARE,
-        Icon::ScreenLock | Icon::AboutPhone => 20.0 / 26.0,
-        Icon::Advanced | Icon::General | Icon::Google | Icon::Security => 18.0 / 26.0,
-        _ => GLYPH_SHARE,
+        Icon::Wlan | Icon::ScreenLock | Icon::AboutPhone => 20.0,
+        Icon::Advanced | Icon::General | Icon::Google | Icon::Security => 18.0,
+        _ => 26.0 * GLYPH_SHARE,
     }
 }
 
@@ -572,7 +568,7 @@ pub fn tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, color: Rgba, icon: Icon) 
     let s = t.m.icon;
     let (cx, cy) = (x + s / 2.0, y + s / 2.0);
     c.fill_circle(cx, cy, s / 2.0, color);
-    glyph(c, icon, cx, cy, s * glyph_share(icon), Rgba::rgb(255, 255, 255));
+    glyph(c, icon, cx, cy, t.m.dp(glyph_dp(icon)), Rgba::rgb(255, 255, 255));
 }
 
 /// What a drawing covers of each pixel of its square box, from the top-left

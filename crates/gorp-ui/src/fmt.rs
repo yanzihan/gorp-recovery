@@ -514,7 +514,7 @@ pub fn date(l: Lang, unix: i64, zone: usize) -> String {
 pub fn file_time(unix: i64, folder: bool, now: i64, zone: usize) -> String {
     let (day, today) = (local(unix, zone).date(), local(now, zone).date());
     if day == today {
-        clock(unix, zone)
+        clock(unix, zone, true)
     } else if day.year() == today.year() && !folder {
         format!("{:02}/{:02}", day.month(), day.day())
     } else {
@@ -544,15 +544,24 @@ pub fn file_size(bytes: u64) -> String {
 /// A Unix time in the zone at `zone` in [`TIME_ZONES`], to the minute:
 /// `2026年10月19日 02:31`, `October 19, 2026, 02:31`.
 pub fn datetime(l: Lang, unix: i64, zone: usize) -> String {
-    let (date, clock) = (date(l, unix, zone), clock(unix, zone));
+    let (date, clock) = (date(l, unix, zone), clock(unix, zone, true));
     tr!(l, "{date} {clock}", "{date} {clock}", "{date}, {clock}")
 }
 
 /// The time of day in the zone at `zone` in [`TIME_ZONES`], `HH:MM`, as
 /// the status bar shows it.
-pub fn clock(unix: i64, zone: usize) -> String {
+pub fn clock(unix: i64, zone: usize, hour24: bool) -> String {
     let t = local(unix, zone);
-    format!("{:02}:{:02}", t.hour(), t.minute())
+    if hour24 {
+        return format!("{:02}:{:02}", t.hour(), t.minute());
+    }
+    // Over twelve: noon and midnight both twelve, and no zero before the
+    // hour, as One UI 9's own clock tells it.
+    let hour = match t.hour() % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    format!("{hour}:{:02}", t.minute())
 }
 
 /// A Unix time in the zone at `zone` in [`TIME_ZONES`], to the second, as
@@ -1153,9 +1162,9 @@ mod tests {
         // 2026-10-18 18:31 UTC is 02:31 the next morning in Beijing.
         assert_eq!(datetime(HANS, 1_792_348_260, 0), "2026年10月19日 02:31");
         assert_eq!(datetime(Lang::En, 1_792_348_260, 0), "October 19, 2026, 02:31");
-        assert_eq!(clock(1_792_348_260, 0), "02:31");
+        assert_eq!(clock(1_792_348_260, 0, true), "02:31");
         // Midnight in Beijing is 16:00 UTC the day before.
-        assert_eq!(clock(1_792_339_200, 0), "00:00");
+        assert_eq!(clock(1_792_339_200, 0, true), "00:00");
         assert_eq!(stamp(1_792_348_265, 0), "20261019-023105");
     }
 
@@ -1174,19 +1183,22 @@ mod tests {
     fn zones_keep_their_own_summer_time() {
         // 2026-07-01 12:00 UTC, and 2026-01-15 12:00 UTC.
         let (summer, winter) = (1_782_907_200, 1_768_478_400);
-        assert_eq!(clock(summer, zone("UTC")), "12:00");
-        assert_eq!(clock(summer, zone("Europe/London")), "13:00", "British Summer Time");
-        assert_eq!(clock(winter, zone("Europe/London")), "12:00");
-        assert_eq!(clock(summer, zone("Europe/Berlin")), "14:00");
-        assert_eq!(clock(winter, zone("Europe/Berlin")), "13:00");
-        assert_eq!(clock(summer, zone("America/New_York")), "08:00");
-        assert_eq!(clock(winter, zone("America/New_York")), "07:00");
+        assert_eq!(clock(summer, zone("UTC"), true), "12:00");
+        assert_eq!(clock(summer, zone("Europe/London"), true), "13:00", "British Summer Time");
+        assert_eq!(clock(winter, zone("Europe/London"), true), "12:00");
+        assert_eq!(clock(summer, zone("Europe/Berlin"), true), "14:00");
+        assert_eq!(clock(winter, zone("Europe/Berlin"), true), "13:00");
+        assert_eq!(clock(summer, zone("America/New_York"), true), "08:00");
+        assert_eq!(clock(winter, zone("America/New_York"), true), "07:00");
         assert_eq!(datetime(HANS, summer, zone("America/Los_Angeles")), "2026年7月1日 05:00");
-        assert_eq!(clock(summer, zone("Asia/Tokyo")), "21:00");
-        assert_eq!(clock(winter, zone("Asia/Shanghai")), "20:00", "China keeps no summer time");
+        assert_eq!(clock(summer, zone("Asia/Tokyo"), true), "21:00");
+        assert_eq!(clock(winter, zone("Asia/Shanghai"), true), "20:00", "China keeps no summer time");
         // New York goes over to summer time at 2:00 on 2026-03-08.
         let before = 1_772_953_200 - 60;
-        assert_eq!((clock(before, zone("America/New_York")), clock(before + 60, zone("America/New_York"))), ("01:59".into(), "03:00".into()));
+        assert_eq!(
+            (clock(before, zone("America/New_York"), true), clock(before + 60, zone("America/New_York"), true)),
+            ("01:59".into(), "03:00".into())
+        );
     }
 
     #[test]

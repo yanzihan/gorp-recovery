@@ -216,7 +216,7 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         row_pad_v: dp(17.0),
         inner: dp(16.0),
         icon_inset: dp(17.67),
-        icon: dp(26.0),
+        icon: dp(20.0),
         icon_gap: dp(15.33),
         title_px: dp(32.0),
         title_x: dp(28.6),
@@ -282,7 +282,7 @@ const LIGHT: Palette = Palette {
     // One UI 9's settings cards, a hair off white.
     card: Rgba::rgb(252, 252, 255),
     text: Rgba::rgb(0, 0, 0),
-    subtitle: Rgba::rgb(102, 102, 102),
+    subtitle: Rgba::rgb(0x8c, 0x8c, 0x91),
     value: Rgba::rgb(153, 153, 153),
     section: Rgba::rgb(143, 156, 174),
     chevron: Rgba::rgb(178, 178, 178),

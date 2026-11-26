@@ -29,6 +29,14 @@ pub struct State {
     /// The time zone the clock and the times on the pages keep, by its
     /// place in [`TIME_ZONES`].
     pub time_zone: usize,
+    /// The clock tells its hours over twenty-four, as it does in China
+    /// where these pages come from, rather than over twelve.
+    pub hour24: bool,
+    /// The time of day as the clock shows it now, put in by the shell
+    /// whenever it changes, for the page that shows it live.
+    pub now: String,
+    /// The day as the pages tell it, put in by the shell as it changes.
+    pub date: String,
     pub vibrate: bool,
     /// How strongly the motor taps, from 0 at the slider's left end to 1
     /// at its right.
@@ -172,6 +180,9 @@ impl Default for State {
             // Two minutes.
             screen_off: 3,
             time_zone: 0,
+            hour24: true,
+            now: String::new(),
+            date: String::new(),
             vibrate: true,
             vibration: SLIDER_START,
             file_transfer: true,
