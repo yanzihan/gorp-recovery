@@ -616,23 +616,23 @@ impl App {
     /// [`Turn`].
     fn slid(&mut self, now: u64) -> Option<(i32, i32, f32)> {
         let turn = self.turn.as_mut()?;
-        let spring = *turn.spring.get_or_insert_with(|| {
-            if turn.back {
-                Spring::new(now, -1000.0, 0.0, BACK_PERIOD)
-            } else {
-                Spring::new(now, 1000.0, -OPEN_SPEED * 1000.0, OPEN_PERIOD)
-            }
-        });
-        let (x, done) = spring.at(now);
+        let (slide, back) = if turn.back { (BACK_SLIDE, true) } else { (OPEN_SLIDE, false) };
+        let start = *turn.start.get_or_insert(now);
+        let (p, done) = slide.at(start, now);
         if done {
             self.backdrop = self.turn.take().map(|t| t.left);
             return None;
         }
         // Where the page in front stands, in screen widths from the left
-        // edge.
-        let along = if turn.back { 1.0 + x / 1000.0 } else { x / 1000.0 };
+        // edge: an opened page from off the right to its rest, a page
+        // going back from its rest to off the right.
+        let along = if back { p } else { 1.0 - p };
         let w = self.w as f32;
-        Some(((along * w).round() as i32, (BEHIND_SHIFT * w * (1.0 - along)).round() as i32, BEHIND_DIM * (1.0 - along)))
+        // The page behind shifts with the page in front, and darkens on
+        // its own quicker ramp, as the stock's does.
+        let scrim = motion::smooth(now - start, BEHIND_DIM_MS);
+        let dim = BEHIND_DIM * if back { 1.0 - scrim } else { scrim };
+        Some(((along * w).round() as i32, (BEHIND_SHIFT * w * (1.0 - along)).round() as i32, dim))
     }
 
     /// Whether the cursor of the text field on `screen` shows at `now`: it

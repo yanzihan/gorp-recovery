@@ -128,11 +128,12 @@ pub(super) fn shot(c: &Canvas) -> Canvas {
 /// where the page in front stands, how far left the page behind is, and
 /// how much of its light the page behind keeps, in 256ths.
 pub(super) fn slid(back: bool, ms: u64) -> (u32, u32, u32) {
-    let (x, _) = if back { Spring::new(0, -1000.0, 0.0, BACK_PERIOD) } else { Spring::new(0, 1000.0, -OPEN_SPEED * 1000.0, OPEN_PERIOD) }.at(ms);
-    let along = if back { 1.0 + x / 1000.0 } else { x / 1000.0 };
+    let (slide, scrim) = if back { (BACK_SLIDE, 1.0 - motion::smooth(ms, BEHIND_DIM_MS)) } else { (OPEN_SLIDE, motion::smooth(ms, BEHIND_DIM_MS)) };
+    let (p, _) = slide.at(0, ms);
+    let along = if back { p } else { 1.0 - p };
     let front = (along * W as f32).round() as u32;
     let behind = (BEHIND_SHIFT * W as f32 * (1.0 - along)).round() as u32;
-    let keep = ((1.0 - BEHIND_DIM * (1.0 - along)) * 256.0).round() as u32;
+    let keep = ((1.0 - BEHIND_DIM * scrim) * 256.0).round() as u32;
     (front, behind, keep)
 }
 

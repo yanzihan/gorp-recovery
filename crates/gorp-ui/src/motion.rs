@@ -30,6 +30,51 @@ impl Spring {
     }
 }
 
+/// A slide played once over a fixed span of time: how a page opens and
+/// goes back, as the stock plays it. `ms` long, its progress runs 0 → 1
+/// along a cubic bezier whose x covers that time evenly.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slide {
+    pub ms: u64,
+    /// The bezier's two inner control points: (x1, y1), (x2, y2).
+    pub curve: (f32, f32, f32, f32),
+}
+
+impl Slide {
+    /// How far along the slide set off at `start` `now` is: 0 → 1, and
+    /// whether it is over.
+    pub fn at(&self, start: u64, now: u64) -> (f32, bool) {
+        let ms = now.saturating_sub(start);
+        let u = (ms as f32 / self.ms as f32).min(1.0);
+        (bezier(self.curve, u), ms >= self.ms)
+    }
+}
+
+/// Where a cubic bezier from (0, 0) to (1, 1) with the inner control
+/// points `c` stands at `u` of the way across: x run to `u`, y read off.
+fn bezier((x1, y1, x2, y2): (f32, f32, f32, f32), u: f32) -> f32 {
+    let at = |p1: f32, p2: f32, t: f32| 3.0 * (1.0 - t) * (1.0 - t) * t * p1 + 3.0 * (1.0 - t) * t * t * p2 + t * t * t;
+    // x(t) rises from 0 to 1 without turning for control points inside
+    // the unit square, so bisect it.
+    let (mut lo, mut hi) = (0.0f32, 1.0f32);
+    for _ in 0..24 {
+        let t = (lo + hi) / 2.0;
+        if at(x1, x2, t) < u {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    at(y1, y2, (lo + hi) / 2.0)
+}
+
+/// How far 0 → 1 a smooth ramp over `span` milliseconds has come after
+/// `ms`: slowly at both ends, and all of it by the span's end.
+pub fn smooth(ms: u64, span: u64) -> f32 {
+    let u = (ms as f32 / span as f32).min(1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
 /// How far 0 → 1 a spring of `period` released from rest has come after
 /// `ms` milliseconds.
 pub fn settle(ms: u64, period: f32) -> f32 {
@@ -91,6 +136,39 @@ mod tests {
         assert_eq!(settle(0, 0.3), 0.0);
         assert!(settle(150, 0.3) > 0.7);
         assert_eq!(settle(2000, 0.3), 1.0);
+    }
+
+    #[test]
+    fn a_slide_runs_its_curve_and_stops_at_its_span() {
+        let open = Slide { ms: 445, curve: (0.2, 0.7, 0.1, 1.0) };
+        assert!(open.at(0, 0).0 < 1e-4 && !open.at(0, 0).1);
+        // The stock's curve is well on its way a ninth of the way
+        // through the time, and past nine tenths by half of it.
+        let (y, _) = open.at(0, 50);
+        assert!(y > 0.4 && y < 0.5, "{y}");
+        let (y, _) = open.at(0, 220);
+        assert!(y > 0.9, "{y}");
+        let mut last = 0.0;
+        for ms in (0..500).step_by(4) {
+            let (y, _) = open.at(0, ms);
+            assert!(y >= last - 1e-6 && y <= 1.0, "{ms}: {y}");
+            last = y;
+        }
+        assert!((open.at(0, 445).0 - 1.0).abs() < 1e-4 && open.at(0, 445).1);
+        assert!((open.at(0, 900).0 - 1.0).abs() < 1e-4 && open.at(0, 900).1, "it stays done");
+        // Set off later, it is at the start at once and ends later still.
+        assert!(open.at(1000, 1000).0 < 1e-4);
+        assert!(!open.at(1000, 1400).1);
+    }
+
+    #[test]
+    fn the_smooth_ramp_starts_and_ends_evenly() {
+        assert_eq!(smooth(0, 150), 0.0);
+        assert_eq!(smooth(150, 150), 1.0);
+        assert_eq!(smooth(300, 150), 1.0);
+        assert!((smooth(75, 150) - 0.5).abs() < 1e-6);
+        assert!(smooth(20, 150) < 0.05, "slow at the start, under a straight ramp's fifth");
+        assert!(smooth(130, 150) > 0.9, "and at the end");
     }
 
     #[test]

@@ -324,7 +324,64 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
-        // The home and settings pages on the Flip4, at the size its One UI 9
+        // A page opening over the settings page, and going back off it,
+        // caught at a few moments of the slide: frames to hold against a
+        // recording of the stock's own transition.
+        Some("--turn") => {
+            let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
+            let (w, h) = (b4q.display.width, b4q.display.height);
+            let ppd = b4q.display.density as f32 / 160.0;
+            let mut info = p3q(&b4q);
+            info.model = "Galaxy Z Flip4 5G".into();
+            info.codename = "b4q".into();
+            let fresh = || {
+                let mut app = opened(Screen::Home, w, h, ppd);
+                app.state.wlan = Some(Wlan::default());
+                app.state.recovery_partitions = true;
+                app
+            };
+            let wlan_row = |app: &mut App| {
+                let frame = app.frame(&fonts, &info);
+                let hit = frame.hits.iter().find(|hit| hit.action == Action::Open(Screen::Wlan)).expect("the WLAN row").rect;
+                (hit.x + hit.w / 2.0, hit.y + hit.h / 2.0)
+            };
+            for ms in [40u64, 80, 140, 240] {
+                let mut app = fresh();
+                let (x, y) = wlan_row(&mut app);
+                let mut c = Canvas::new(w, h);
+                // The page it opens from has to have shown once for the
+                // slide to have something to slide over.
+                app.compose(&mut c, &fonts, &info, CLOCK, 0);
+                app.touch(Touch::Down(x, y), &fonts, 1000);
+                app.touch(Touch::Up, &fonts, 1000);
+                app.compose(&mut c, &fonts, &info, CLOCK, 1000);
+                app.compose(&mut c, &fonts, &info, CLOCK, 1000 + ms);
+                let path = out.join(format!("turn-open-{ms}.png"));
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+            }
+            let mut app = fresh();
+            let (x, y) = wlan_row(&mut app);
+            let mut c = Canvas::new(w, h);
+            app.compose(&mut c, &fonts, &info, CLOCK, 0);
+            app.touch(Touch::Down(x, y), &fonts, 1000);
+            app.touch(Touch::Up, &fonts, 1000);
+            app.compose(&mut c, &fonts, &info, CLOCK, 1000);
+            app.compose(&mut c, &fonts, &info, CLOCK, 1500);
+            app.frame(&fonts, &info);
+            let (bx, by) = widgets::back_rect(&app.theme()).centre();
+            app.touch(Touch::Down(bx, by), &fonts, 2000);
+            app.touch(Touch::Up, &fonts, 2000);
+            for ms in [40u64, 80, 140] {
+                let mut c = Canvas::new(w, h);
+                app.compose(&mut c, &fonts, &info, CLOCK, 2000);
+                app.compose(&mut c, &fonts, &info, CLOCK, 2000 + ms);
+                let path = out.join(format!("turn-back-{ms}.png"));
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         // shows them: 1080 pixels wide at 480 dpi.
         Some("--b4q") => {
             let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;

@@ -24,7 +24,7 @@ impl App {
     /// made before the slide's first frame keep the page that showed; a
     /// page rendered anew since it last showed gives way at once.
     pub(super) fn leave(&mut self, back: bool) {
-        if let Some(turn) = self.turn.as_mut().filter(|t| t.spring.is_none()) {
+        if let Some(turn) = self.turn.as_mut().filter(|t| t.start.is_none()) {
             turn.back = back;
             return;
         }
@@ -40,7 +40,7 @@ impl App {
         if let Some(fr) = self.frame.as_ref().filter(|_| self.cols < self.w) {
             left.fill_rect(self.cols as f32, 0.0, (self.w - self.cols) as f32, self.h as f32, fr.bg);
         }
-        self.turn = Some(Turn { back, left, spring: None });
+        self.turn = Some(Turn { back, left, start: None });
         self.dirty = true;
     }
 
@@ -350,7 +350,7 @@ mod tests {
             check_slide(&mid, &mount, &home, y, slid(false, 50));
         }
         let (front, _, _) = slid(false, 50);
-        assert!((front as f32 / W as f32 - 0.728).abs() < 0.01, "about three quarters of the way in after 50 ms: {front}");
+        assert!((front as f32 / W as f32 - 0.555).abs() < 0.01, "over half way in after 50 ms, as the stock is: {front}");
 
         tap_back(&mut app, &f, &i, 4000);
         assert_eq!(app.screen(), Screen::Home);

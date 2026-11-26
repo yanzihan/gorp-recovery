@@ -603,17 +603,20 @@ const ROW_PRESS_PERIOD: f32 = 0.18;
 /// A row let go before it showed pressed shows pressed from the lift this
 /// long, as Android shows a quick tap.
 const QUICK_TAP_MS: u64 = 64;
-/// A page opening slides in on a critically damped spring of this period,
-/// set off already moving this fast, in screen widths a second; a page
-/// going back slides off on a spring of this period, from rest. Both fitted
-/// to frames of the stock settings on a Galaxy S20+ 5G.
-const OPEN_PERIOD: f32 = 0.37;
-const OPEN_SPEED: f32 = 2.94;
-const BACK_PERIOD: f32 = 0.393;
+/// A page slides in over the page it opens from, or off it going back, on
+/// the stock's curves: a cubic bezier run once over a fixed time, not a
+/// spring. Both fitted frame by frame to the stock display page on a
+/// Galaxy Z Flip4 — One UI 9 — within 12 px of the 1080 across.
+const OPEN_SLIDE: motion::Slide = motion::Slide { ms: 445, curve: (0.2, 0.7, 0.1, 1.0) };
+const BACK_SLIDE: motion::Slide = motion::Slide { ms: 375, curve: (0.2, 0.0, 0.0, 1.0) };
 /// While a page in front covers it wholly, the page behind stands this far
-/// left, in screen widths, darkened this much.
+/// left, in screen widths, darkened this much of its light — the stock's
+/// own scrim, measured at 207 of 243.
 const BEHIND_SHIFT: f32 = 0.25;
-const BEHIND_DIM: f32 = 0.47;
+const BEHIND_DIM: f32 = 0.148;
+/// The page behind darkens, or comes back to its light, over this long:
+/// the stock dims by turns in the slide's first sixth, not along it.
+const BEHIND_DIM_MS: u64 = 150;
 /// The most lines of what an install script shows that its page keeps,
 /// the latest; the log keeps them all.
 const SCRIPT_LINES: usize = 500;
@@ -943,19 +946,18 @@ struct View {
 /// A page sliding over another as it opens or goes back, as the stock
 /// settings slide them. A page opened comes in from the right edge over
 /// the page it opens from, which shifts a quarter of the way left and
-/// darkens; going back, the page left slides off to the right over the
-/// page gone back to, which comes back from the left and brightens. The
-/// page in front has its left corners rounded as the screen's are.
+/// dims a seventh of its light; going back, the page left slides off to
+/// the right over the page gone back to, which comes back from the left
+/// and brightens. The page in front has its left corners rounded as the
+/// screen's are.
 struct Turn {
     /// Going back: the page in front is the page left; else the page
     /// opened.
     back: bool,
     /// The page left, as it last showed.
     left: Canvas,
-    /// How far from the left edge the page in front stands, in thousandths
-    /// of the screen's width, as a spring settling where it goes; set off
-    /// on the first frame of the slide.
-    spring: Option<Spring>,
+    /// When the slide set off: its first frame.
+    start: Option<u64>,
 }
 
 /// Whether a control is a row: as wide as the cards it lies on.
