@@ -8,7 +8,6 @@ use crate::lang::Lang;
 use crate::sprite::Sprite;
 use crate::theme::Theme;
 use crate::wlan_icon;
-use std::f32::consts::FRAC_PI_4;
 
 /// Where a drawn card ends and where each of its rows lies, for hit testing.
 pub struct Block {
@@ -1636,15 +1635,31 @@ pub fn switch(c: &mut Canvas, t: &Theme, right: f32, cy: f32, on: bool) {
     c.fill_circle(kx, cy, k / 2.0, Rgba::rgb(255, 255, 255));
 }
 
-/// The stock thick slider: a capsule track with the fill and a white knob
-/// that sits inside the fill's rounded end.
-pub fn slider(c: &mut Canvas, t: &Theme, x: f32, top: f32, w: f32, value: f32) {
+/// The stock slider: a thin capsule track, the fill along it, and a white
+/// knob ringed in the accent where the fill ends. The brightness slider's
+/// track ends in the pink the extra brightness lies in.
+pub fn slider(c: &mut Canvas, t: &Theme, x: f32, top: f32, w: f32, value: f32, brightness: bool) {
     let m = &t.m;
-    let h = m.slider_h;
-    c.fill_round_rect(x, top, w, h, h / 2.0, t.pal.track);
-    let fw = (w * value.clamp(0.0, 1.0)).max(h);
-    c.fill_round_rect(x, top, fw, h, h / 2.0, t.pal.accent);
-    c.fill_circle(x + fw - h / 2.0, top + h / 2.0, m.slider_knob / 2.0, Rgba::rgb(255, 255, 255));
+    let (h, th) = (m.slider_h, m.slider_track);
+    let track_top = top + (h - th) / 2.0;
+    c.fill_round_rect(x, track_top, w, th, th / 2.0, t.pal.track);
+    if brightness {
+        let hint = m.slider_hint.min(w);
+        let hint_x = x + w - hint;
+        // The pink meets the grey straight across: a round capsule reaches
+        // half its cap left of the mark, and the grey squares that cap off.
+        c.fill_round_rect(hint_x - th / 2.0, track_top, hint + th / 2.0, th, th / 2.0, t.pal.brightness_hint);
+        c.fill_rect(hint_x - th / 2.0, track_top, th / 2.0, th, t.pal.track);
+    }
+    let k = m.slider_knob;
+    let cx = (x + w * value.clamp(0.0, 1.0)).clamp(x + k / 2.0, x + w - k / 2.0);
+    // The fill runs under the knob to its middle, so no grey shows through
+    // the ring.
+    c.fill_round_rect(x, track_top, cx - x, th, th / 2.0, t.pal.accent);
+    let cy = top + h / 2.0;
+    let white = Rgba::rgb(255, 255, 255);
+    c.fill_circle(cx, cy, (k - m.slider_ring * 2.0) / 2.0, white);
+    c.stroke_circle(cx, cy, k / 2.0 - m.slider_ring / 2.0, m.slider_ring, t.pal.accent);
 }
 
 /// Where a slider card ends, its track, and the row under the slider.
@@ -1680,31 +1695,13 @@ pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Capt
     let lcy = top + m.dp(31.2);
     let scx = card_x + m.dp(28.0);
     match caption {
-        Caption::Sun => {
-            c.fill_circle(scx, lcy, m.dp(5.7), t.pal.mono_icon);
-            for k in 0..8 {
-                let a = k as f32 * FRAC_PI_4;
-                let (ux, uy) = (a.cos(), a.sin());
-                c.line(scx + ux * m.dp(8.3), lcy + uy * m.dp(8.3), scx + ux * m.dp(8.9), lcy + uy * m.dp(8.9), m.dp(2.0), t.pal.mono_icon);
-            }
-        }
-        Caption::Vibrate => {
-            c.stroke_round_rect(scx - m.dp(4.3), lcy - m.dp(7.7), m.dp(8.6), m.dp(15.4), m.dp(2.2), m.dp(2.0), t.pal.mono_icon);
-            for side in [-1.0f32, 1.0] {
-                let x = scx + side * m.dp(8.0);
-                let (out, step) = (side * m.dp(1.7), m.dp(3.2));
-                let ys = [lcy - step * 1.5, lcy - step * 0.5, lcy + step * 0.5, lcy + step * 1.5];
-                for (k, pair) in ys.windows(2).enumerate() {
-                    let (a, b) = if k % 2 == 0 { (0.0, out) } else { (out, 0.0) };
-                    c.line(x + a, pair[0], x + b, pair[1], m.dp(1.8), t.pal.mono_icon);
-                }
-            }
-        }
+        Caption::Sun => icons::sun(c, scx, lcy, m.dp(21.0), t.pal.mono_icon),
+        Caption::Vibrate => icons::vibration(c, scx, lcy, m.dp(21.0), t.pal.mono_icon),
     }
     // The caption is set like the account name, in the softer text colour.
     c.text_vc(&f.heading, label, card_x + m.dp(53.7), lcy, m.account_title_px, t.pal.info, None);
     let track = Rect::new(card_x + m.inner, slider_top, right - card_x - m.inner * 2.0, m.slider_h);
-    slider(c, t, track.x, track.y, track.w, value);
+    slider(c, t, track.x, track.y, track.w, value, matches!(caption, Caption::Sun));
     let mut below_rect = None;
     if let (Some(r), Some(l)) = (below, below_lay) {
         let y = slider_bottom + below_gap;

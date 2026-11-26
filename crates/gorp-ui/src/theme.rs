@@ -12,6 +12,9 @@ pub struct Palette {
     pub chevron: Rgba,
     pub accent: Rgba,
     pub track: Rgba,
+    /// The pink the brightness slider's track ends in, where the extra
+    /// brightness lies.
+    pub brightness_hint: Rgba,
     pub switch_off: Rgba,
     pub search: Rgba,
     pub search_icon: Rgba,
@@ -135,8 +138,16 @@ pub struct Metrics {
     pub switch_w: f32,
     pub switch_h: f32,
     pub knob: f32,
+    /// The slider's row: as tall as its knob, so the knob is drawn whole
+    /// inside the track's hit box.
     pub slider_h: f32,
+    /// The track itself, thinner than the knob and centred in the row.
+    pub slider_track: f32,
     pub slider_knob: f32,
+    /// The ring round the knob's white middle.
+    pub slider_ring: f32,
+    /// How much of the brightness slider's track its pink end takes.
+    pub slider_hint: f32,
     pub status_x: f32,
     /// Where the battery ends, from the right edge.
     pub status_right: f32,
@@ -227,8 +238,13 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         switch_w: dp(35.0),
         switch_h: dp(20.0),
         knob: dp(15.6),
-        slider_h: dp(27.5),
-        slider_knob: dp(18.7),
+        // One UI 9's slider, measured on the Flip4's display page: a 14dp
+        // track, a 20dp knob on it, and a pink end 36dp wide.
+        slider_h: dp(20.0),
+        slider_track: dp(14.0),
+        slider_knob: dp(20.0),
+        slider_ring: dp(2.0),
+        slider_hint: dp(36.0),
         status_x: dp(37.0),
         status_right: dp(20.33),
         status_cy: dp(25.7),
@@ -248,7 +264,10 @@ const LIGHT: Palette = Palette {
     section: Rgba::rgb(143, 156, 174),
     chevron: Rgba::rgb(178, 178, 178),
     accent: Rgba::rgb(56, 122, 255),
-    track: Rgba::rgb(240, 240, 240),
+    // The stock slider's track, sampled from One UI 9's display page.
+    track: Rgba::rgb(228, 228, 232),
+    // The pink the stock slider ends brightness in, sampled there.
+    brightness_hint: Rgba::rgb(247, 192, 189),
     switch_off: Rgba::rgb(153, 153, 158),
     search: Rgba::rgb(229, 229, 229),
     search_icon: Rgba::rgb(161, 161, 161),
@@ -271,7 +290,8 @@ const LIGHT: Palette = Palette {
         // The ink at 46%, as One UI 9 leaves the part the level misses.
         empty: Rgba::rgb(72, 72, 73).with_alpha(117),
     },
-    mono_icon: Rgba::rgb(179, 179, 179),
+    // The stock caption icons' grey, sampled from One UI 9's display page.
+    mono_icon: Rgba::rgb(151, 151, 151),
     danger: Rgba::rgb(230, 66, 60),
     danger_soft: Rgba::rgb(253, 236, 235),
     info: Rgba::rgb(51, 51, 51),
@@ -301,6 +321,9 @@ const DARK: Palette = Palette {
     chevron: Rgba::rgb(77, 77, 77),
     accent: Rgba::rgb(84, 136, 248),
     track: Rgba::rgb(46, 46, 46),
+    // The light theme's pink at 47%: the track shows through it, as the
+    // stock dark page keeps it dim.
+    brightness_hint: Rgba::rgb(247, 192, 189).with_alpha(120),
     switch_off: Rgba::rgb(58, 58, 58),
     search: Rgba::rgb(28, 28, 28),
     search_icon: Rgba::rgb(110, 110, 110),

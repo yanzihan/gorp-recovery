@@ -73,7 +73,7 @@ impl App {
         let value = *value;
         if let Some(fr) = self.frame.as_mut() {
             fr.canvas.fill_rect(track.x, track.y, track.w, track.h, t.pal.card);
-            widgets::slider(&mut fr.canvas, t, track.x, track.y, track.w, value);
+            widgets::slider(&mut fr.canvas, t, track.x, track.y, track.w, value, which == Slider::Brightness);
         }
         self.layer = None;
         self.dirty = true;

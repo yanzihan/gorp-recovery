@@ -68,7 +68,8 @@ pub enum Icon {
     /// A shield with a tick, as the stock Settings' security status shows
     /// it.
     Shield,
-    /// The WLAN's fan, as the stock Settings' WLAN shows it.
+    /// The WLAN's fan, as the stock Settings' connections tile draws it: the
+    /// stock `ic_wifi` drawable in its own 20dp box.
     Wlan,
     /// A battery, as the stock Settings' battery shows it.
     Battery,
@@ -80,6 +81,10 @@ const BOX: f32 = 28.0;
 /// How much of the circle's box the glyph fills: One UI 9's settings
 /// glyphs stand a little over half of their circle across.
 const GLYPH_SHARE: f32 = 0.66;
+
+/// The share the connections tile gives its wifi drawable: the stock one is
+/// 20dp wide in a 26dp circle, where the other glyphs are drawn smaller.
+const WLAN_SHARE: f32 = 20.0 / 26.0;
 
 /// How a part of a glyph is drawn.
 #[derive(Clone, Copy)]
@@ -109,23 +114,22 @@ const fn cut(shape: Shape) -> Part {
     Part { shape, cut: true }
 }
 
-const WLAN: &[Part] = &[add(Shape::Fill(
-    "M11.305,19.161C11.117,18.97 11.023,18.874 10.981,18.739C10.948,18.635 10.949,18.477 10.983,18.374C11.028,18.239 11.104,18.164 11.256,18.014\
-     C11.961,17.318 12.93,16.888 13.999,16.888C15.072,16.888 16.043,17.321 16.749,18.021C16.9,18.172 16.976,18.247 17.02,18.382\
-     C17.054,18.485 17.055,18.643 17.022,18.746C16.979,18.882 16.885,18.977 16.697,19.167L14.947,20.943C14.616,21.279 14.45,21.447 14.259,21.51\
-     C14.091,21.565 13.909,21.565 13.741,21.51C13.549,21.446 13.384,21.278 13.053,20.941L11.305,19.161Z\
-     M8.031,15.827C7.819,15.611 7.713,15.503 7.67,15.366C7.635,15.254 7.637,15.11 7.675,14.999C7.722,14.863 7.82,14.769 8.017,14.579\
-     C9.567,13.085 11.675,12.165 13.999,12.165C16.33,12.165 18.443,13.09 19.995,14.592C20.191,14.783 20.289,14.877 20.335,15.013\
-     C20.373,15.124 20.375,15.268 20.339,15.381C20.296,15.517 20.19,15.625 19.978,15.84L19.743,16.079C19.484,16.341 19.354,16.473 19.224,16.518\
-     C19.096,16.562 18.998,16.565 18.868,16.528C18.736,16.491 18.577,16.348 18.259,16.061C17.131,15.044 15.638,14.424 13.999,14.424\
-     C12.365,14.424 10.876,15.04 9.749,16.051C9.431,16.337 9.272,16.48 9.139,16.517C9.009,16.554 8.911,16.551 8.783,16.506\
-     C8.653,16.461 8.524,16.329 8.265,16.066L8.031,15.827Z\
-     M4.731,12.466C4.512,12.243 4.402,12.131 4.36,11.995C4.324,11.88 4.326,11.741 4.365,11.627C4.411,11.492 4.516,11.391 4.727,11.187\
-     C7.128,8.868 10.397,7.441 13.999,7.441C17.612,7.441 20.888,8.876 23.291,11.208C23.501,11.411 23.607,11.513 23.652,11.648\
-     C23.691,11.762 23.693,11.901 23.656,12.016C23.614,12.152 23.504,12.264 23.284,12.486L23.035,12.739C22.787,12.991 22.663,13.116 22.53,13.161\
-     C22.407,13.203 22.295,13.205 22.169,13.168C22.035,13.127 21.896,12.995 21.617,12.732C19.63,10.852 16.949,9.7 13.999,9.7\
-     C11.057,9.7 8.383,10.845 6.398,12.715C6.119,12.978 5.979,13.11 5.844,13.15C5.719,13.187 5.607,13.185 5.483,13.143\
-     C5.351,13.097 5.227,12.971 4.979,12.719L4.731,12.466Z",
+// The stock connections tile's wifi drawable, `ic_wifi`: three arcs and the
+// dot under them, drawn in its 20-unit box and laid here about the middle of
+// the stock glyphs' 28-unit one. The tile draws it in the drawable's own
+// share of the circle rather than the glyphs' (see `WLAN_SHARE`).
+const WLAN: &[Part] = &[add(Shape::EvenOdd(
+    "M 2.895,10.485 C 8.794,4.344 19.222,4.343 25.105,10.487 C 25.425,10.820 25.413,11.351 25.079,11.670 \
+         C 24.744,11.990 24.215,11.978 23.895,11.644 C 18.673,6.190 9.344,6.189 4.104,11.646 C 3.784,11.979 \
+         3.253,11.990 2.920,11.670 C 2.586,11.349 2.575,10.819 2.895,10.485 Z M 21.868,13.776 C 17.697,9.420 \
+         10.315,9.421 6.133,13.776 C 5.813,14.110 5.823,14.639 6.157,14.959 C 6.491,15.280 7.021,15.269 \
+         7.342,14.935 C 10.864,11.268 17.148,11.269 20.658,14.935 C 20.979,15.269 21.508,15.281 21.843,14.961 \
+         C 22.177,14.641 22.189,14.110 21.868,13.776 Z M 18.713,16.937 C 16.211,14.326 11.800,14.327 \
+         9.293,16.937 C 8.972,17.271 8.983,17.800 9.317,18.120 C 9.650,18.441 10.181,18.430 10.501,18.096 C \
+         12.349,16.172 15.662,16.173 17.503,18.096 C 17.822,18.430 18.352,18.442 18.686,18.122 C \
+         19.021,17.802 19.032,17.272 18.713,16.937 Z M 15.335,20.780 C 15.335,21.520 14.734,22.120 \
+         13.995,22.120 C 13.255,22.120 12.655,21.520 12.655,20.780 C 12.655,20.039 13.255,19.440 \
+         13.995,19.440 C 14.734,19.440 15.335,20.039 15.335,20.780 Z",
 ))];
 
 const INSTALL: &[Part] = &[add(Shape::EvenOdd(
@@ -407,6 +411,21 @@ pub fn glyph(c: &mut Canvas, icon: Icon, cx: f32, cy: f32, size: f32, ink: Rgba)
 /// whose top-left corner is (`x`, `y`) and whose sides are `w` and `h`.
 #[allow(clippy::too_many_arguments)]
 pub fn fill_path(c: &mut Canvas, data: &str, viewport: (f32, f32), x: f32, y: f32, w: f32, h: f32, ink: Rgba, share: f32) {
+    mark(c, data, None, viewport, x, y, w, h, ink, share);
+}
+
+/// Stroke the stock drawable whose outline is `data`, `width` of its
+/// viewport units wide and round at its ends, over `c` in `ink`, the
+/// viewport filling the box whose top-left corner is (`x`, `y`).
+#[allow(clippy::too_many_arguments)]
+fn stroke_path(c: &mut Canvas, data: &str, width: f32, viewport: (f32, f32), x: f32, y: f32, w: f32, h: f32, ink: Rgba) {
+    mark(c, data, Some(width), viewport, x, y, w, h, ink, 1.0);
+}
+
+/// Draw `data` over `c`: filled, or stroked `width` wide when `width` is
+/// some. Nothing at all is done when the box holds no pixels.
+#[allow(clippy::too_many_arguments)]
+fn mark(c: &mut Canvas, data: &str, width: Option<f32>, viewport: (f32, f32), x: f32, y: f32, w: f32, h: f32, ink: Rgba, share: f32) {
     if w <= 0.0 || h <= 0.0 || share <= 0.0 {
         return;
     }
@@ -415,7 +434,13 @@ pub fn fill_path(c: &mut Canvas, data: &str, viewport: (f32, f32), x: f32, y: f3
     let mut paint = Paint::default();
     paint.set_color(Color::WHITE);
     let at = Transform::from_scale(w as f32 / viewport.0, h as f32 / viewport.1);
-    art.fill_path(&path(data), &paint, FillRule::Winding, at, None);
+    match width {
+        Some(width) => {
+            let stroke = Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+            art.stroke_path(&path(data), &paint, &stroke, at, None);
+        }
+        None => art.fill_path(&path(data), &paint, FillRule::Winding, at, None),
+    }
     let alpha = ink.a as f32 / 255.0 * share;
     let (left, top) = (x.round() as i32, y.round() as i32);
     for row in 0..h {
@@ -428,13 +453,41 @@ pub fn fill_path(c: &mut Canvas, data: &str, viewport: (f32, f32), x: f32, y: f3
     }
 }
 
+/// The stock brightness icon: a ring with eight short rays, one path stroked
+/// two of its 32 units wide and round at its ends. Its ink stands `size`
+/// across, centred on (`cx`, `cy`).
+pub fn sun(c: &mut Canvas, cx: f32, cy: f32, size: f32, ink: Rgba) {
+    const SUN: &str = "M19.654,12.346C17.637,10.329 14.363,10.329 12.346,12.346C10.329,14.363 10.329,17.637 12.346,19.653\
+         C14.363,21.671 17.637,21.671 19.654,19.654C21.671,17.637 21.671,14.363 19.654,12.346Z\
+         M24.132,7.868L22.701,9.299M9.299,22.701L7.868,24.132M16,4.5L16,6.522M16,25.478L16,27.5M7.868,7.868L9.299,9.299\
+         M22.702,22.701L24.132,24.132M4.5,16L6.522,16M25.478,16L27.5,16";
+    // The rays' round ends take the ink out to 3.5..28.5 of the 32 units.
+    let side = size * 32.0 / 25.0;
+    stroke_path(c, SUN, 2.0, (32.0, 32.0), cx - side / 2.0, cy - side / 2.0, side, side, ink);
+}
+
+/// The stock vibration glyph: a phone between the bars of its shaking, in
+/// the stock `ic_vibration` drawable's 24-unit box. Its ink stands `size`
+/// across, centred on (`cx`, `cy`).
+pub fn vibration(c: &mut Canvas, cx: f32, cy: f32, size: f32, ink: Rgba) {
+    const VIBRATION: &str = "M1,9h2v6L1,15L1,9zM4,17h2L6,7L4,7v10zM21,9v6h2L23,9h-2zM18,17h2L20,7h-2v10z\
+         M17,5.5v13c0,0.83 -0.67,1.5 -1.5,1.5h-7c-0.83,0 -1.5,-0.67 -1.5,-1.5v-13C7,4.67 7.67,4 8.5,4h7c0.83,0 1.5,0.67 1.5,1.5z\
+         M15,6L9,6v12h6L15,6z";
+    // The ink runs 1..23 across and 4..18.5 down, its middle a little above
+    // the box's own: the box is set that much lower to centre the ink.
+    let side = size * 24.0 / 22.0;
+    let top = cy + 0.75 / 24.0 * side - side / 2.0;
+    fill_path(c, VIBRATION, (24.0, 24.0), cx - side / 2.0, top, side, side, ink, 1.0);
+}
+
 /// Draw `icon` as a row shows it: its circle in `color`, the circle's box
 /// with its top-left corner at (`x`, `y`), and its glyph in white over it.
 pub fn tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, color: Rgba, icon: Icon) {
     let s = t.m.icon;
     let (cx, cy) = (x + s / 2.0, y + s / 2.0);
     c.fill_circle(cx, cy, s / 2.0, color);
-    glyph(c, icon, cx, cy, s * GLYPH_SHARE, Rgba::rgb(255, 255, 255));
+    let share = if icon == Icon::Wlan { WLAN_SHARE } else { GLYPH_SHARE };
+    glyph(c, icon, cx, cy, s * share, Rgba::rgb(255, 255, 255));
 }
 
 /// What a drawing covers of each pixel of its square box, from the top-left
