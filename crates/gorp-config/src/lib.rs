@@ -9,9 +9,12 @@ pub mod ramdisk {
     /// The device configuration, copied from `devices/<codename>.toml`.
     pub const CONFIG: &str = "gorp/device.toml";
     /// The UI typeface.
-    pub const FONT: &str = "gorp/NotoSansSCVF.ttf";
-    /// The UI typeface's licence, which travels with every copy of it.
-    pub const FONT_LICENSE: &str = "gorp/NotoSansSC-OFL.txt";
+    pub const FONT: &str = "gorp/InterVF.ttf";
+    /// The face the ideographs are drawn from, which travels beside it.
+    pub const FONT_CJK: &str = "gorp/NotoSansSCVF.ttf";
+    /// The UI typefaces' licences, which travel with every copy of them.
+    pub const FONT_LICENSE: &str = "gorp/Inter-OFL.txt";
+    pub const FONT_CJK_LICENSE: &str = "gorp/NotoSansSC-OFL.txt";
     /// The terminal's monospaced typeface.
     pub const MONO: &str = "gorp/KirkMono-Regular.ttf";
     /// The monospaced typeface's licence, which travels with every copy of

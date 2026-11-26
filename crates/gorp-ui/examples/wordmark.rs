@@ -7,7 +7,7 @@ use std::path::Path;
 
 fn main() -> anyhow::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let fonts = Fonts::load(root.join("resources/fonts/NotoSansSCVF.ttf"), 0, root.join("resources/fonts/KirkMono-Regular.ttf"))?;
+    let fonts = Fonts::load(root.join("resources/fonts/InterVF.ttf"), 0, root.join("resources/fonts/KirkMono-Regular.ttf"))?;
     for (name, px) in [("98", 98.4375f32), ("113", 113.0f32)] {
         let mut c = Canvas::filled(1400, 300, Rgba::rgb(255, 255, 255));
         let face = &fonts.display;

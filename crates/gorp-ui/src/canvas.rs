@@ -1,6 +1,5 @@
 use crate::color::{blend_over, blend_px, Rgba};
-use crate::font::{Face, SUBPIXELS};
-use ab_glyph::{Font, GlyphId, PxScale, ScaleFont};
+use crate::font::{Face, Picked, SUBPIXELS};
 
 /// A straight-alpha RGBA8 raster target. All primitives are antialiased via
 /// signed-distance coverage so the same code produces crisp output on the
@@ -1094,17 +1093,15 @@ impl Canvas {
     }
 
     pub fn text_width(&self, face: &Face, text: &str, px: f32) -> f32 {
-        let scale = face.scale(px);
-        let sf = face.font.as_scaled(scale);
         let mut w = 0.0;
-        let mut prev: Option<GlyphId> = None;
+        let mut prev: Option<Picked> = None;
         for ch in text.chars() {
-            let (id, advance) = face.glyph(ch, scale);
+            let (glyph, advance) = face.glyph(ch, px);
             if let Some(p) = prev {
-                w += sf.kern(p, id);
+                w += face.kern(p, glyph);
             }
             w += advance;
-            prev = Some(id);
+            prev = Some(glyph);
         }
         w
     }
@@ -1140,29 +1137,27 @@ impl Canvas {
     }
 
     fn text_with(&mut self, face: &Face, text: &str, x: f32, baseline: f32, px: f32, ink: Ink, max_w: Option<f32>) -> f32 {
-        let scale = face.scale(px);
-        let sf = face.font.as_scaled(scale);
-        let (ell, ell_w) = face.glyph('…', scale);
+        let (ell, ell_w) = face.glyph('…', px);
         let limit = max_w.map(|m| x + m);
         let chars: Vec<char> = text.chars().collect();
         let mut pen = x;
-        let mut prev: Option<GlyphId> = None;
+        let mut prev: Option<Picked> = None;
         for (i, &ch) in chars.iter().enumerate() {
-            let (id, aw) = face.glyph(ch, scale);
+            let (glyph, aw) = face.glyph(ch, px);
             if let Some(p) = prev {
-                pen += sf.kern(p, id);
+                pen += face.kern(p, glyph);
             }
             if let Some(lim) = limit {
                 let more = i + 1 < chars.len();
                 if pen + aw + if more { ell_w } else { 0.0 } > lim {
-                    self.glyph(face, ell, scale, pen, baseline, ink);
+                    self.glyph(face, ell, pen, baseline, ink);
                     pen += ell_w;
                     break;
                 }
             }
-            self.glyph(face, id, scale, pen, baseline, ink);
+            self.glyph(face, glyph, pen, baseline, ink);
             pen += aw;
-            prev = Some(id);
+            prev = Some(glyph);
         }
         pen - x
     }
@@ -1187,13 +1182,13 @@ impl Canvas {
 
     /// Glyph `id` with its pen position at (`x`, `baseline`), from its ink
     /// drawn for the nearest quarter of a pixel.
-    fn glyph(&mut self, face: &Face, id: GlyphId, scale: PxScale, x: f32, baseline: f32, ink: Ink) {
+    fn glyph(&mut self, face: &Face, glyph: Picked, x: f32, baseline: f32, ink: Ink) {
         let quarter = |v: f32| {
             let q = (v * SUBPIXELS).round();
             ((q / SUBPIXELS).floor() as i32, q.rem_euclid(SUBPIXELS) as u8)
         };
         let ((ix, qx), (iy, qy)) = (quarter(x), quarter(baseline));
-        let Some(art) = face.ink_of(id, scale, qx, qy) else { return };
+        let Some(art) = face.ink_of(glyph, qx, qy) else { return };
         let (ox, oy) = (ix + art.x, iy + art.y);
         let (from, to) = self.columns(ox, ox + art.w as i32);
         let (x0, x1) = (from - ox, to - ox);

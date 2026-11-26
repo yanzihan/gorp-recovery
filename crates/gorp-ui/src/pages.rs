@@ -204,7 +204,7 @@ pub fn home(cx: &Ctx) -> Frame {
     // The search pill floats at the foot of the page, as One UI 9 keeps
     // its own.
     let (canvas, pill) = widgets::search_pill(t, f, l.pick(SEARCH_HINT));
-    let dock = Dock { canvas, hits: vec![Hit { rect: pill, action: Action::Open(Screen::Search) }] };
+    let dock = Dock { canvas, hits: vec![Hit { rect: pill, action: Action::Open(Screen::Search) }], over: true };
     let mut y = t.m.content_top + t.m.after_search;
     let cards_top = y;
 
@@ -2588,7 +2588,7 @@ pub fn files(cx: &Ctx) -> Frame {
             FileOp::Move => ["移动到此处", "移動到這裡", "Move here"],
         });
         let (canvas, rects) = widgets::dock_bar(t, f, files::page(t), &[l.pick(CANCEL), go]);
-        Dock { canvas, hits: hits(&rects, &[Action::Unpick, Action::Paste]) }
+        Dock { canvas, hits: hits(&rects, &[Action::Unpick, Action::Paste]), over: false }
     });
     let button = Some((widgets::Glyph::Terminal, Action::TerminalHere));
     let root = l.pick(["根目录", "根目錄", "Root"]);
@@ -3054,9 +3054,10 @@ pub fn license(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, bottom), Vec::new(), l.pick(LICENSE), top)
 }
 
-/// The UI typeface's licence, which names the copyright holders on its
-/// first lines; the image carries the same file beside the font.
-const UI_LICENSE: &str = include_str!("../../../resources/fonts/NotoSansSC-OFL.txt");
+/// The UI typefaces' licences, which name the copyright holders on their
+/// first lines; the image carries the same files beside the fonts.
+const UI_LICENSE: &str = include_str!("../../../resources/fonts/Inter-OFL.txt");
+const UI_CJK_LICENSE: &str = include_str!("../../../resources/fonts/NotoSansSC-OFL.txt");
 
 /// The monospaced typeface's licence, which names the copyright holders on
 /// its first lines; the image carries the same file beside the font.
@@ -3069,17 +3070,22 @@ pub fn font_license(cx: &Ctx) -> Frame {
     let top = t.m.content_top;
     let (typeface, version, copyright) = (l.pick(["字体", "字型", "Typeface"]), l.pick(["版本", "版本", "Version"]), l.pick(["版权", "版權", "Copyright"]));
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["界面文字", "介面文字", "Interface text"]));
-    let ui_holders: Vec<&str> = UI_LICENSE.lines().take_while(|l| l.starts_with("Copyright")).collect();
+    let holders: Vec<&str> = UI_LICENSE
+        .lines()
+        .chain(UI_CJK_LICENSE.lines())
+        .take_while(|l| l.starts_with("Copyright") || l.starts_with("This Font Software"))
+        .filter(|l| l.starts_with("Copyright"))
+        .collect();
     let y = widgets::info_card(&mut c, t, f, y, &[
-        (typeface, f.info.family.clone()),
-        (version, f.info.version.clone()),
-        (copyright, ui_holders.join("\n")),
+        (typeface, format!("{}（{}, {}）", f.info.family, l.pick(["西文与数字", "西文與數字", "Latin and digits"]), f.cjk_info.family)),
+        (version, format!("{} / {}", f.info.version, f.cjk_info.version)),
+        (copyright, holders.join("\n")),
         (l.pick(LICENSE_TERMS), l.pick(["SIL 开源字体许可证 1.1 版（OFL-1.1）", "SIL 開放字型授權條款 1.1 版（OFL-1.1）", "SIL Open Font License, version 1.1 (OFL-1.1)"]).to_string()),
     ]);
     let interface = l.pick([
-        "界面文字使用 Noto Sans SC 字体（中英文同一款可变字体），依据 SIL 开源字体许可证 1.1 版（OFL-1.1）免费使用；该许可证允许自由使用、修改和再发布字体，但不允许单独出售字体。字体文件未经修改。\n\n许可证全文位于 /gorp/NotoSansSC-OFL.txt，也可在 openfontlicense.org 查看。",
-        "介面文字使用 Noto Sans SC 字型（中英文同一款可變字型），依據 SIL 開放字型授權條款 1.1 版（OFL-1.1）免費使用；這份授權條款允許自由使用、修改和再散布字型，但不允許單獨出售字型。字型檔案未經修改。\n\n授權條款全文位於 /gorp/NotoSansSC-OFL.txt，也可在 openfontlicense.org 查看。",
-        "The interface text is set in Noto Sans SC, one variable face for Chinese and Latin, used free of charge under the SIL Open Font License, version 1.1. The license lets the font be used, changed and passed on freely, but not sold on its own; the font files are unchanged.\n\nThe license in full is at /gorp/NotoSansSC-OFL.txt, and on openfontlicense.org.",
+        "界面文字的西文、数字与符号使用 Inter 字体，中文使用 Noto Sans SC 字体；两者都依据 SIL 开源字体许可证 1.1 版（OFL-1.1）免费使用，可自由使用、修改和再发布，但不允许单独出售字体，字体文件未经修改。\n\n许可证全文位于 /gorp/Inter-OFL.txt 与 /gorp/NotoSansSC-OFL.txt，也可在 openfontlicense.org 查看。",
+        "介面文字的西文、數字與符號使用 Inter 字型，中文使用 Noto Sans SC 字型；兩者都依據 SIL 開放字型授權條款 1.1 版（OFL-1.1）免費使用，可自由使用、修改和再散布，但不允許單獨出售字型，字型檔案未經修改。\n\n授權條款全文位於 /gorp/Inter-OFL.txt 與 /gorp/NotoSansSC-OFL.txt，也可在 openfontlicense.org 查看。",
+        "The interface text is set in Inter for Latin letters, digits and marks, and in Noto Sans SC for Chinese; both are used free of charge under the SIL Open Font License, version 1.1, which lets them be used, changed and passed on freely, but not sold on their own. The font files are unchanged.\n\nThe licences in full are at /gorp/Inter-OFL.txt and /gorp/NotoSansSC-OFL.txt, and on openfontlicense.org.",
     ]);
     let y = widgets::paragraph(&mut c, t, f, y + t.m.dp(4.0), interface);
     let y = widgets::section(&mut c, t, f, y, l.pick(["终端文字", "終端機文字", "Terminal text"]));

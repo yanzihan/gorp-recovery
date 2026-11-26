@@ -176,7 +176,7 @@ mod tests {
         let mut frame = Frame::new(&t, Canvas::new(1440, 3200), page, "页面", 300.0);
         frame.pinned = Some(Pinned { canvas: Canvas::new(1440, 100), top: 300.0, hits: vec![hit(400.0, 10.0, Action::OpenAncestor(1)), hit(50.0, 10.0, Action::OpenAncestor(0))] });
         frame.rows = Some(Rows { edges: vec![1000.0, 1100.0, 1200.0], action: Some(Action::OpenEntry) });
-        frame.dock = Some(Dock { canvas: Canvas::new(1440, 200), hits: vec![hit(800.0, 20.0, Action::Paste), hit(100.0, 20.0, Action::Unpick)] });
+        frame.dock = Some(Dock { canvas: Canvas::new(1440, 200), hits: vec![hit(800.0, 20.0, Action::Paste), hit(100.0, 20.0, Action::Unpick)], over: false });
         let order: Vec<(Stop, Group)> = spots(&t, &frame).iter().map(|s| (s.stop, s.group)).collect();
         assert_eq!(order, [
             (Stop::Back, Group::Fixed),

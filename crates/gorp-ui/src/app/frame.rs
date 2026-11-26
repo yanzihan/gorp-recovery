@@ -57,6 +57,11 @@ pub struct Dock {
     pub canvas: Canvas,
     /// In the strip's own coordinates.
     pub hits: Vec<Hit>,
+    /// Whether the strip floats over the page, as the search pill does, or
+    /// stands on it, as the file manager's choice does: a floating strip
+    /// takes no room from the page's scroll, the page thinning into its
+    /// colour under it.
+    pub over: bool,
 }
 
 /// The rows of a list drawn as they come into view, the way a list view
@@ -250,7 +255,7 @@ impl Frame {
     pub fn height(&self, t: &Theme) -> f32 {
         let h = self.canvas.h as f32;
         let h = self.rows.as_ref().map_or(h, |r| h.max((r.bottom() + t.m.margin * 2.0).ceil()));
-        h + self.dock.as_ref().map_or(0.0, |d| d.canvas.h as f32)
+        h + self.dock.as_ref().filter(|d| !d.over).map_or(0.0, |d| d.canvas.h as f32)
     }
 }
 

@@ -34,12 +34,13 @@ while :; do
   N=$((N + 1))
 done
 OUT="$C/target/$BASE$TAG"
-# 默认用仓库里未修改的 Noto Sans SC;FONT=... 可临时换一款(比如空间不够的测试版)
-FONT=${FONT:-$C/resources/fonts/NotoSansSCVF.ttf}
+# 默认用仓库里的 Inter(西文)+Noto Sans SC(中文);FONT=... 可临时换西文那款
+FONT=${FONT:-$C/resources/fonts/InterVF.ttf}
 
 $C/target/release/gorp-pack recovery --stock "$FOX" \
   --binary $C/target/aarch64-linux-android/release/gorp \
-  --config "$CFG" --font "$FONT" --font-license $C/resources/fonts/NotoSansSC-OFL.txt \
+  --config "$CFG" --font "$FONT" --font-cjk $C/resources/fonts/NotoSansSCVF.ttf \
+  --font-license $C/resources/fonts/Inter-OFL.txt --font-cjk-license $C/resources/fonts/NotoSansSC-OFL.txt \
   --mono $C/resources/fonts/KirkMono-Regular.ttf --mono-license $C/resources/fonts/KirkMono-OFL.txt \
   --third-party --no-mtp --partition-size "$PART" \
   "${EXTRA[@]}" --out "$WORK/base.img" | tail -1

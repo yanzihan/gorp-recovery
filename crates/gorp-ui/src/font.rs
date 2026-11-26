@@ -5,16 +5,29 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-/// One weight instance of a typeface. The UI face ships as a variable font, so
-/// every UI weight is the same file with a different `wght` coordinate.
+/// One weight instance of a typeface: two fonts at one `wght` coordinate,
+/// the one that draws Latin letters and digits, and the one the rest of
+/// the text falls back to (the ideographs of Chinese). The UI face ships
+/// as variable fonts, so every weight is the same files at another
+/// coordinate.
 pub struct Face {
-    pub(crate) font: FontRef<'static>,
-    upem: f32,
-    height: f32,
+    /// `[latin, fallback]`.
+    fonts: [FontRef<'static>; 2],
+    /// Each font's units per em and ascent-minus-descent, unscaled.
+    metrics: [(f32, f32); 2],
     /// What drawing text in the face has worked out, kept: outlining a
     /// glyph of a variable font, its points moved for the weight, and
     /// rasterizing it cost more than all else a page draws.
     known: RefCell<Known>,
+}
+
+/// A glyph of one of the face's fonts, at the scale of an em size.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Picked {
+    /// Which of the face's fonts draws it.
+    font: u8,
+    pub(crate) id: GlyphId,
+    scale: PxScale,
 }
 
 /// A glyph's ink: coverage from 0 to 255 for each pixel of a `w` × `h`
@@ -36,45 +49,81 @@ pub(crate) const SUBPIXELS: f32 = 4.0;
 /// anew.
 const GLYPHS_KEPT: usize = 16_384;
 
+/// What one glyph's ink is kept under: which font, the glyph, the size it
+/// was scaled to, and where it stood within a pixel.
+type GlyphKey = (u8, u16, u32, u8, u8);
+
 #[derive(Default)]
 struct Known {
-    /// Each character's glyph and advance, unscaled.
-    chars: HashMap<char, (GlyphId, f32)>,
+    /// Each character's font, glyph and advance, unscaled, and which of the
+    /// face's fonts draws it.
+    chars: HashMap<char, (u8, GlyphId, f32)>,
     /// The reference ideograph's ink extent at each em size.
     inks: HashMap<u32, (f32, f32)>,
     /// Each glyph's ink at each size and position within a pixel; nothing
     /// for a glyph without an outline.
-    glyphs: HashMap<(u16, u32, u8, u8), Option<Rc<Ink>>>,
+    glyphs: HashMap<GlyphKey, Option<Rc<Ink>>>,
 }
 
 impl Face {
-    fn new(data: &'static [u8], index: u32, weight: f32) -> Result<Self> {
-        let mut font =
-            FontRef::try_from_slice_and_index(data, index).map_err(|e| anyhow!("parse font: {e}"))?;
-        font.set_variation(b"wght", weight);
-        let upem = font.units_per_em().ok_or_else(|| anyhow!("font has no units-per-em"))?;
-        let height = font.height_unscaled();
-        Ok(Face { font, upem, height, known: RefCell::new(Known::default()) })
+    /// The face of two fonts at `weight`, the first drawing Latin letters,
+    /// digits and marks, the second the ideographs the first has none of.
+    fn new(latin: (&'static [u8], u32), fallback: (&'static [u8], u32), weight: f32) -> Result<Self> {
+        let mut faces = [
+            FontRef::try_from_slice_and_index(latin.0, latin.1).map_err(|e| anyhow!("parse font: {e}"))?,
+            FontRef::try_from_slice_and_index(fallback.0, fallback.1).map_err(|e| anyhow!("parse font: {e}"))?,
+        ];
+        let mut metrics = [(0.0, 0.0); 2];
+        for (i, font) in faces.iter_mut().enumerate() {
+            font.set_variation(b"wght", weight);
+            let upem = font.units_per_em().ok_or_else(|| anyhow!("font has no units-per-em"))?;
+            metrics[i] = (upem, font.height_unscaled());
+        }
+        Ok(Face { fonts: faces, metrics, known: RefCell::new(Known::default()) })
     }
 
-    /// The glyph for `ch`, and how far it advances the pen at `scale`.
-    pub(crate) fn glyph(&self, ch: char, scale: PxScale) -> (GlyphId, f32) {
-        let (id, advance) = *self.known.borrow_mut().chars.entry(ch).or_insert_with(|| {
-            let id = self.font.glyph_id(ch);
-            (id, self.font.h_advance_unscaled(id))
+    /// A face of one font alone, drawn for every character.
+    fn single(data: (&'static [u8], u32), weight: f32) -> Result<Self> {
+        Face::new(data, data, weight)
+    }
+
+    /// Which of the face's fonts draws `ch`: the first that has it, the
+    /// fallback when the first has none.
+    fn pick(&self, ch: char) -> u8 {
+        if self.fonts[0].glyph_id(ch).0 != 0 || self.fonts[1].glyph_id(ch).0 == 0 { 0 } else { 1 }
+    }
+
+    /// The glyph for `ch`, and how far it advances the pen at `em_px`.
+    pub(crate) fn glyph(&self, ch: char, em_px: f32) -> (Picked, f32) {
+        let (font, id, advance) = *self.known.borrow_mut().chars.entry(ch).or_insert_with(|| {
+            let font = self.pick(ch);
+            let id = self.fonts[font as usize].glyph_id(ch);
+            (font, id, self.fonts[font as usize].h_advance_unscaled(id))
         });
-        (id, advance * scale.x / self.height)
+        let (upem, height) = self.metrics[font as usize];
+        let scale = PxScale::from(em_px * height / upem);
+        (Picked { font, id, scale }, advance * em_px / upem)
     }
 
-    /// The ink of glyph `id` at `scale`, drawn `qx` and `qy` quarters of a
-    /// pixel right of and below a whole pixel.
-    pub(crate) fn ink_of(&self, id: GlyphId, scale: PxScale, qx: u8, qy: u8) -> Option<Rc<Ink>> {
-        let key = (id.0, scale.x.to_bits(), qx, qy);
+    /// How far kerning brings `next` towards `prev`, in pixels: nothing
+    /// between the face's two fonts.
+    pub(crate) fn kern(&self, prev: Picked, next: Picked) -> f32 {
+        if prev.font != next.font {
+            return 0.0;
+        }
+        self.fonts[prev.font as usize].as_scaled(prev.scale).kern(prev.id, next.id)
+    }
+
+    /// The ink of `glyph`, drawn `qx` and `qy` quarters of a pixel right
+    /// of and below a whole pixel.
+    pub(crate) fn ink_of(&self, glyph: Picked, qx: u8, qy: u8) -> Option<Rc<Ink>> {
+        let key = (glyph.font, glyph.id.0, glyph.scale.x.to_bits(), qx, qy);
         if let Some(ink) = self.known.borrow().glyphs.get(&key) {
             return ink.clone();
         }
         let at = ab_glyph::point(qx as f32 / SUBPIXELS, qy as f32 / SUBPIXELS);
-        let ink = self.font.outline_glyph(id.with_scale_and_position(scale, at)).map(|og| {
+        let font = &self.fonts[glyph.font as usize];
+        let ink = font.outline_glyph(glyph.id.with_scale_and_position(glyph.scale, at)).map(|og| {
             let b = og.px_bounds();
             let (w, h) = (b.width() as u32, b.height() as u32);
             let mut cov = vec![0u8; (w * h) as usize];
@@ -89,15 +138,9 @@ impl Face {
         ink
     }
 
-    /// ab_glyph scales by ascent-minus-descent; the UI sizes text by the em,
-    /// the same way Android `sp` values are defined.
-    pub fn scale(&self, em_px: f32) -> PxScale {
-        PxScale::from(em_px * self.height / self.upem)
-    }
-
-    /// Whether the typeface draws `ch` itself.
+    /// Whether the face draws `ch` at all.
     pub fn has(&self, ch: char) -> bool {
-        self.font.glyph_id(ch).0 != 0
+        self.fonts[0].glyph_id(ch).0 != 0 || self.fonts[1].glyph_id(ch).0 != 0
     }
 
     /// Vertical ink extent of the reference ideograph 「中」 relative to the
@@ -113,11 +156,12 @@ impl Face {
     }
 
     /// The line text is set on, above and below the baseline (negative is
-    /// above): the face's ascent and descent, which a text field's cursor
-    /// spans.
+    /// above): the fallback font's ascent and descent, whose ideographs set
+    /// the line's height.
     pub fn line(&self, em_px: f32) -> (f32, f32) {
-        let k = em_px / self.upem;
-        (-self.font.ascent_unscaled() * k, -self.font.descent_unscaled() * k)
+        let (upem, _) = self.metrics[1];
+        let k = em_px / upem;
+        (-self.fonts[1].ascent_unscaled() * k, -self.fonts[1].descent_unscaled() * k)
     }
 
     /// Height of a capital letter above the baseline, for Latin lettering
@@ -131,27 +175,28 @@ impl Face {
     /// rightmost, from their outlines, unrounded. The pen moves as a run of
     /// text is drawn, kerning and all.
     pub fn ink_span(&self, text: &str, em_px: f32) -> (f32, f32) {
-        let scale = self.scale(em_px);
-        let scaled = self.font.as_scaled(scale);
-        let k = em_px / self.upem;
-        let (mut pen, mut prev, mut span) = (0.0, None, (f32::MAX, f32::MIN));
+        let (mut pen, mut prev, mut span) = (0.0f32, None, (f32::MAX, f32::MIN));
         for ch in text.chars() {
-            let (id, advance) = self.glyph(ch, scale);
+            let (glyph, advance) = self.glyph(ch, em_px);
             if let Some(p) = prev {
-                pen += scaled.kern(p, id);
+                pen += self.kern(p, glyph);
             }
-            if let Some(o) = self.font.outline(id) {
+            let (upem, _) = self.metrics[glyph.font as usize];
+            if let Some(o) = self.fonts[glyph.font as usize].outline(glyph.id) {
+                let k = em_px / upem;
                 span = (span.0.min(pen + o.bounds.min.x * k), span.1.max(pen + o.bounds.max.x * k));
             }
             pen += advance;
-            prev = Some(id);
+            prev = Some(glyph);
         }
         span
     }
 
     fn bounds(&self, ch: char, em_px: f32) -> (f32, f32) {
-        let glyph = self.font.glyph_id(ch).with_scale_and_position(self.scale(em_px), ab_glyph::point(0.0, 0.0));
-        let og = self.font.outline_glyph(glyph).unwrap_or_else(|| panic!("font has no outline for {ch:?}"));
+        let glyph = self.glyph(ch, em_px).0;
+        let font = &self.fonts[glyph.font as usize];
+        let placed = glyph.id.with_scale_and_position(glyph.scale, ab_glyph::point(0.0, 0.0));
+        let og = font.outline_glyph(placed).unwrap_or_else(|| panic!("font has no outline for {ch:?}"));
         let b = og.px_bounds();
         (b.min.y, b.max.y)
     }
@@ -214,10 +259,13 @@ pub struct Fonts {
     pub mono: Face,
     /// What the UI typeface says about itself.
     pub info: FontInfo,
+    /// What the face for the ideographs says about itself.
+    pub cjk_info: FontInfo,
     /// What the monospaced typeface says about itself.
     pub mono_info: FontInfo,
-    data: &'static [u8],
-    index: u32,
+    data: (&'static [u8], u32),
+    /// The face the ideographs are drawn from, at the same weights.
+    fallback: (&'static [u8], u32),
 }
 
 /// A typeface's own name, version and copyright, from its name table.
@@ -251,6 +299,10 @@ impl FontInfo {
     }
 }
 
+/// The file name the face for the ideographs travels under, beside the
+/// Latin face: in the ramdisk and in the resources alike.
+pub const FALLBACK_NAME: &str = "NotoSansSCVF.ttf";
+
 /// Read a font file for the life of the process: the faces borrow its bytes.
 fn leak(path: &Path) -> Result<&'static [u8]> {
     let bytes = std::fs::read(path).map_err(|e| anyhow!("read font {}: {e}", path.display()))?;
@@ -259,16 +311,20 @@ fn leak(path: &Path) -> Result<&'static [u8]> {
 
 impl Fonts {
     /// The UI typeface from `path` (face `index` of a collection) and the
-    /// terminal's monospaced one from `mono`.
+    /// terminal's monospaced one from `mono`. The ideographs come from the
+    /// face that travels beside the Latin one, under the name
+    /// [`FALLBACK_NAME`].
     pub fn load(path: impl AsRef<Path>, index: u32, mono: impl AsRef<Path>) -> Result<Self> {
-        Self::load_with(path, index, mono, &STOCK_WEIGHTS)
+        let fallback = path.as_ref().with_file_name(FALLBACK_NAME);
+        Self::load_with(path, fallback, index, mono, &STOCK_WEIGHTS)
     }
 
-    pub fn load_with(path: impl AsRef<Path>, index: u32, mono: impl AsRef<Path>, w: &Weights) -> Result<Self> {
+    pub fn load_with(path: impl AsRef<Path>, fallback: impl AsRef<Path>, index: u32, mono: impl AsRef<Path>, w: &Weights) -> Result<Self> {
         // One copy of the bytes backs every weight instance.
         let data = leak(path.as_ref())?;
+        let fallback = leak(fallback.as_ref())?;
         let mono_data = leak(mono.as_ref())?;
-        let face = |wght: f32| Face::new(data, index, wght);
+        let face = |wght: f32| Face::new((data, index), (fallback, 0), wght);
         Ok(Fonts {
             title: face(w.title)?,
             page: face(w.page)?,
@@ -282,23 +338,24 @@ impl Fonts {
             speed: face(w.speed)?,
             display: face(w.display)?,
             // A single-weight file: the coordinate asks for the weight it is.
-            mono: Face::new(mono_data, 0, 400.0)?,
+            mono: Face::single((mono_data, 0), 400.0)?,
             info: FontInfo::read(data, index)?,
+            cjk_info: FontInfo::read(fallback, 0)?,
             mono_info: FontInfo::read(mono_data, 0)?,
-            data,
-            index,
+            data: (data, index),
+            fallback: (fallback, 0),
         })
     }
 
     /// An extra instance at an arbitrary `wght` coordinate.
     pub fn face(&self, weight: f32) -> Result<Face> {
-        Face::new(self.data, self.index, weight)
+        Face::new(self.data, self.fallback, weight)
     }
 
     /// `(tag, min, default, max)` for every variation axis.
     pub fn axes(&self) -> Vec<(String, f32, f32, f32)> {
         self.title
-            .font
+            .fonts[0]
             .variations()
             .into_iter()
             .map(|a| (String::from_utf8_lossy(&a.tag).into_owned(), a.min_value, a.default_value, a.max_value))
