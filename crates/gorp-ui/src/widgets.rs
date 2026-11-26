@@ -280,9 +280,9 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
 // The network's mark in the status bar, as One UI 9 draws it: the mark's
 // own box a dp across, the figure saying which generation of Wi-Fi over its
 // arrows where and how big, and the room between the mark and the battery.
-/// The drawables' own width, as their files declare it: 18 dp across and
+/// The drawables' own width, as their files declare it: 19 dp across and
 /// 14 down, which is the size the stock bar draws them at.
-const WLAN_ICON_DP: f32 = 24.0;
+const WLAN_ICON_DP: f32 = 19.0;
 
 /// How far above the bar's middle the mark's ink stands, in dp: its fan and
 /// dot read a little low beside the lock and the battery's pill.
