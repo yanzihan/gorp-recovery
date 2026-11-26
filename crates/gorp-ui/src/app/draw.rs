@@ -380,9 +380,6 @@ impl App {
             pressing: self.pressing(),
         };
         let edge = self.edge_going(now);
-        if edge.is_none() {
-            self.edge_under = None;
-        }
         match (slide, edge) {
             (Some((at, shift, dim)), _) => {
                 // The page shown is drawn on its own canvas, once for as
@@ -426,12 +423,7 @@ impl App {
                 let w = self.w as f32;
                 let p = (at / w).clamp(0.0, 1.0);
                 let shift = (BEHIND_SHIFT * w * (1.0 - p)).round() as i32;
-                if self.edge_under.is_none() {
-                    let mut under = self.backdrop.as_ref().expect("the page below is known").1.clone();
-                    under.frost((t.m.dp(EDGE_BLUR_DP).round() as u32).max(1));
-                    self.edge_under = Some(under);
-                }
-                let under = self.edge_under.as_ref().expect("the page below is kept");
+                let under = &self.backdrop.as_ref().expect("the page below is known").1;
                 out.slide(&page, under, at.round() as i32, shift, BEHIND_DIM, self.corners);
                 self.layer = Some((view, page));
             }

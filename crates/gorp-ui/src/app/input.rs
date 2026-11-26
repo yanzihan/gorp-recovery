@@ -737,8 +737,7 @@ mod tests {
         // Right of the page's edge the page itself, standing where the
         // finger dragged it; left of it the page below, shifted and dimmed
         // as the slide has it. The columns by the edge are the chip's.
-        let mut under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
-        under.frost((app.theme().m.dp(EDGE_BLUR_DP).round() as u32).max(1));
+        let under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
         for y in [H / 3, H - 200] {
             for x in 200..W {
                 let want = if x >= at { grey_at(&before, (x - at) as f32, y as f32) } else { ((grey_at(&under, (x + shift) as f32, y as f32) as u32 * keep) >> 8) as u8 };

@@ -666,8 +666,7 @@ const BACK_SWIPE_DP: f32 = 56.0;
 /// Swiping back from an edge, the page slides with the finger over the
 /// page below — its own corners square, only the screen's rounded — and
 /// let go past the threshold the slide carries on off the screen. The page
-/// below is softened and dimmed as the stock leaves it, blurred this much.
-const EDGE_BLUR_DP: f32 = 5.0;
+/// below is dimmed and shifted as the slide has it, nothing more.
 
 /// A page let go short of going back eases home on a spring of this
 /// period.
@@ -1168,9 +1167,6 @@ pub struct App {
     /// A page slid back from an edge and let go short of going back: how
     /// far it had come, easing home under no finger.
     edge_back: Option<Spring>,
-    /// The page below, softened, to draw under a page a finger swipes back
-    /// from an edge: kept for the swipe, its page not changing under it.
-    edge_under: Option<Canvas>,
 
     /// How far the page is stretched past its end as the frame is drawn,
     /// in pixels, its edge pinned: what the stock shows instead of moving
@@ -1252,7 +1248,6 @@ impl App {
             cols: 0,
             backdrop: None,
             edge_back: None,
-            edge_under: None,
             stretch: 0,
             corners: 0.0,
             dirty: true,
