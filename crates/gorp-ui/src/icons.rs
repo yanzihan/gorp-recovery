@@ -73,6 +73,21 @@ pub enum Icon {
     Wlan,
     /// A battery, as the stock Settings' battery shows it.
     Battery,
+    /// A padlock with a keyhole, as One UI 9's lock screen settings draw
+    /// it: the stock drawable `sec_ic_lock`, 20 dp across.
+    ScreenLock,
+    /// A gear with a plus cut out of its middle, as One UI 9's advanced
+    /// features draw it: `ic_advanced_features_plus_gearshape`, 18 dp.
+    Advanced,
+    /// Three sliders, as One UI 9's general management draws them:
+    /// `ic_general_management_slider_horizontal_3`, 18 dp.
+    General,
+    /// Google's G, as One UI 9's Google settings draw it: `ic_google`,
+    /// 18 dp.
+    Google,
+    /// A dot over a stem, as One UI 9's about phone draws it:
+    /// `ic_about_phone_info`, 20 dp.
+    AboutPhone,
 }
 
 /// The stock icons' box: every outline here is laid out in it.
@@ -85,6 +100,18 @@ const GLYPH_SHARE: f32 = 0.66;
 /// The share the connections tile gives its wifi drawable: the stock one is
 /// 20dp wide in a 26dp circle, where the other glyphs are drawn smaller.
 const WLAN_SHARE: f32 = 20.0 / 26.0;
+
+/// What share of its circle an icon's glyph is drawn at: One UI 9's own
+/// drawables are 18 or 20 dp across in its 26 dp circle, and are drawn at
+/// that size; the rest of the glyphs here are made to one share.
+fn glyph_share(icon: Icon) -> f32 {
+    match icon {
+        Icon::Wlan => WLAN_SHARE,
+        Icon::ScreenLock | Icon::AboutPhone => 20.0 / 26.0,
+        Icon::Advanced | Icon::General | Icon::Google => 18.0 / 26.0,
+        _ => GLYPH_SHARE,
+    }
+}
 
 /// How a part of a glyph is drawn.
 #[derive(Clone, Copy)]
@@ -370,6 +397,31 @@ const BATTERY: &[Part] = &[add(Shape::EvenOdd(
      C22.747,11.536 22.613,11.536 22.345,11.536C22.077,11.536 21.943,11.536 21.838,11.583C21.719,11.637 21.624,11.732 21.571,11.851Z",
 ))];
 
+/// One UI 9's ScreenLock glyph: the outline of its own 20 dp drawable, verbatim.
+const SCREEN_LOCK: &[Part] = &[
+    add(Shape::Fill("M13.747,8.375L13.664,6.125C13.664,4.042 11.997,2.375 9.997,2.375C7.997,2.375 6.33,4.042 6.33,6.125V8.375H6.247C5.247,8.375 4.414,9.208 4.414,10.208V15.792C4.414,16.792 5.247,17.625 6.247,17.625H13.747C14.747,17.625 15.58,16.792 15.58,15.792V10.208C15.664,9.208 14.83,8.375 13.747,8.375ZM8.997,12.042C8.997,11.458 9.497,10.958 10.08,10.958C10.664,10.958 11.164,11.458 11.164,12.042C11.164,12.375 10.997,12.708 10.747,12.875V14.625C10.747,14.958 10.497,15.292 10.08,15.292C9.664,15.292 9.414,15.042 9.414,14.625V12.875C9.164,12.708 8.997,12.375 8.997,12.042ZM7.58,6.042C7.58,4.625 8.664,3.542 9.997,3.542C11.33,3.542 12.414,4.625 12.414,6.042V8.292H7.58V6.042Z")),
+];
+
+/// One UI 9's Advanced glyph: the outline of its own 18 dp drawable, verbatim.
+const ADVANCED_ICON: &[Part] = &[
+    add(Shape::Fill("M11.343,9.563H9.562V11.344C9.562,11.655 9.311,11.906 9,11.906C8.689,11.906 8.437,11.655 8.437,11.344V9.563H6.656C6.345,9.563 6.093,9.311 6.093,9C6.093,8.689 6.345,8.438 6.656,8.438H8.437V6.656C8.437,6.346 8.689,6.094 9,6.094C9.311,6.094 9.562,6.346 9.562,6.656V8.438H11.343C11.655,8.438 11.906,8.689 11.906,9C11.906,9.311 11.655,9.563 11.343,9.563ZM13.863,8.854C13.853,8.697 13.964,8.45 14.11,8.305L15.143,7.286C15.29,7.141 15.326,6.877 15.223,6.698L14.097,4.741C13.995,4.562 13.748,4.461 13.549,4.516L12.156,4.904C11.958,4.959 11.686,4.935 11.553,4.849C11.42,4.763 11.006,4.407 10.955,4.207L10.593,2.8C10.542,2.601 10.33,2.438 10.125,2.438H7.875C7.669,2.438 7.458,2.601 7.407,2.8L7.045,4.207C6.993,4.407 6.837,4.631 6.696,4.705C6.555,4.779 6.042,4.959 5.844,4.904L4.451,4.516C4.252,4.461 4.005,4.562 3.903,4.741L2.777,6.698C2.674,6.877 2.71,7.141 2.857,7.286L3.889,8.304C4.036,8.449 4.147,8.696 4.137,8.854V9V9.146C4.147,9.304 4.036,9.551 3.889,9.696L2.857,10.715C2.71,10.859 2.674,11.124 2.777,11.303L3.903,13.261C4.005,13.439 4.252,13.54 4.451,13.484L5.844,13.097C6.042,13.041 6.314,13.066 6.447,13.151C6.58,13.237 6.993,13.593 7.045,13.792L7.407,15.2C7.458,15.399 7.669,15.563 7.875,15.563H10.125C10.33,15.563 10.542,15.399 10.593,15.2L10.955,13.792C11.006,13.593 11.163,13.37 11.304,13.296C11.445,13.222 11.958,13.041 12.156,13.097L13.549,13.484C13.748,13.54 13.995,13.439 14.097,13.261L15.223,11.303C15.326,11.124 15.29,10.859 15.143,10.715L14.11,9.696C13.964,9.551 13.853,9.304 13.863,9.146V9V8.854Z")),
+];
+
+/// One UI 9's General glyph: the outline of its own 18 dp drawable, verbatim.
+const GENERAL: &[Part] = &[
+    add(Shape::Fill("M6.911,12.477C7.617,12.477 8.219,12.925 8.449,13.551L14.931,13.551C15.242,13.551 15.494,13.803 15.494,14.114C15.494,14.424 15.242,14.676 14.931,14.676L8.448,14.677C8.219,15.303 7.617,15.75 6.911,15.75C6.205,15.75 5.604,15.303 5.375,14.677L3.068,14.676C2.757,14.676 2.505,14.424 2.505,14.114C2.505,13.803 2.757,13.551 3.068,13.551L5.374,13.551C5.604,12.925 6.205,12.477 6.911,12.477ZM11.36,7.364C12.066,7.364 12.668,7.811 12.897,8.438L14.931,8.438C15.242,8.438 15.494,8.689 15.494,9C15.494,9.311 15.242,9.563 14.931,9.563L12.897,9.563C12.667,10.189 12.065,10.636 11.36,10.636C10.655,10.636 10.053,10.189 9.823,9.563L3.068,9.563C2.757,9.563 2.505,9.311 2.505,9C2.505,8.689 2.757,8.438 3.068,8.438L9.823,8.438C10.052,7.811 10.654,7.364 11.36,7.364ZM6.911,2.25C7.617,2.25 8.219,2.697 8.448,3.323L14.931,3.324C15.242,3.324 15.494,3.576 15.494,3.886C15.494,4.197 15.242,4.449 14.931,4.449L8.449,4.449C8.219,5.075 7.617,5.523 6.911,5.523C6.205,5.523 5.604,5.075 5.374,4.449L3.068,4.449C2.757,4.449 2.505,4.197 2.505,3.886C2.505,3.576 2.757,3.324 3.068,3.324L5.375,3.323C5.604,2.697 6.205,2.25 6.911,2.25Z")),
+];
+
+/// One UI 9's Google glyph: the outline of its own 18 dp drawable, verbatim.
+const GOOGLE: &[Part] = &[
+    add(Shape::Fill("M9.147,4.784C10.422,4.784 11.266,5.341 11.765,5.812L11.869,5.899L13.988,3.844L13.868,3.739C12.575,2.519 10.939,1.875 9.147,1.875C5.253,1.875 2.101,5.063 2.101,9.001C2.101,12.937 5.27,16.125 9.147,16.125C13.127,16.125 15.901,13.25 15.901,9.157C15.901,8.791 15.884,8.46 15.814,8.094L15.797,7.972H8.992V10.672H12.799C12.524,11.7 11.507,13.216 9.147,13.216C6.89,13.216 5.046,11.317 5.046,9C5.046,6.683 6.89,4.784 9.147,4.784Z")),
+];
+
+/// One UI 9's AboutPhone glyph: the outline of its own 20 dp drawable, verbatim.
+const ABOUT_PHONE: &[Part] = &[
+    add(Shape::EvenOdd("M11.25,4.583C11.25,5.274 10.69,5.833 10,5.833C9.31,5.833 8.75,5.274 8.75,4.583C8.75,3.893 9.31,3.333 10,3.333C10.69,3.333 11.25,3.893 11.25,4.583ZM11.332,8.333C11.332,7.827 10.922,7.417 10.415,7.417H8.749C8.242,7.417 7.832,7.827 7.832,8.333L7.837,8.433C7.887,8.893 8.276,9.25 8.749,9.25H9.498L9.499,15.833C9.499,16.34 9.909,16.75 10.415,16.75C10.922,16.75 11.332,16.34 11.332,15.833V8.333Z")),
+];
+
 /// What `icon`'s glyph is drawn from, and at what share of its size.
 fn outline(icon: Icon) -> (&'static [Part], f32) {
     match icon {
@@ -397,6 +449,13 @@ fn outline(icon: Icon) -> (&'static [Part], f32) {
         Icon::Shield => (SHIELD, 1.0),
         Icon::Wlan => (WLAN, 1.0),
         Icon::Battery => (BATTERY, 1.0),
+        // These draw their paths in the box their own drawables declare, 20
+        // or 18 dp, so each is scaled to keep the size its drawable has.
+        Icon::ScreenLock => (SCREEN_LOCK, BOX / 20.0),
+        Icon::Advanced => (ADVANCED_ICON, BOX / 18.0),
+        Icon::General => (GENERAL, BOX / 18.0),
+        Icon::Google => (GOOGLE, BOX / 18.0),
+        Icon::AboutPhone => (ABOUT_PHONE, BOX / 20.0),
     }
 }
 
@@ -503,8 +562,7 @@ pub fn tile(c: &mut Canvas, t: &Theme, x: f32, y: f32, color: Rgba, icon: Icon) 
     let s = t.m.icon;
     let (cx, cy) = (x + s / 2.0, y + s / 2.0);
     c.fill_circle(cx, cy, s / 2.0, color);
-    let share = if icon == Icon::Wlan { WLAN_SHARE } else { GLYPH_SHARE };
-    glyph(c, icon, cx, cy, s * share, Rgba::rgb(255, 255, 255));
+    glyph(c, icon, cx, cy, s * glyph_share(icon), Rgba::rgb(255, 255, 255));
 }
 
 /// What a drawing covers of each pixel of its square box, from the top-left

@@ -146,10 +146,10 @@ const REBOOT_TARGETS: [(Text, Option<Text>); 6] = [
 /// titles.
 const WLAN: Text = ["WLAN", "Wi-Fi", "Wi-Fi"];
 const DECRYPT: Text = ["解密", "解密", "Decrypt"];
-const ADVANCED: Text = ["高级", "進階", "Advanced"];
+const ADVANCED: Text = ["高级功能", "進階功能", "Advanced features"];
 const SETTINGS: Text = ["设置", "設定", "Settings"];
 const REBOOT: Text = ["重启", "重新啟動", "Reboot"];
-const ABOUT: Text = ["关于本机", "關於手機", "About phone"];
+const ABOUT: Text = ["关于手机", "關於手機", "About phone"];
 const SPECS: Text = ["全部参数与信息", "全部規格與資訊", "All specs"];
 const LOGS: Text = ["导出日志", "匯出記錄", "Export logs"];
 const SCREEN_TIMEOUT: Text = ["息屏时间", "螢幕自動關閉", "Screen timeout"];
@@ -266,9 +266,9 @@ pub fn home(cx: &Ctx) -> Frame {
     y = tools.bottom + t.m.card_gap;
     let system = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(["清除数据", "清除資料", "Wipe data"])).icon(RED, Icon::Wipe),
-        Row::new(l.pick(LOCK_SCREEN)).icon(SLATE, Icon::Lock),
-        Row::new(l.pick(ADVANCED)).icon(SLATE, Icon::More),
-        Row::new(l.pick(SETTINGS)).icon(SLATE, Icon::Gear),
+        Row::new(l.pick(LOCK_SCREEN)).icon(BLUE, Icon::ScreenLock),
+        Row::new(l.pick(ADVANCED)).icon(ORANGE, Icon::Advanced),
+        Row::new(l.pick(SETTINGS)).icon(PURPLE, Icon::General),
         Row::new(l.pick(REBOOT)).icon(ORANGE, Icon::Power),
     ]);
     out.extend(hits(&system.rows, &[
@@ -284,14 +284,14 @@ pub fn home(cx: &Ctx) -> Frame {
     let mut rows = Vec::new();
     let mut opens = Vec::new();
     if cx.state.offers(Screen::GorpUpdate) {
-        let row = Row::new(l.pick(GORP_UPDATE)).icon(BLUE, Icon::Update);
+        let row = Row::new(l.pick(GORP_UPDATE)).icon(BLUE, Icon::Google);
         rows.push(match gorp_value(cx) {
             Some(value) => row.trail(Trail::Value(value)),
             None => row,
         });
         opens.push(Action::Open(Screen::GorpUpdate));
     }
-    rows.push(Row::new(l.pick(ABOUT)).icon(PURPLE, Icon::Info));
+    rows.push(Row::new(l.pick(ABOUT)).icon(PURPLE, Icon::AboutPhone));
     opens.push(Action::Open(Screen::About));
     let about = widgets::list(&mut c, t, f, y, &rows);
     out.extend(hits(&about.rows, &opens));

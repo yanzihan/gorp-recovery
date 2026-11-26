@@ -23,7 +23,7 @@ const fn partition(name: &'static str, place: Text, screen: Screen) -> Entry {
 
 const HOME: Text = ["主页", "主頁", "Home"];
 const INSTALL: Text = ["安装", "安裝", "Install"];
-const ADVANCED: Text = ["高级", "進階", "Advanced"];
+const ADVANCED: Text = ["高级功能", "進階功能", "Advanced features"];
 const SETTINGS: Text = ["设置", "設定", "Settings"];
 const MOUNT: Text = ["挂载", "掛載", "Mount"];
 
@@ -63,7 +63,7 @@ pub const ENTRIES: &[Entry] = &[
     entry(["语言", "語言", "Language"], SETTINGS, Screen::Language, &["yuyan", "yy", "language", "fanti", "jianti", "english"]),
     entry(["时区", "時區", "Time zone"], SETTINGS, Screen::TimeZone, &["shiqu", "sq", "timezone"]),
     entry(["重启", "重新啟動", "Reboot"], HOME, Screen::Reboot, &["chongqi", "cq", "reboot", "fastboot", "bootloader", "edl", "guanji"]),
-    entry(["关于本机", "關於手機", "About phone"], SETTINGS, Screen::About, &["guanyubenji", "gybj", "about", "banben", "version"]),
+    entry(["关于手机", "關於手機", "About phone"], SETTINGS, Screen::About, &["guanyubenji", "gybj", "guanyushouji", "about", "banben", "version"]),
     entry(
         ["GORP 更新", "GORP 更新", "GORP update"],
         SETTINGS,
@@ -72,19 +72,19 @@ pub const ENTRIES: &[Entry] = &[
     ),
     entry(
         ["全部参数与信息", "全部規格與資訊", "All specs"],
-        ["设置 > 关于本机", "設定 > 關於手機", "Settings > About phone"],
+        ["设置 > 关于手机", "設定 > 關於手機", "Settings > About phone"],
         Screen::Specs,
         &["quanbucanshuyuxinxi", "qbcsyxx", "canshu", "specs"],
     ),
     entry(
         ["开源许可", "開放原始碼授權", "Open source licenses"],
-        ["设置 > 关于本机 > 全部参数与信息", "設定 > 關於手機 > 全部規格與資訊", "Settings > About phone > All specs"],
+        ["设置 > 关于手机 > 全部参数与信息", "設定 > 關於手機 > 全部規格與資訊", "Settings > About phone > All specs"],
         Screen::License,
         &["kaiyuanxuke", "kyxk", "license", "gpl"],
     ),
     entry(
         ["界面字体", "介面字型", "UI fonts"],
-        ["设置 > 关于本机 > 全部参数与信息", "設定 > 關於手機 > 全部規格與資訊", "Settings > About phone > All specs"],
+        ["设置 > 关于手机 > 全部参数与信息", "設定 > 關於手機 > 全部規格與資訊", "Settings > About phone > All specs"],
         Screen::FontLicense,
         &["jiemianziti", "jmzt", "ziti", "font", "misans", "kirkmono", "dengkuan"],
     ),
