@@ -390,7 +390,7 @@ const MARK_GAP_DP: f32 = 4.33;
 /// switch.
 const SPLIT_LINE_H: f32 = 24.0;
 const SPLIT_LINE_W: f32 = 1.0;
-const SPLIT_LINE_GAP: f32 = 8.0;
+const SPLIT_LINE_GAP: f32 = 12.0;
 
 /// Room around the data partition's lock, in dp: its block of ink needs
 /// more air around it than the stock bar's thin strokes do.
