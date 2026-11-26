@@ -645,12 +645,6 @@ const HEAD_DP: f32 = 203.0;
 /// How far past an end a page stretches, in dp: the stock settings list
 /// gives up 52 dp and no more, measured at its foot.
 const OVERSCROLL_DP: f32 = 52.0;
-/// The share of the screen a page stretches past an end: the stock pins
-/// the very edge, and the band of screen beside it takes all the give,
-/// its cards widening as the finger pulls — the last seventh of the
-/// screen at the foot, the first two fifths at the head.
-const STRETCH_FOOT: f32 = 1.0 / 7.0;
-const STRETCH_HEAD: f32 = 2.0 / 5.0;
 /// Blur, in dp, of a title faded out completely.
 const TITLE_BLUR_DP: f32 = 25.0 / 3.0;
 /// A search bar folding away: its icon and words fade out over the first
@@ -1169,10 +1163,6 @@ pub struct App {
     /// far it had come, easing home under no finger.
     edge_back: Option<Spring>,
 
-    /// How far the page is stretched past its end as the frame is drawn,
-    /// in pixels, its edge pinned: what the stock shows instead of moving
-    /// the whole page.
-    stretch: i32,
     /// How round the screen's corners are, in pixels.
     corners: f32,
     dirty: bool,
@@ -1249,7 +1239,6 @@ impl App {
             cols: 0,
             backdrop: None,
             edge_back: None,
-            stretch: 0,
             corners: 0.0,
             dirty: true,
             w,

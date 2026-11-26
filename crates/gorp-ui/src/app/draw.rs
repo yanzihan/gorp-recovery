@@ -293,10 +293,7 @@ impl App {
         self.render(f, info, if opening { 0 } else { self.w });
         let screen = self.screen();
         let scroll = self.top().1;
-        // Past an end the page itself stands where it stops: the give is
-        // taken by stretching its edge once it is drawn, as the stock does.
-        let offset = scroll.round();
-        self.stretch = self.overscroll(now).round() as i32;
+        let offset = (scroll + self.overscroll(now)).round();
         let caret_on = match self.frame.as_ref().is_some_and(|fr| fr.caret.is_some()) {
             true => self.caret_up(screen, now),
             false => {
@@ -436,18 +433,7 @@ impl App {
         }
         self.shown = Some(view);
 
-        // Past an end the page's edge stays pinned to the screen and the
-        // band beside it takes the give; the titles and the dock at the
-        // foot are laid on after, they being the screen's own.
-        if self.stretch != 0 {
-            let share = if self.stretch > 0 { STRETCH_FOOT } else { STRETCH_HEAD };
-            let band = (out.h as f32 * share).round() as u32;
-            out.stretch(self.stretch, band);
-        }
         self.put_pull_title(out, &t, (-offset).max(0.0));
-        if self.stretch != 0 {
-            self.put_dock(out, &t, &view);
-        }
 
         widgets::status_bar(out, &t, f, &self.bar(clock, info), t.pal.status);
         if let Some((text, _)) = &self.toast {
@@ -605,18 +591,15 @@ impl App {
             out.put(&p.canvas, top.round() as i32);
             shine(out, Group::Strip);
         }
-        if self.stretch == 0 {
-            // The page thins into its colour under the pill, as it does
-            // under the bar at the top; then the dock, see-through but for
-            // what it holds, is laid over it — putting it would black out
-            // the page showing through. A page stretched at its foot has
-            // it laid on after the stretch, it being the screen's own.
-            if let Some(d) = &frame.dock {
-                let top = out.h - d.canvas.h;
-                widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
-                out.lay(&d.canvas, 0, top as i32, 1.0);
-                shine(out, Group::Dock);
-            }
+        // The page thins into its colour under the pill, as it does under
+        // the bar at the top; then the dock, see-through but for what it
+        // holds, is laid over it — putting it would black out the page
+        // showing through.
+        if let Some(d) = &frame.dock {
+            let top = out.h - d.canvas.h;
+            widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
+            out.lay(&d.canvas, 0, top as i32, 1.0);
+            shine(out, Group::Dock);
         }
         if frame.back {
             let (_, chip, x, y) = self.chip.as_ref().expect("a page's `<` is drawn with it");
@@ -675,24 +658,6 @@ impl App {
         }
         let (_, _, pull_title) = self.titles.as_mut().expect("a page's titles are drawn with it");
         draw_faded(out, pull_title, 0.0, m.pull_title_cy - m.title_top, t.pal.text, risen, 0.0);
-    }
-
-    /// Lay the page's dock — the home page's pill, say — at the foot of
-    /// `out`: the page thins into its colour under it, as it does under
-    /// the bar at the top, and the dock, see-through but for what it
-    /// holds, goes over — putting it would black out the page showing
-    /// through.
-    fn put_dock(&mut self, out: &mut Canvas, t: &Theme, view: &View) {
-        let Some(frame) = self.frame.as_ref() else { return };
-        let Some(d) = &frame.dock else { return };
-        let top = out.h - d.canvas.h;
-        widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
-        out.lay(&d.canvas, 0, top as i32, 1.0);
-        if let Some((g, r, radius, tint)) = view.light
-            && g == Group::Dock
-        {
-            out.fill_round_rect(r.x, r.y, r.w, r.h, radius, tint);
-        }
     }
 
     /// Where a page sliding in over the page left, or the page left

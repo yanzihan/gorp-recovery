@@ -653,50 +653,6 @@ impl Canvas {
         self.data[dst..dst + len].copy_from_slice(&src.data[at..at + len]);
     }
 
-    /// Stretch the canvas's last `band` pixels over `d` more of it, its
-    /// edge staying where it is and the rows beside it growing; or, `d`
-    /// negative, its first `band` the same way up. What a list past its
-    /// end shows, as the stock stretches it: the edge is pinned to the
-    /// screen and the cards beside it take the give.
-    pub fn stretch(&mut self, d: i32, band: u32) {
-        assert!(self.whole(), "a canvas stretched is whole");
-        let (w, h) = (self.w as usize, self.h as usize);
-        if d == 0 || band == 0 || band as usize >= h {
-            return;
-        }
-        let row = w * 4;
-        let last = h - 1;
-        let d = d.clamp(-(last as i32), last as i32);
-        let band = band as usize;
-        let give = d.unsigned_abs() as usize;
-        // The row each row is taken from: rows past the band stand where
-        // the give moved them, and inside it they are stretched across
-        // the band and the give together.
-        let src = |y: usize| -> usize {
-            let inside = if d > 0 { y + band + give >= h } else { y < band + give };
-            if inside {
-                let u = if d > 0 { (h - y) as f32 / (band + give) as f32 } else { y as f32 / (band + give) as f32 };
-                let k = (u * band as f32).round() as usize;
-                if d > 0 { h - k } else { k }
-            } else if d > 0 {
-                y + give
-            } else {
-                y - give
-            }
-        };
-        // Every row is taken from below for a stretch at the foot, and
-        // from above for one at the top: the copy runs the way that no
-        // row is written over before it is taken.
-        let rows = (0..h).map(|i| if d > 0 { i } else { last - i });
-        for y in rows {
-            let s = src(y).min(last);
-            if s != y {
-                let (to, from) = (y * row, s * row);
-                self.data.copy_within(from..from + row, to);
-            }
-        }
-    }
-
     /// Each row as runs of clear, solid and partly covered pixels, for
     /// laying the canvas over something that keeps changing.
     pub fn runs(&self) -> Vec<Vec<Run>> {
@@ -1459,20 +1415,7 @@ mod tests {
         assert!(after > 0, "frosting keeps some of them: before {before}, after {after}");
     }
 
-    #[test]
-    fn a_stretch_pins_the_edge_and_grows_the_band_beside_it() {
-        let mut c = graded(10);
-        // The last three rows take up two more, the edge standing.
-        c.stretch(2, 3);
-        assert_eq!(greys(&c), [2, 3, 4, 5, 6, 7, 8, 8, 9, 9], "rows above the band move up whole, the band stretched across the edge");
-    }
 
-    #[test]
-    fn a_stretch_at_the_head_pins_the_other_edge_the_same_way() {
-        let mut c = graded(10);
-        c.stretch(-2, 3);
-        assert_eq!(greys(&c), [0, 1, 1, 2, 2, 3, 4, 5, 6, 7], "the band stretched, the rows below moved down whole");
-    }
 
     #[test]
     fn softening_spreads_a_speck_no_further_than_its_reach() {

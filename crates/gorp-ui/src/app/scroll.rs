@@ -281,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_past_its_end_stretches_its_foot_and_pins_its_edge() {
+    fn a_page_pulled_past_its_end_gives_a_little_and_keeps_its_parts() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);
         let mut c = Canvas::new(W, H);
@@ -291,30 +291,28 @@ mod tests {
         scroll_to(&mut app, &f, end, 1000);
         app.compose(&mut c, &f, &i, "12:00", 1200);
         let rest = shot(&c);
-        // A finger pulls it up past its end.
+        // A finger pulls it up past its end: the page gives as much as the
+        // stock list does and no more, every part of it moving together —
+        // nothing is stretched out of shape.
         let x = app.theme().m.margin / 2.0;
         app.touch(Touch::Down(x, 2400.0), &f, 1400);
         app.touch(Touch::Move(x, 1800.0), &f, 1500);
         let give = app.overscroll(1500);
-        assert!(give > 10.0, "past the end: {give}");
+        assert!(give > 10.0 && give <= app.theme().m.dp(OVERSCROLL_DP) + 0.5, "past the end, within the stock's give: {give}");
         app.compose(&mut c, &f, &i, "12:00", 1600);
         let pulled = shot(&c);
-        // The page's own edge stands where it stood, the band beside it
-        // taking the give, as the stock's stretch does.
-        for x in [8.0, W as f32 / 2.0, W as f32 - 8.0] {
-            assert_eq!(grey_at(&pulled, x, H as f32 - 1.0), grey_at(&rest, x, H as f32 - 1.0), "the edge at {x} stands");
+        // The page moved up whole by the give and no more: row for row,
+        // what stands at a height in the pulled frame stood that many
+        // pixels lower at rest — nothing of it was stretched.
+        let d = (app.overscroll(1600)).round() as i64;
+        assert!(d > 1, "the page moved: {d}");
+        for y in (600..1800).step_by(16) {
+            for x in (0..W).step_by(24) {
+                let now = grey_at(&pulled, x as f32, y as f32) as i32;
+                let was = grey_at(&rest, x as f32, (y as i64 + d) as f32) as i32;
+                assert!((now - was).abs() <= 2, "row {y} at {x}: {now}, not {was} (moved {d})");
+            }
         }
-        // The dock at the foot is the screen's own: it does not stretch.
-        let m = app.theme().m;
-        let pill_y = H as f32 - m.dp(36.0);
-        for x in [W as f32 / 2.0 - 100.0, W as f32 / 2.0, W as f32 / 2.0 + 100.0] {
-            assert_eq!(grey_at(&pulled, x, pill_y), grey_at(&rest, x, pill_y), "the pill at {x} stands");
-        }
-        // The page itself gave, though: the band beside the edge is not
-        // what it was.
-        let band = (H as f32 * STRETCH_FOOT).round() as u32;
-        let moved: usize = (H - band..H).map(|y| (0..W).step_by(8).filter(|&x| grey_at(&pulled, x as f32, y as f32) != grey_at(&rest, x as f32, y as f32)).count()).sum();
-        assert!(moved > 100, "the band took the give: {moved} pixels changed");
     }
 
     #[test]
