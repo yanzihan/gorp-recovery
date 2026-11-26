@@ -432,7 +432,7 @@ impl App {
                     self.edge_under = Some(under);
                 }
                 let under = self.edge_under.as_ref().expect("the page below is kept");
-                out.slide(&page, under, at.round() as i32, shift, BEHIND_DIM, t.m.dp(EDGE_CORNER_DP));
+                out.slide(&page, under, at.round() as i32, shift, BEHIND_DIM, self.corners);
                 self.layer = Some((view, page));
             }
             (None, None) => {

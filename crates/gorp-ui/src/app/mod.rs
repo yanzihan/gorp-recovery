@@ -664,10 +664,9 @@ const FOLD_PERIOD: f32 = 0.354;
 /// How far, in dp, a swipe from an edge has to come in to go back.
 const BACK_SWIPE_DP: f32 = 56.0;
 /// Swiping back from an edge, the page slides with the finger over the
-/// page below, its corners this round; let go past the threshold the slide
-/// carries on off the screen. The page below is softened and dimmed as the
-/// stock leaves it, blurred this much.
-const EDGE_CORNER_DP: f32 = 28.0;
+/// page below — its own corners square, only the screen's rounded — and
+/// let go past the threshold the slide carries on off the screen. The page
+/// below is softened and dimmed as the stock leaves it, blurred this much.
 const EDGE_BLUR_DP: f32 = 5.0;
 
 /// A page let go short of going back eases home on a spring of this
