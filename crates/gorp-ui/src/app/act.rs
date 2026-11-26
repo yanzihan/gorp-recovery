@@ -30,6 +30,16 @@ impl App {
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
         let l = self.state.lang;
         match action {
+            // The date and the time are set in the sheets the stock page
+            // raises over itself, not on pages of their own.
+            Action::Open(Screen::SetDate) => {
+                let (y, mo, d, _, _) = self.state.clock_parts;
+                self.open_sheet(sheet::Sheet::Date { y, mo, d });
+            }
+            Action::Open(Screen::SetTime) => {
+                let (_, _, _, h, mi) = self.state.clock_parts;
+                self.open_sheet(sheet::Sheet::Time { h, mi, pos: [h as f32, mi as f32], drag: None });
+            }
             Action::Open(s) => {
                 if s == Screen::Search && self.screen() == Screen::Home {
                     // The bar moves up from where it stands unfolded: a

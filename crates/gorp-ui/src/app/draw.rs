@@ -446,6 +446,7 @@ impl App {
             out.stretch(self.stretch, out.h);
         }
         self.put_pull_title(out, &t, (-offset).max(0.0));
+        self.compose_sheet(out, &t, f);
         if self.stretch != 0 {
             self.put_dock(out, &t, &view);
         }

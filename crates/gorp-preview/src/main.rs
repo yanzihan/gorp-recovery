@@ -145,6 +145,35 @@ fn main() -> Result<()> {
             let probes = args.get(3).ok_or_else(|| anyhow!("--match needs a probe file"))?;
             return matcher::run(&fonts, Path::new(probes));
         }
+        // The sheets the date and time page raises: the calendar and the
+        // wheels, over the page they are raised from.
+        Some("--sheet") => {
+            for (code, name) in [("p3q", "p3q")] {
+                let cfg = DeviceConfig::load(root.join(format!("devices/{code}.toml")))?;
+                let (w, h) = (cfg.display.width, cfg.display.height);
+                let ppd = cfg.display.density as f32 / 160.0;
+                let mut info = p3q(&cfg);
+                info.panel = Some((w, h));
+                for (what, calendar) in [("date", true), ("time", false)] {
+                    let mut app = App::new(Screen::DateTime, w, h, ppd);
+                    app.state.lang = lang;
+                    app.state.data = Data::Open;
+                    app.state.auto_time = false;
+                    app.state.now = "06:28".into();
+                    app.state.date = "2026年11月27日".into();
+                    app.state.clock_parts = (2026, 11, 27, 6, 28);
+                    app.frame(&fonts, &info);
+                    app.tick(0);
+                    if calendar { app.show_date_sheet() } else { app.show_time_sheet() }
+                    let mut c = Canvas::new(w, h);
+                    app.compose(&mut c, &fonts, &info, CLOCK, 400);
+                    let path = out.join(format!("sheet-{what}-{name}.png"));
+                    write_png(&path, &c)?;
+                    println!("wrote {}", path.display());
+                }
+            }
+            return Ok(());
+        }
         // The About page's field with the version under the wordmark.
         Some("--about-hero") => {
             let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
@@ -1051,8 +1080,16 @@ fn main() -> Result<()> {
             app.state.clock_parts = (2026, 11, 27, 5, 12);
             app.state.auto_time = false;
         }),
-        ("56-set-date-light", Screen::SetDate, false, &|app| app.state.clock_parts = (2026, 11, 27, 5, 12)),
-        ("56-set-time-light", Screen::SetTime, false, &|app| app.state.clock_parts = (2026, 11, 27, 5, 12)),
+        ("56-date-sheet", Screen::DateTime, false, &|app| {
+            app.state.clock_parts = (2026, 11, 27, 5, 12);
+            app.state.auto_time = false;
+            app.show_date_sheet();
+        }),
+        ("56-time-sheet", Screen::DateTime, false, &|app| {
+            app.state.clock_parts = (2026, 11, 27, 5, 12);
+            app.state.auto_time = false;
+            app.show_time_sheet();
+        }),
         ("56-date-time-dark-over-twelve", Screen::DateTime, true, &|app| {
             app.state.now = "11:05".into();
             app.state.hour24 = false;

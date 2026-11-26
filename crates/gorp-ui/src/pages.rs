@@ -167,11 +167,6 @@ const DATE_TIME: Text = ["日期和时间", "日期與時間", "Date and time"];
 const AUTO_DATE_TIME: Text = ["自动日期和时间", "自動日期與時間", "Automatic date and time"];
 const SET_DATE: Text = ["设置日期", "設定日期", "Set date"];
 const SET_TIME: Text = ["设置时间", "設定時間", "Set time"];
-const YEAR: Text = ["年", "年", "Year"];
-const MONTH: Text = ["月", "月", "Month"];
-const DAY: Text = ["日", "日", "Day"];
-const HOUR: Text = ["时", "時", "Hour"];
-const MINUTE: Text = ["分", "分", "Minute"];
 /// The years the date page offers, the first and the last.
 const YEARS: std::ops::RangeInclusive<i32> = 2024..=2035;
 const SET_TIME_ZONE: Text = ["选择时区", "選擇時區", "Select time zone"];

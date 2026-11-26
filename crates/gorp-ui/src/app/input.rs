@@ -76,6 +76,12 @@ impl App {
             self.drag = Drag::Waking;
             return Vec::new();
         }
+        // A sheet raised over the page takes every finger, and the page
+        // under it none.
+        if self.sheet.is_some() {
+            let t = self.theme();
+            return self.sheet_touch(ev, &t);
+        }
         // A finger on the glass puts the keys' light out, whatever a key
         // held down was doing comes to nothing, and a page sliding comes to
         // rest.

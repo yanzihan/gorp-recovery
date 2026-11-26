@@ -504,7 +504,7 @@ fn local(unix: i64, zone: usize) -> DateTime {
 /// (year, month, day, hour, minute), as the date and time pages set them.
 pub fn civil(unix: i64, zone: usize) -> (i32, i8, i8, i8, i8) {
     let t = local(unix, zone);
-    (t.year().into(), t.month().into(), t.day().into(), t.hour().into(), t.minute().into())
+    (t.year().into(), t.month(), t.day(), t.hour(), t.minute())
 }
 
 /// The Unix second a date and time stand at in the zone at `zone`: what

@@ -49,6 +49,7 @@ mod prefs;
 mod reboot;
 mod relabel;
 mod scroll;
+mod sheet;
 mod gorp;
 mod state;
 mod terminal;
@@ -1195,6 +1196,9 @@ pub struct App {
     /// in pixels, its end pinned: a hair, as the stock's own is.
     stretch: i32,
 
+    /// The sheet raised over the page: the calendar or the time's wheels.
+    sheet: Option<sheet::Sheet>,
+
     /// How round the screen's corners are, in pixels.
     corners: f32,
     dirty: bool,
@@ -1272,6 +1276,7 @@ impl App {
             backdrop: None,
             edge_back: None,
             stretch: 0,
+            sheet: None,
             corners: 0.0,
             dirty: true,
             w,
