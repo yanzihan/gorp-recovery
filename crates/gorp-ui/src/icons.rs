@@ -88,6 +88,9 @@ pub enum Icon {
     /// A dot over a stem, as One UI 9's about phone draws it:
     /// `ic_about_phone_info`, 20 dp.
     AboutPhone,
+    /// A shield, as One UI 9's security and privacy draw it:
+    /// `ic_device_protection_shield`, 18 dp.
+    Security,
 }
 
 /// The stock icons' box: every outline here is laid out in it.
@@ -108,7 +111,7 @@ fn glyph_share(icon: Icon) -> f32 {
     match icon {
         Icon::Wlan => WLAN_SHARE,
         Icon::ScreenLock | Icon::AboutPhone => 20.0 / 26.0,
-        Icon::Advanced | Icon::General | Icon::Google => 18.0 / 26.0,
+        Icon::Advanced | Icon::General | Icon::Google | Icon::Security => 18.0 / 26.0,
         _ => GLYPH_SHARE,
     }
 }
@@ -417,45 +420,52 @@ const GOOGLE: &[Part] = &[
     add(Shape::Fill("M9.147,4.784C10.422,4.784 11.266,5.341 11.765,5.812L11.869,5.899L13.988,3.844L13.868,3.739C12.575,2.519 10.939,1.875 9.147,1.875C5.253,1.875 2.101,5.063 2.101,9.001C2.101,12.937 5.27,16.125 9.147,16.125C13.127,16.125 15.901,13.25 15.901,9.157C15.901,8.791 15.884,8.46 15.814,8.094L15.797,7.972H8.992V10.672H12.799C12.524,11.7 11.507,13.216 9.147,13.216C6.89,13.216 5.046,11.317 5.046,9C5.046,6.683 6.89,4.784 9.147,4.784Z")),
 ];
 
+/// One UI 9's Security glyph: the outline of its own 18 dp drawable, verbatim.
+const SECURITY: &[Part] = &[
+    add(Shape::Fill("M11.941,14.07C13.633,12.631 14.491,10.896 14.491,8.911V4.762C14.493,4.402 14.226,4.123 13.96,4.077C12.469,3.85 10.782,2.971 9.479,2.357C9.175,2.214 8.821,2.214 8.516,2.357C7.213,2.97 5.527,3.85 4.036,4.077C3.603,4.143 3.5,4.428 3.504,4.762V8.911C3.504,10.896 4.363,12.631 6.054,14.07C7.044,14.911 8.099,15.445 8.708,15.693C8.894,15.769 9.101,15.769 9.288,15.693C9.896,15.445 10.953,14.911 11.941,14.07Z")),
+];
+
 /// One UI 9's AboutPhone glyph: the outline of its own 20 dp drawable, verbatim.
 const ABOUT_PHONE: &[Part] = &[
     add(Shape::EvenOdd("M11.25,4.583C11.25,5.274 10.69,5.833 10,5.833C9.31,5.833 8.75,5.274 8.75,4.583C8.75,3.893 9.31,3.333 10,3.333C10.69,3.333 11.25,3.893 11.25,4.583ZM11.332,8.333C11.332,7.827 10.922,7.417 10.415,7.417H8.749C8.242,7.417 7.832,7.827 7.832,8.333L7.837,8.433C7.887,8.893 8.276,9.25 8.749,9.25H9.498L9.499,15.833C9.499,16.34 9.909,16.75 10.415,16.75C10.922,16.75 11.332,16.34 11.332,15.833V8.333Z")),
 ];
 
-/// What `icon`'s glyph is drawn from, and at what share of its size.
-fn outline(icon: Icon) -> (&'static [Part], f32) {
+/// What `icon`'s glyph is drawn from: the box its parts are laid out in —
+/// the stock box every glyph here but the stock drawables' own uses, and
+/// each of those the box its drawable declares — and what share of that
+/// box it fills, the folder standing a little larger than its drawable's.
+fn outline(icon: Icon) -> (&'static [Part], f32, f32) {
     match icon {
-        Icon::Install => (INSTALL, 1.0),
-        Icon::Backup => (BACKUP, 1.0),
-        Icon::Restore => (RESTORE, 1.0),
-        Icon::Info => (INFO, 1.0),
-        Icon::Update => (UPDATE, 1.0),
-        Icon::Mount => (MOUNT, 1.0),
-        Icon::Wipe => (WIPE, 1.0),
-        Icon::Gear => (GEAR, 1.0),
-        Icon::Power => (POWER, 1.0),
-        Icon::Globe => (GLOBE, 1.0),
-        Icon::Clock => (CLOCK, 1.0),
-        Icon::Terminal => (TERMINAL, 1.0),
-        Icon::Usb => (USB, 1.0),
-        Icon::UsbDrive => (USB_DRIVE, 1.0),
-        Icon::Layers => (LAYERS, 1.0),
-        Icon::Phone => (PHONE, 1.0),
-        Icon::Lock => (LOCK, 1.0),
-        Icon::Unlock => (UNLOCK, 1.0),
-        Icon::More => (MORE, 1.0),
-        Icon::Folder => (FOLDER, FOLDER_SCALE),
-        Icon::Log => (LOG, 1.0),
-        Icon::Shield => (SHIELD, 1.0),
-        Icon::Wlan => (WLAN, 1.0),
-        Icon::Battery => (BATTERY, 1.0),
-        // These draw their paths in the box their own drawables declare, 20
-        // or 18 dp, so each is scaled to keep the size its drawable has.
-        Icon::ScreenLock => (SCREEN_LOCK, BOX / 20.0),
-        Icon::Advanced => (ADVANCED_ICON, BOX / 18.0),
-        Icon::General => (GENERAL, BOX / 18.0),
-        Icon::Google => (GOOGLE, BOX / 18.0),
-        Icon::AboutPhone => (ABOUT_PHONE, BOX / 20.0),
+        Icon::Install => (INSTALL, BOX, 1.0),
+        Icon::Backup => (BACKUP, BOX, 1.0),
+        Icon::Restore => (RESTORE, BOX, 1.0),
+        Icon::Info => (INFO, BOX, 1.0),
+        Icon::Update => (UPDATE, BOX, 1.0),
+        Icon::Mount => (MOUNT, BOX, 1.0),
+        Icon::Wipe => (WIPE, BOX, 1.0),
+        Icon::Gear => (GEAR, BOX, 1.0),
+        Icon::Power => (POWER, BOX, 1.0),
+        Icon::Globe => (GLOBE, BOX, 1.0),
+        Icon::Clock => (CLOCK, BOX, 1.0),
+        Icon::Terminal => (TERMINAL, BOX, 1.0),
+        Icon::Usb => (USB, BOX, 1.0),
+        Icon::UsbDrive => (USB_DRIVE, BOX, 1.0),
+        Icon::Layers => (LAYERS, BOX, 1.0),
+        Icon::Phone => (PHONE, BOX, 1.0),
+        Icon::Lock => (LOCK, BOX, 1.0),
+        Icon::Unlock => (UNLOCK, BOX, 1.0),
+        Icon::More => (MORE, BOX, 1.0),
+        Icon::Folder => (FOLDER, BOX, FOLDER_SCALE),
+        Icon::Log => (LOG, BOX, 1.0),
+        Icon::Shield => (SHIELD, BOX, 1.0),
+        Icon::Wlan => (WLAN, BOX, 1.0),
+        Icon::Battery => (BATTERY, BOX, 1.0),
+        Icon::ScreenLock => (SCREEN_LOCK, 20.0, 1.0),
+        Icon::Advanced => (ADVANCED_ICON, 18.0, 1.0),
+        Icon::General => (GENERAL, 18.0, 1.0),
+        Icon::Google => (GOOGLE, 18.0, 1.0),
+        Icon::AboutPhone => (ABOUT_PHONE, 20.0, 1.0),
+        Icon::Security => (SECURITY, 18.0, 1.0),
     }
 }
 
@@ -614,21 +624,21 @@ fn coverage(icon: Icon, size: f32) -> Arc<Coverage> {
     if let Some(cover) = found {
         return cover;
     }
-    let (parts, scale) = outline(icon);
-    let cover = Arc::new(rasterize(parts, scale, size));
+    let (parts, view, scale) = outline(icon);
+    let cover = Arc::new(rasterize(parts, view, scale, size));
     DRAWN.lock().expect("no one panics holding the drawings").push(Made { icon, size, cover: cover.clone() });
     cover
 }
 
-/// What `parts` cover of a box `size` across, at `scale` of their size
-/// about the middle of the box they are laid out in. They are drawn
+/// What `parts` cover of a box `size` across, laid out in their own box
+/// `view` across about the middle. They are drawn
 /// together, so that what one part cuts out of another shows what lies
 /// under the whole.
-fn rasterize(parts: &[Part], scale: f32, size: f32) -> Coverage {
+fn rasterize(parts: &[Part], view: f32, scale: f32, size: f32) -> Coverage {
     let side = size.ceil() as u32;
     let mut art = Pixmap::new(side, side).expect("a glyph's box holds pixels");
-    let k = size / BOX * scale;
-    let at = Transform::from_translate(size / 2.0, size / 2.0).pre_scale(k, k).pre_translate(-BOX / 2.0, -BOX / 2.0);
+    let k = size / view * scale;
+    let at = Transform::from_translate(size / 2.0, size / 2.0).pre_scale(k, k).pre_translate(-view / 2.0, -view / 2.0);
     for part in parts {
         let mut paint = Paint::default();
         paint.set_color(Color::WHITE);
