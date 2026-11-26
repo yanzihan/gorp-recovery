@@ -32,6 +32,7 @@ impl App {
     pub(super) fn settle_head(&mut self, now: u64, dir: f32) {
         let at = self.top().1;
         let head = self.head_max();
+        self.head_snap = Some((at, head, dir));
         let bar = dir > 0.0 || (dir == 0.0 && -at < head / 2.0);
         let target = if bar { 0.0 } else { -head };
         if target != at {
@@ -210,6 +211,30 @@ mod tests {
         app.touch(Touch::Down(x, 2000.0), &f, 16000);
         app.touch(Touch::Move(x, 2000.0 - head), &f, 16100);
         assert_eq!(app.top().1, 0.0, "the page closes over its title again");
+    }
+
+    #[test]
+    fn a_drag_that_pulled_the_title_open_and_turned_back_up_goes_home() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Settings, W, H, PPD);
+        app.frame(&f, &i);
+        let head = app.head_max();
+        let x = app.theme().m.margin / 2.0;
+        // One drag: down most of the way, then back up most of that, then
+        // the finger lifts still going up. Read by its net movement alone
+        // the drag went down; the lift was going up, and that is what the
+        // page follows — the title goes back to the bar.
+        app.touch(Touch::Down(x, 2000.0), &f, 0);
+        for k in 1..=8u64 {
+            app.touch(Touch::Move(x, 2000.0 + head * 0.8 / 8.0 * k as f32), &f, 16 * k);
+        }
+        for k in 1..=8u64 {
+            app.touch(Touch::Move(x, 2000.0 + head * 0.8 - head * 0.6 / 8.0 * k as f32), &f, 128 + 16 * k);
+        }
+        assert!(app.top().1 < 0.0 && app.top().1 > -head, "the page is part way in the title's room");
+        app.touch(Touch::Up, &f, 256);
+        app.tick(3000);
+        assert_eq!(app.top().1, 0.0, "the title lands back in the bar");
     }
 
     #[test]

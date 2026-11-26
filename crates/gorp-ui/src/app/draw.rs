@@ -639,12 +639,14 @@ impl App {
         if frame.back || frame.button.is_some() {
             shine(out, Group::Fixed);
         }
-        self.put_bar_title(out, t, pulled, risen);
+        self.put_bar_title(out, t, risen);
     }
 
-    /// start, as the stock display page does. It is drawn with the page, so
-    /// a page shrunk or stretched carries its name with it.
-    fn put_bar_title(&mut self, out: &mut Canvas, t: &Theme, pulled: f32, risen: f32) {
+    /// start, as the stock display page does. It stands in the bar where it
+    /// always stands and only fades, as the stock's does: pulled down, the
+    /// page takes its content away under it while the large title comes in,
+    /// and the name does not ride down with them.
+    fn put_bar_title(&mut self, out: &mut Canvas, t: &Theme, risen: f32) {
         let Some(frame) = self.frame.as_ref() else { return };
         if !(frame.header || frame.hero.is_some()) {
             return;
@@ -652,7 +654,7 @@ impl App {
         let m = &t.m;
         let dx = if self.screen() == Screen::Home { m.title_x - m.head_title_x } else { 0.0 };
         let (_, named, _) = self.titles.as_mut().expect("a page's titles are drawn with it");
-        draw_faded(out, named, dx, pulled, t.pal.text, 1.0 - risen, 0.0);
+        draw_faded(out, named, dx, 0.0, t.pal.text, 1.0 - risen, 0.0);
     }
 
     /// The large name a pull over the top brings in, held where the stock

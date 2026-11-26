@@ -2098,7 +2098,12 @@ impl Pages<'_> {
                 }
                 Incoming::Input(Event::Touch(t, at)) => {
                     let lifted = matches!(t, gorp_ui::app::Touch::Up);
+                    let before = self.app.offset();
                     let effects = self.app.touch(t, &self.fonts, at);
+                    let _ = gorp_sys::kmsg(&format!("touch {t:?} at {at}: {before} -> {}", self.app.offset()));
+                    if let Some((at, head, dir)) = self.app.take_head_snap() {
+                        let _ = gorp_sys::kmsg(&format!("head snap: page at {at}, room {head}, moved {dir}"));
+                    }
                     // A tap that did something taps the motor too, as the
                     // phone's own system does; one the pages tap for
                     // themselves is left to them.

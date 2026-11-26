@@ -643,9 +643,11 @@ const PULL_TITLE_ROOM_DP: f32 = 60.0;
 const HEAD_DP: f32 = 203.0;
 
 /// How long the large title's room takes to take the page the rest of the
-/// way in or out on its own, in seconds: the stock's bar slides home after
-/// a release that barely moved the page.
-const HEAD_SNAP_PERIOD: f32 = 0.35;
+/// way in or out on its own, in seconds: the stock's bar snaps home within
+/// a sixth of a second — off the editor's own video of a One UI 9 settings
+/// page, the centred title's ink coming in over four frames of thirty a
+/// second, and its room opening in the same.
+const HEAD_SNAP_PERIOD: f32 = 0.16;
 
 /// How far past an end a page gives, in dp: the stock's list keeps its
 /// foot pinned and the page above it stretches — its last row standing
@@ -1171,6 +1173,10 @@ pub struct App {
     /// How far the page is stretched past its end as the frame is drawn,
     /// in pixels, its end pinned: a hair, as the stock's own is.
     stretch: i32,
+    /// The last snap a release in the large title's range set off: where
+    /// the page stood, how much room it had, and which way it was moved —
+    /// for the shell to log while this is being worked out.
+    head_snap: Option<(f32, f32, f32)>,
 
     /// How round the screen's corners are, in pixels.
     corners: f32,
@@ -1249,6 +1255,7 @@ impl App {
             backdrop: None,
             edge_back: None,
             stretch: 0,
+            head_snap: None,
             corners: 0.0,
             dirty: true,
             w,
@@ -1273,6 +1280,18 @@ impl App {
 
     pub fn screen(&self) -> Screen {
         self.top().0
+    }
+
+    /// The last snap a release in the large title's range set off, taken
+    /// for the shell to log it.
+    pub fn take_head_snap(&mut self) -> Option<(f32, f32, f32)> {
+        self.head_snap.take()
+    }
+
+    /// Where the page under a finger stands, in pixels from its top: for
+    /// the shell to tell what a gesture did to it.
+    pub fn offset(&self) -> f32 {
+        self.top().1
     }
 
     fn top(&self) -> &(Screen, f32, Focus) {
