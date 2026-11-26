@@ -38,7 +38,8 @@ impl App {
             }
             Action::Open(Screen::SetTime) => {
                 let (_, _, _, h, mi) = self.state.clock_parts;
-                self.open_sheet(sheet::Sheet::Time { h, mi, pos: [h as f32, mi as f32], drag: None });
+                let sheet = self.time_sheet(h, mi);
+                self.open_sheet(sheet);
             }
             Action::Open(s) => {
                 if s == Screen::Search && self.screen() == Screen::Home {

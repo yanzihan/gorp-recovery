@@ -109,6 +109,33 @@ const COLON_PX_DP: f32 = 32.1;
 /// Where the colon's dots fall about a row's middle.
 const COLON_DY_DP: f32 = -2.8;
 
+/// How many hours the hour wheel holds: the day's whole 24, or the 12 the
+/// twelve-hour clock shows.
+fn hour_count(hour24: bool) -> i32 {
+    if hour24 { 24 } else { 12 }
+}
+
+/// The hour the wheel index `at` stands for. On the twelve-hour clock the
+/// half of the day `h` is in is kept, so the wheel turns the hands without
+/// moving the day.
+fn hour_at(at: i32, hour24: bool, h: i8) -> i8 {
+    if hour24 {
+        at.rem_euclid(24) as i8
+    } else {
+        let shown = at.rem_euclid(12) + 1;
+        (shown % 12 + if h >= 12 { 12 } else { 0 }) as i8
+    }
+}
+
+/// The index the hour wheel stands at to show `h`.
+fn hour_index(h: i8, hour24: bool) -> f32 {
+    if hour24 {
+        h as f32
+    } else {
+        (if h % 12 == 0 { 12 } else { h % 12 }) as f32 - 1.0
+    }
+}
+
 /// A wheel's three rows: each one's value, and how many rows it stands
 /// from the chosen one. Values run round, as a wheel's do.
 fn rows_round(at: f32, count: i32) -> [(i32, i32); 3] {
@@ -136,7 +163,13 @@ impl App {
     /// Raise the wheels over the page shown, for the preview's sake.
     pub fn show_time_sheet(&mut self) {
         let (_, _, _, h, mi) = self.state.clock_parts;
-        self.open_sheet(Sheet::Time { h, mi, pos: [h as f32, mi as f32], drag: None });
+        self.open_sheet(self.time_sheet(h, mi));
+    }
+
+    /// The two wheels, standing at the time given, the hours where the
+    /// clock in use shows them.
+    pub(super) fn time_sheet(&self, h: i8, mi: i8) -> Sheet {
+        Sheet::Time { h, mi, pos: [hour_index(h, self.state.hour24), mi as f32], drag: None }
     }
 
     /// The three wheels, standing at the date given.
@@ -257,8 +290,11 @@ impl App {
                 out.text_vc(&f.page, l.pick(["设置时间", "設定時間", "Set time"]), left, cy, m.dp(TITLE_PX_DP), t.pal.text, None);
                 let mid = self.wheel_mid(t, false);
                 let px = m.dp(WHEEL_PX_DP);
-                for (x, at, count) in [(HOUR_X_DP, pos[0], 24), (MINUTE_X_DP, pos[1], 60)] {
-                    let words = rows_round(at, count).map(|(value, k)| (Some(format!("{value:02}")), k));
+                // The hours run as far as the clock in use shows them: the
+                // day's 24, or the 12 of the twelve-hour clock.
+                let hours = hour_count(self.state.hour24);
+                for (x, at, count, first) in [(HOUR_X_DP, pos[0], hours, if hours == 12 { 1 } else { 0 }), (MINUTE_X_DP, pos[1], 60, 0)] {
+                    let words = rows_round(at, count).map(|(value, k)| (Some(format!("{:02}", value + first)), k));
                     wheel(out, t, f, card.x + m.dp(x), mid, px, words);
                 }
                 out.text_center(&f.label, ":", card.x + card.w / 2.0, mid + m.dp(COLON_DY_DP), m.dp(COLON_PX_DP), t.pal.text);
@@ -366,8 +402,8 @@ impl App {
                 }
                 match sheet {
                     Sheet::Date { y: year, mo, d } => {
-                        self.touch_calendar(t, x, y, year, mo, d);
-                        Vec::new()
+                        let changed = self.touch_calendar(t, x, y, year, mo, d);
+                        self.motor(changed)
                     }
                     Sheet::DateWheels { y: year, mo, d, .. } => {
                         if self.heading_hit(t, x, y) {
@@ -389,7 +425,7 @@ impl App {
                     // Each row the wheel comes to taps the motor, so a
                     // finger knows where it has got to.
                     let moved = self.turn_wheel(which, start - (y - from) / row);
-                    self.row_tick(moved)
+                    self.motor(moved)
                 } else {
                     Vec::new()
                 }
@@ -399,7 +435,7 @@ impl App {
                     // Let go, a wheel comes to rest on the row nearest.
                     let moved = self.turn_wheel(which, self.wheel_pos()[which].round());
                     self.release_wheel();
-                    self.row_tick(moved)
+                    self.motor(moved)
                 } else {
                     Vec::new()
                 }
@@ -407,10 +443,11 @@ impl App {
         }
     }
 
-    /// The motor's tap for a wheel come to a row, when touch vibration is
-    /// on: the wheels answer row by row as the stock's do.
-    fn row_tick(&self, moved: bool) -> Vec<Effect> {
-        if moved && self.state.vibrate {
+    /// The motor's tap for a sheet's answer that changed something, when
+    /// touch vibration is on: its wheels answer row by row, and its calendar
+    /// day by day, as the stock's do.
+    fn motor(&self, changed: bool) -> Vec<Effect> {
+        if changed && self.state.vibrate {
             vec![Effect::Haptic]
         } else {
             Vec::new()
@@ -418,8 +455,9 @@ impl App {
     }
 
     /// A tap while the calendar stands: the arrows step the month, the
-    /// heading turns it into the wheels, and a cell chooses its day.
-    fn touch_calendar(&mut self, t: &Theme, x: f32, y: f32, year: i32, mo: i8, d: i8) {
+    /// heading turns it into the wheels, and a cell chooses its day. Gives
+    /// whether it changed the day shown, for the motor to tap.
+    fn touch_calendar(&mut self, t: &Theme, x: f32, y: f32, year: i32, mo: i8, d: i8) -> bool {
         let m = &t.m;
         let (cy, left, right) = self.month_row(t);
         let reach = m.dp(24.0);
@@ -442,14 +480,14 @@ impl App {
             let d = d.min(days_in(year, mo));
             self.sheet = Some(Sheet::Date { y: year, mo, d });
             self.dirty = true;
-            return;
+            return true;
         }
         // A finger on the month, or on the arrow after it, turns the
         // calendar into the three wheels.
         if self.heading_hit(t, x, y) {
             self.sheet = Some(self.date_wheels(year, mo, d));
             self.dirty = true;
-            return;
+            return false;
         }
         let (first, week, pitch, row) = self.grid(t);
         let (col, line) = (((x - first) / pitch).round(), ((y - week) / row).round());
@@ -457,7 +495,9 @@ impl App {
             let (yy, mm, dd) = cell_date(year, mo, line as i32 * 7 + col as i32);
             self.sheet = Some(Sheet::Date { y: yy, mo: mm, d: dd });
             self.dirty = true;
+            return (yy, mm, dd) != (year, mo, d);
         }
+        false
     }
 
     /// Whether a finger stands on the sheet's heading, which turns the
@@ -491,7 +531,7 @@ impl App {
         let at = self.wheel_pos()[which].round() + ((y - mid) / row).round();
         let moved = self.turn_wheel(which, at);
         self.hold_wheel(which, y, at);
-        self.row_tick(moved)
+        self.motor(moved)
     }
 
     /// Keep hold of wheel `which` from `y` on, standing where it was turned.
@@ -533,14 +573,17 @@ impl App {
                 pos[0] = (year - YEAR_FROM) as f32;
                 let mo = (pos[1].round() as i32).rem_euclid(12) as i8 + 1;
                 pos[1] = pos[1].round().rem_euclid(12.0);
+                // The day wheel runs round its month's days, as the stock's
+                // does; a day the month it turns to does not hold falls back
+                // to that month's last.
                 let last = days_in(year, mo) as f32;
-                pos[2] = pos[2].clamp(0.0, last - 1.0);
+                pos[2] = if which == 2 { pos[2].rem_euclid(last) } else { pos[2].clamp(0.0, last - 1.0) };
                 let d = pos[2].round() as i8 + 1;
                 Some(Sheet::DateWheels { y: year, mo, d, pos, drag })
             }
-            Some(Sheet::Time { mut pos, drag, .. }) => {
+            Some(Sheet::Time { h: was, mi: _, mut pos, drag }) => {
                 pos[which] = at;
-                let h = (pos[0].round() as i32).rem_euclid(24) as i8;
+                let h = hour_at(pos[0].round() as i32, self.state.hour24, was);
                 let mi = (pos[1].round() as i32).rem_euclid(60) as i8;
                 Some(Sheet::Time { h, mi, pos, drag })
             }
@@ -677,19 +720,34 @@ mod tests {
     }
 
     #[test]
-    fn a_day_past_the_month_the_wheel_turns_to_falls_back_to_its_last() {
+    fn a_day_the_month_turns_away_from_falls_back_to_its_last() {
         let (f, i) = (fonts(), info());
         let mut app = calendar(&f, &i);
         let t = app.theme();
         let (cy, ..) = app.month_row(&t);
         let centre = app.card(&t).x + app.card(&t).w / 2.0;
         app.touch(Touch::Down(centre, cy), &f, 0);
-        // The month wheel turned from November to February.
-        app.turn_wheel(1, 1.0);
-        assert_eq!(app.sheet, Some(Sheet::DateWheels { y: 2026, mo: 2, d: 27, pos: [126.0, 1.0, 26.0], drag: None }));
-        // The day wheel turned past the 28th of February.
+        // The day wheel turned to November's last, then the month's to February.
         app.turn_wheel(2, 29.0);
+        assert_eq!(app.sheet, Some(Sheet::DateWheels { y: 2026, mo: 11, d: 30, pos: [126.0, 10.0, 29.0], drag: None }));
+        app.turn_wheel(1, 1.0);
         assert_eq!(app.sheet, Some(Sheet::DateWheels { y: 2026, mo: 2, d: 28, pos: [126.0, 1.0, 27.0], drag: None }));
+    }
+
+    #[test]
+    fn the_day_wheel_runs_round_its_month() {
+        let (f, i) = (fonts(), info());
+        let mut app = calendar(&f, &i);
+        let t = app.theme();
+        let (cy, ..) = app.month_row(&t);
+        app.touch(Touch::Down(app.card(&t).x + app.card(&t).w / 2.0, cy), &f, 0);
+        // November holds 30 days: the row after the 30th is the 1st again.
+        app.turn_wheel(2, 29.0);
+        assert!(matches!(app.sheet, Some(Sheet::DateWheels { d: 30, .. })));
+        app.turn_wheel(2, 30.0);
+        assert_eq!(app.sheet, Some(Sheet::DateWheels { y: 2026, mo: 11, d: 1, pos: [126.0, 10.0, 0.0], drag: None }));
+        app.turn_wheel(2, -1.0);
+        assert_eq!(app.sheet, Some(Sheet::DateWheels { y: 2026, mo: 11, d: 30, pos: [126.0, 10.0, 29.0], drag: None }), "and the row before the 1st is the last");
     }
 
     #[test]
@@ -732,6 +790,50 @@ mod tests {
         assert_eq!(app.touch(Touch::Move(x, mid + row * 1.9), &f, 0), vec![Effect::Haptic], "one row on, one tap");
         app.state.vibrate = false;
         assert!(app.touch(Touch::Move(x, mid + row * 2.6), &f, 8).is_empty(), "with touch vibration off, the motor stays still");
+    }
+
+
+    #[test]
+    fn the_hour_wheel_shows_the_hours_the_clock_in_use_shows() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::DateTime, W, H, PPD);
+        app.frame(&f, &i);
+        app.state.clock_parts = (2026, 11, 27, 15, 28);
+        app.state.hour24 = false;
+        app.show_time_sheet();
+        // Half past three in the afternoon is on the twelve-hour wheel's
+        // fourth row, and turning it to the fifth keeps the afternoon.
+        assert_eq!(app.sheet, Some(Sheet::Time { h: 15, mi: 28, pos: [2.0, 28.0], drag: None }));
+        // Its third row is four in the afternoon, the same half of the day.
+        app.turn_wheel(0, 3.0);
+        assert_eq!(app.sheet, Some(Sheet::Time { h: 16, mi: 28, pos: [3.0, 28.0], drag: None }));
+        // The last row of the twelve is the twelfth hour, which is noon's.
+        app.turn_wheel(0, 11.0);
+        assert_eq!(app.sheet, Some(Sheet::Time { h: 12, mi: 28, pos: [11.0, 28.0], drag: None }));
+        // With the day's whole 24 shown, the wheel stands on the hour itself.
+        app.state.hour24 = true;
+        app.state.clock_parts = (2026, 11, 27, 15, 28);
+        app.show_time_sheet();
+        assert_eq!(app.sheet, Some(Sheet::Time { h: 15, mi: 28, pos: [15.0, 28.0], drag: None }));
+        app.turn_wheel(0, 23.0);
+        assert_eq!(app.sheet, Some(Sheet::Time { h: 23, mi: 28, pos: [23.0, 28.0], drag: None }));
+    }
+
+    #[test]
+    fn the_calendar_ticks_the_motor_for_the_day_and_the_month_it_turns() {
+        let (f, i) = (fonts(), info());
+        let mut app = calendar(&f, &i);
+        let t = app.theme();
+        let (cy, left, _) = app.month_row(&t);
+        assert_eq!(app.touch(Touch::Down(left, cy), &f, 0), vec![Effect::Haptic], "the arrow taps");
+        assert!(matches!(app.sheet, Some(Sheet::Date { mo: 10, .. })));
+        let (first, week, pitch, row) = app.grid(&t);
+        assert_eq!(app.touch(Touch::Down(first + pitch, week + row * 3.0), &f, 0), vec![Effect::Haptic], "a day taps");
+        app.state.vibrate = false;
+        let (cy, ..) = app.month_row(&t);
+        let centre = app.card(&t).x + app.card(&t).w / 2.0;
+        assert!(app.touch(Touch::Down(centre, cy), &f, 0).is_empty(), "the heading says nothing to the motor");
+        assert!(matches!(app.sheet, Some(Sheet::DateWheels { .. })));
     }
 
     #[test]
