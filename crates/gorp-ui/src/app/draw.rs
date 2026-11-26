@@ -424,7 +424,9 @@ impl App {
                 let p = (at / w).clamp(0.0, 1.0);
                 let shift = (BEHIND_SHIFT * w * (1.0 - p)).round() as i32;
                 let under = &self.backdrop.as_ref().expect("the page below is known").1;
-                out.slide(&page, under, at.round() as i32, shift, BEHIND_DIM, self.corners);
+                // The page holds its own corners square as it goes, only
+                // the screen's glass rounding them.
+                out.slide(&page, under, at.round() as i32, shift, BEHIND_DIM, 0.0);
                 self.layer = Some((view, page));
             }
             (None, None) => {
