@@ -628,9 +628,12 @@ const LONG_PRESS_MS: u64 = 400;
 const MIN_FLING_DP: f32 = 50.0;
 /// The fastest a page starts gliding, in dp per second.
 const MAX_FLING_DP: f32 = 8000.0;
-/// A glide running into a page's end faster than this, in dp per second,
-/// swings out on the slower spring.
-const HARD_BOUNCE_DP: f32 = 1667.0;
+/// A glide running into an end goes on past it by this much time's worth
+/// of the speed it had left — a hundredth of a second's — but never
+/// further than the stretch below, in dp: the stock's list shows a small,
+/// quick stretch at a fling, not the finger's own long pull.
+const FLING_STRETCH_S: f32 = 0.01;
+const FLING_STRETCH_DP: f32 = 30.0;
 /// How far, in dp, a page is pulled down before its large title stands
 /// whole.
 const PULL_TITLE_DP: f32 = 70.0;
@@ -641,6 +644,12 @@ const HEAD_DP: f32 = 203.0;
 /// How far past an end a page stretches, in dp: the stock settings list
 /// gives up 52 dp and no more, measured at its foot.
 const OVERSCROLL_DP: f32 = 52.0;
+/// The share of the screen a page stretches past an end: the stock pins
+/// the very edge, and the band of screen beside it takes all the give,
+/// its cards widening as the finger pulls — the last seventh of the
+/// screen at the foot, the first two fifths at the head.
+const STRETCH_FOOT: f32 = 1.0 / 7.0;
+const STRETCH_HEAD: f32 = 2.0 / 5.0;
 /// Blur, in dp, of a title faded out completely.
 const TITLE_BLUR_DP: f32 = 25.0 / 3.0;
 /// A search bar folding away: its icon and words fade out over the first
@@ -654,6 +663,9 @@ const FOLD_SETTLE: f32 = 0.5;
 const FOLD_PERIOD: f32 = 0.354;
 /// How far, in dp, a swipe from an edge has to come in to go back.
 const BACK_SWIPE_DP: f32 = 56.0;
+/// A page dragged from an edge and let go short of going back eases back
+/// to rest on a spring of this period.
+const EDGE_BACK_PERIOD: f32 = 0.22;
 /// Two taps on the dark panel this close together, in milliseconds, light it
 /// again, as the phone's own system does.
 const DOUBLE_TAP_MS: u64 = 400;
@@ -954,10 +966,14 @@ struct Turn {
     /// Going back: the page in front is the page left; else the page
     /// opened.
     back: bool,
-    /// The page left, as it last showed.
+    /// The page left, as it last showed, and which page that was.
     left: Canvas,
+    left_screen: Screen,
     /// When the slide set off: its first frame.
     start: Option<u64>,
+    /// How far of the way the slide starts: a page a finger dragged off to
+    /// the right from an edge before letting go carries on from there.
+    from: f32,
 }
 
 /// Whether a control is a row: as wide as the cards it lies on.
@@ -1139,8 +1155,18 @@ pub struct App {
     /// How many columns from the left edge of the page's rows drawn are
     /// drawn; a page opened is drawn across as it slides in.
     cols: u32,
-    /// The canvas the last page left was drawn on, to draw the next on.
-    backdrop: Option<Canvas>,
+    /// The page the last one left stood over, as it showed and which it
+    /// was: the canvas the next page is drawn on, and the page a finger
+    /// swiping in from an edge drags the page shown away to show.
+    backdrop: Option<(Screen, Canvas)>,
+    /// A page dragged off to the right from an edge and let go short of
+    /// going back: how far it had come, in screen widths, easing back to
+    /// rest under no finger.
+    edge_back: Option<Spring>,
+    /// How far the page is stretched past its end as the frame is drawn,
+    /// in pixels, its edge pinned: what the stock shows instead of moving
+    /// the whole page.
+    stretch: i32,
     /// How round the screen's corners are, in pixels.
     corners: f32,
     dirty: bool,
@@ -1216,6 +1242,8 @@ impl App {
             stale: Vec::new(),
             cols: 0,
             backdrop: None,
+            edge_back: None,
+            stretch: 0,
             corners: 0.0,
             dirty: true,
             w,
@@ -1265,6 +1293,7 @@ impl App {
             && (self.fling.is_some()
                 || self.glide.is_some()
                 || self.bounce.is_some()
+                || self.edge_back.is_some()
                 || self.seek.is_some()
                 || sliding
                 || self.cue.is_some()
@@ -1391,10 +1420,15 @@ impl App {
                 self.dirty = true;
             }
             if next != y {
-                // The glide ran into an end: the speed it had left throws
-                // the page past it, and it springs back.
+                // The glide ran into an end: it goes on past it at the
+                // speed it had left, on a spring tuned so that speed comes
+                // to its furthest exactly where the stretch below is, and
+                // no jolt at the end: the page slows to a stop just past
+                // the end, and is back at rest in a quarter of a second.
                 let speed = fling.velocity(now);
-                let period = if speed.abs() <= self.theme().m.dp(HARD_BOUNCE_DP) { 0.4 } else { 0.55 };
+                let m = &self.theme().m;
+                let reach = (speed.abs() * FLING_STRETCH_S).min(m.dp(FLING_STRETCH_DP)).max(0.5);
+                let period = std::f32::consts::TAU * std::f32::consts::E * reach / speed.abs().max(1.0);
                 self.bounce = Some(Spring::new(now, 0.0, speed, period));
                 self.fling = None;
             } else if done {
@@ -1414,6 +1448,12 @@ impl App {
             self.dirty = true;
             if b.at(now).1 {
                 self.bounce = None;
+            }
+        }
+        if let Some(b) = self.edge_back {
+            self.dirty = true;
+            if b.at(now).1 {
+                self.edge_back = None;
             }
         }
         if let Some((target, spring)) = self.seek {

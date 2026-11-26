@@ -254,20 +254,67 @@ mod tests {
     }
 
     #[test]
-    fn a_glide_into_the_end_swings_past_it_and_back() {
+    fn a_glide_into_the_end_stretches_a_little_and_is_soon_back() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
-        let lift = flick(&mut app, &f, 1000, 80.0);
-        let mut furthest: f32 = 0.0;
+        // A flick short enough that the page does not reach its end under
+        // the finger: the glide runs into it, as a fling does.
+        let lift = flick(&mut app, &f, 1000, 20.0);
+        let m = app.theme().m;
+        let (mut furthest, mut back) = (0.0f32, None);
         for ms in (8..2000).step_by(8) {
             app.tick(lift + ms);
-            furthest = furthest.max(app.overscroll(lift + ms));
+            let far = app.overscroll(lift + ms);
+            furthest = furthest.max(far);
+            assert!(far <= m.dp(FLING_STRETCH_DP) + 0.5, "{ms}: {far} past the end, further than the stock stretches");
+            if far == 0.0 && back.is_none() && furthest > 0.0 {
+                back = Some(ms);
+            }
         }
         assert_eq!(app.top().1, app.max_scroll());
-        assert!(furthest > app.theme().m.dp(8.0), "it ran on past the end: {furthest}");
+        assert!(furthest > m.dp(2.0), "it ran on past the end a little: {furthest}");
+        let back = back.expect("it came back");
+        assert!(back <= 400, "and at once, not left out there: {back} ms");
         assert_eq!(app.overscroll(lift + 2000), 0.0);
         assert_eq!(app.deadline(lift + 2000), app.idle_due());
+    }
+
+    #[test]
+    fn a_page_past_its_end_stretches_its_foot_and_pins_its_edge() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        let mut c = Canvas::new(W, H);
+        app.compose(&mut c, &f, &i, "12:00", 0);
+        // The page at its foot, at rest.
+        let end = app.max_scroll();
+        scroll_to(&mut app, &f, end, 1000);
+        app.compose(&mut c, &f, &i, "12:00", 1200);
+        let rest = shot(&c);
+        // A finger pulls it up past its end.
+        let x = app.theme().m.margin / 2.0;
+        app.touch(Touch::Down(x, 2400.0), &f, 1400);
+        app.touch(Touch::Move(x, 1800.0), &f, 1500);
+        let give = app.overscroll(1500);
+        assert!(give > 10.0, "past the end: {give}");
+        app.compose(&mut c, &f, &i, "12:00", 1600);
+        let pulled = shot(&c);
+        // The page's own edge stands where it stood, the band beside it
+        // taking the give, as the stock's stretch does.
+        for x in [8.0, W as f32 / 2.0, W as f32 - 8.0] {
+            assert_eq!(grey_at(&pulled, x, H as f32 - 1.0), grey_at(&rest, x, H as f32 - 1.0), "the edge at {x} stands");
+        }
+        // The dock at the foot is the screen's own: it does not stretch.
+        let m = app.theme().m;
+        let pill_y = H as f32 - m.dp(36.0);
+        for x in [W as f32 / 2.0 - 100.0, W as f32 / 2.0, W as f32 / 2.0 + 100.0] {
+            assert_eq!(grey_at(&pulled, x, pill_y), grey_at(&rest, x, pill_y), "the pill at {x} stands");
+        }
+        // The page itself gave, though: the band beside the edge is not
+        // what it was.
+        let band = (H as f32 * STRETCH_FOOT).round() as u32;
+        let moved: usize = (H - band..H).map(|y| (0..W).step_by(8).filter(|&x| grey_at(&pulled, x as f32, y as f32) != grey_at(&rest, x as f32, y as f32)).count()).sum();
+        assert!(moved > 100, "the band took the give: {moved} pixels changed");
     }
 
     #[test]

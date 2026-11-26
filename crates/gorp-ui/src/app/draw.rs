@@ -293,7 +293,10 @@ impl App {
         self.render(f, info, if opening { 0 } else { self.w });
         let screen = self.screen();
         let scroll = self.top().1;
-        let offset = (scroll + self.overscroll(now)).round();
+        // Past an end the page itself stands where it stops: the give is
+        // taken by stretching its edge once it is drawn, as the stock does.
+        let offset = scroll.round();
+        self.stretch = self.overscroll(now).round() as i32;
         let caret_on = match self.frame.as_ref().is_some_and(|fr| fr.caret.is_some()) {
             true => self.caret_up(screen, now),
             false => {
@@ -376,8 +379,9 @@ impl App {
             row: self.row_press.map_or(0.0, |p| p.level(now)),
             pressing: self.pressing(),
         };
-        match slide {
-            Some((at, shift, dim)) => {
+        let edge = self.edge_going(now);
+        match (slide, edge) {
+            (Some((at, shift, dim)), _) => {
                 // The page shown is drawn on its own canvas, once for as
                 // long as it shows the same, and slid from there with the
                 // page left.
@@ -403,12 +407,43 @@ impl App {
                     self.layer = Some((view, page));
                 }
             }
-            None => {
+            (None, Some(p)) => {
+                // A page a finger drags off to the right from an edge: it
+                // stands where the finger leaves it, over the page it goes
+                // back to, which takes the same quarter shift and dim the
+                // slide gives it.
+                let still = self.frame.as_ref().is_some_and(|fr| fr.hero.is_none());
+                let page = match self.layer.take() {
+                    Some((shown, c)) if still && shown == view => c,
+                    kept => {
+                        let mut c = kept.map(|(_, c)| c).unwrap_or_else(|| Canvas::new(out.w, out.h));
+                        self.paint_page(&mut c, &t, Some((f, info)), &view);
+                        c
+                    }
+                };
+                let w = self.w as f32;
+                let at = (p * w).round() as i32;
+                let shift = (BEHIND_SHIFT * w * (1.0 - p)).round() as i32;
+                let under = &self.backdrop.as_ref().expect("the page behind is known").1;
+                out.slide(&page, under, at, shift, BEHIND_DIM * (1.0 - p), self.corners);
+                self.layer = Some((view, page));
+            }
+            (None, None) => {
                 self.layer = None;
                 self.paint_page(out, &t, Some((f, info)), &view);
             }
         }
         self.shown = Some(view);
+
+        if self.stretch != 0 {
+            // The page's edge stays pinned to the screen and the band
+            // beside it takes the give; the dock at the foot is laid on
+            // after, it being the screen's own.
+            let share = if self.stretch > 0 { STRETCH_FOOT } else { STRETCH_HEAD };
+            let band = (out.h as f32 * share).round() as u32;
+            out.stretch(self.stretch, band);
+            self.put_dock(out, &t, &view);
+        }
 
         widgets::status_bar(out, &t, f, &self.bar(clock, info), t.pal.status);
         if let Some((text, _)) = &self.toast {
@@ -565,15 +600,18 @@ impl App {
             out.put(&p.canvas, top.round() as i32);
             shine(out, Group::Strip);
         }
-        if let Some(d) = &frame.dock {
+        if self.stretch == 0 {
             // The page thins into its colour under the pill, as it does
             // under the bar at the top; then the dock, see-through but for
             // what it holds, is laid over it — putting it would black out
-            // the page showing through.
-            let top = out.h - d.canvas.h;
-            widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
-            out.lay(&d.canvas, 0, top as i32, 1.0);
-            shine(out, Group::Dock);
+            // the page showing through. A page stretched at its foot has
+            // it laid on after the stretch, it being the screen's own.
+            if let Some(d) = &frame.dock {
+                let top = out.h - d.canvas.h;
+                widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
+                out.lay(&d.canvas, 0, top as i32, 1.0);
+                shine(out, Group::Dock);
+            }
         }
         if frame.back {
             let (_, chip, x, y) = self.chip.as_ref().expect("a page's `<` is drawn with it");
@@ -609,6 +647,24 @@ impl App {
         }
     }
 
+    /// Lay the page's dock — the home page's pill, say — at the foot of
+    /// `out`: the page thins into its colour under it, as it does under
+    /// the bar at the top, and the dock, see-through but for what it
+    /// holds, goes over — putting it would black out the page showing
+    /// through.
+    fn put_dock(&mut self, out: &mut Canvas, t: &Theme, view: &View) {
+        let Some(frame) = self.frame.as_ref() else { return };
+        let Some(d) = &frame.dock else { return };
+        let top = out.h - d.canvas.h;
+        widgets::foot_mask(out, t, frame.bg, 1.0, d.canvas.h as f32);
+        out.lay(&d.canvas, 0, top as i32, 1.0);
+        if let Some((g, r, radius, tint)) = view.light
+            && g == Group::Dock
+        {
+            out.fill_round_rect(r.x, r.y, r.w, r.h, radius, tint);
+        }
+    }
+
     /// Where a page sliding in over the page left, or the page left
     /// sliding off, stands at `now`: how many pixels from the left edge the
     /// page in front stands, how many left of where it rests the page
@@ -618,9 +674,9 @@ impl App {
         let turn = self.turn.as_mut()?;
         let (slide, back) = if turn.back { (BACK_SLIDE, true) } else { (OPEN_SLIDE, false) };
         let start = *turn.start.get_or_insert(now);
-        let (p, done) = slide.at(start, now);
+        let (p, done) = if back { slide.at_from(turn.from, start, now) } else { slide.at(start, now) };
         if done {
-            self.backdrop = self.turn.take().map(|t| t.left);
+            self.backdrop = self.turn.take().map(|t| (t.left_screen, t.left));
             return None;
         }
         // Where the page in front stands, in screen widths from the left
@@ -633,6 +689,33 @@ impl App {
         let scrim = motion::smooth(now - start, BEHIND_DIM_MS);
         let dim = BEHIND_DIM * if back { 1.0 - scrim } else { scrim };
         Some(((along * w).round() as i32, (BEHIND_SHIFT * w * (1.0 - along)).round() as i32, dim))
+    }
+
+    /// How far a page is dragged off to the right from an edge at `now`,
+    /// in screen widths: under the finger while it is down, or easing back
+    /// after a lift short of going back — nothing when the page it would
+    /// go back to has not shown, or is not the one below it.
+    fn edge_going(&mut self, now: u64) -> Option<f32> {
+        let p = match self.drag {
+            Drag::Edge { start, from_left, x, .. } => {
+                let travel = if from_left { x - start } else { start - x };
+                travel / self.w as f32
+            }
+            _ => {
+                let (p, done) = self.edge_back?.at(now);
+                if done {
+                    self.edge_back = None;
+                    return None;
+                }
+                p
+            }
+        };
+        if p <= 0.0 {
+            return None;
+        }
+        let parent = self.stack.len().checked_sub(2).map(|i| self.stack[i].0)?;
+        let (screen, _) = self.backdrop.as_ref()?;
+        (*screen == parent).then(|| p.min(1.0))
     }
 
     /// Whether the cursor of the text field on `screen` shows at `now`: it

@@ -24,13 +24,20 @@ impl App {
     /// made before the slide's first frame keep the page that showed; a
     /// page rendered anew since it last showed gives way at once.
     pub(super) fn leave(&mut self, back: bool) {
+        self.leave_from(back, 0.0);
+    }
+
+    /// The same, for a page a finger already dragged `from` of the way off
+    /// the screen: the slide carries on from there.
+    pub(super) fn leave_from(&mut self, back: bool, from: f32) {
         if let Some(turn) = self.turn.as_mut().filter(|t| t.start.is_none()) {
             turn.back = back;
             return;
         }
         self.end_turn();
         let Some(view) = self.shown.take() else { return };
-        let mut left = self.backdrop.take().unwrap_or_else(|| Canvas::new(self.w, self.h));
+        let left_screen = self.screen();
+        let mut left = self.backdrop.take().map(|(_, c)| c).unwrap_or_else(|| Canvas::new(self.w, self.h));
         // The `<` comes up with the finger, before its page goes.
         let view = View { pressing: None, ..view };
         let t = self.theme();
@@ -40,7 +47,8 @@ impl App {
         if let Some(fr) = self.frame.as_ref().filter(|_| self.cols < self.w) {
             left.fill_rect(self.cols as f32, 0.0, (self.w - self.cols) as f32, self.h as f32, fr.bg);
         }
-        self.turn = Some(Turn { back, left, start: None });
+        self.turn = Some(Turn { back, left, left_screen, start: None, from: from.clamp(0.0, 1.0) });
+        self.edge_back = None;
         self.dirty = true;
     }
 
@@ -79,6 +87,12 @@ impl App {
     /// In the file manager, back climbs a folder until it reaches the root,
     /// and in a place, until it reaches the place's top.
     pub(super) fn back(&mut self, now: u64) -> Vec<Effect> {
+        self.back_from(0.0, now)
+    }
+
+    /// The same, for a page a finger already dragged `from` of the way off
+    /// the screen: it goes on from there.
+    pub(super) fn back_from(&mut self, from: f32, now: u64) -> Vec<Effect> {
         let (l, mut fx) = (self.state.lang, Vec::new());
         if self.stack.len() <= 1 {
             return fx;
@@ -233,7 +247,7 @@ impl App {
             }
         }
         if !morph {
-            self.leave(true);
+            self.leave_from(true, from);
         }
         self.stack.pop();
         self.state.confirm = 0.0;

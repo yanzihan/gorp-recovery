@@ -299,10 +299,26 @@ impl App {
                         _ => self.settle_fold(now),
                     }
                 }
-                Drag::Edge { armed: true, .. } => fx.extend(self.back(now)),
-                Drag::Edge { start, from_left, x, cy, .. } => {
-                    // Short of going back, the cue sinks back into the edge.
+                Drag::Edge { armed: true, start, from_left, x, .. } => {
+                    // The page goes on from where the finger left it, as the
+                    // system's own back gesture does; one that could not go
+                    // back (work under way) eases there again.
                     let travel = if from_left { x - start } else { start - x };
+                    let p = (travel / self.w as f32).clamp(0.0, 1.0);
+                    let before = self.screen();
+                    fx.extend(self.back_from(p, now));
+                    if self.turn.is_none() && self.screen() == before {
+                        self.edge_back = Some(Spring::new(now, p, 0.0, EDGE_BACK_PERIOD));
+                    }
+                }
+                Drag::Edge { start, from_left, x, cy, .. } => {
+                    // Short of going back, the page and the cue sink back
+                    // into the edge.
+                    let travel = if from_left { x - start } else { start - x };
+                    let p = (travel / self.w as f32).clamp(0.0, 1.0);
+                    if p > 0.0 {
+                        self.edge_back = Some(Spring::new(now, p, 0.0, EDGE_BACK_PERIOD));
+                    }
                     let depth = widgets::back_cue_depth(&t, travel);
                     self.cue = Some((from_left, cy, Spring::new(now, depth, 0.0, 0.15)));
                     self.dirty = true;
@@ -692,6 +708,98 @@ mod tests {
         app.touch(Touch::Move(320.0, 1610.0), &f, 0);
         app.touch(Touch::Up, &f, 0);
         assert_eq!(app.screen(), Screen::Home);
+    }
+
+    /// `screen` opened over the home page, its slide in over and done with,
+    /// the home page it came from kept to be drawn under a finger's swipe.
+    fn opened_settled(screen: Screen, f: &Fonts, i: &DeviceInfo, c: &mut Canvas) -> App {
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        app.compose(c, f, i, "12:00", 0);
+        tap(&mut app, f, i, Action::Open(screen));
+        app.compose(c, f, i, "12:00", 600);
+        app.compose(c, f, i, "12:00", 1100);
+        app
+    }
+
+    #[test]
+    fn a_page_swiped_from_an_edge_follows_the_finger_over_the_page_below() {
+        let (f, i) = (fonts(), info());
+        let mut c = Canvas::new(W, H);
+        let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
+        let before = shot(&c);
+        let under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
+        // A finger drags a third of the way in from the left edge.
+        app.touch(Touch::Down(10.0, 1600.0), &f, 1000);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.35, 1600.0), &f, 1100);
+        assert_eq!(app.screen(), Screen::Mount, "nothing has gone back yet");
+        app.compose(&mut c, &f, &i, "12:00", 1120);
+        let mid = shot(&c);
+        let p = 0.35;
+        let (at, shift) = ((p * W as f32).round() as u32, (BEHIND_SHIFT * W as f32 * (1.0 - p)).round() as u32);
+        let keep = ((1.0 - BEHIND_DIM * (1.0 - p)) * 256.0).round() as u32;
+        // Left of the page's edge the page below shows, shifted and
+        // dimmed as the slide shows it; right of it the page itself,
+        // standing where the finger dragged it. The columns by the edge
+        // are the cue's and are passed over.
+        for y in [H / 3, H - 200] {
+            for x in 200..W {
+                let at_x = |c: &Canvas| grey_at(c, (x - at) as f32, y as f32);
+                let under_x = (grey_at(&under, (x + shift) as f32, y as f32) as u32 * keep) >> 8;
+                let want = if x >= at { at_x(&before) } else { under_x as u8 };
+                assert_eq!(grey_at(&mid, x as f32, y as f32), want, "column {x} of row {y} (front {at}, behind {shift})");
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_let_go_past_the_threshold_goes_on_from_where_the_finger_left_it() {
+        let (f, i) = (fonts(), info());
+        let mut c = Canvas::new(W, H);
+        let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
+        app.touch(Touch::Down(10.0, 1600.0), &f, 1000);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.30, 1600.0), &f, 1100);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.35, 1600.0), &f, 1120);
+        assert!(matches!(app.drag, Drag::Edge { armed: true, .. }), "past the threshold");
+        app.touch(Touch::Up, &f, 1200);
+        assert_eq!(app.screen(), Screen::Home, "going on, it goes back");
+        let turn = app.turn.as_ref().expect("the page slides off");
+        assert!((turn.from - 0.35).abs() < 0.02, "from where the finger left it: {}", turn.from);
+        // No jump at the lift: a moment later it stands where it stood.
+        app.compose(&mut c, &f, &i, "12:00", 1200);
+        let first = shot(&c);
+        app.compose(&mut c, &f, &i, "12:00", 1216);
+        let next = shot(&c);
+        let at_first = W as f32 * 0.35;
+        let moved = (0..W).filter(|&x| grey_at(&first, x as f32, 300.0) != grey_at(&next, x as f32, 300.0)).count();
+        assert!(moved < W as usize / 2, "the page went on a step, not back to the start: {moved} columns changed");
+        assert!(at_first > 0.0, "it was off its rest already");
+        app.compose(&mut c, &f, &i, "12:00", 2000);
+        assert!(app.turn.is_none(), "and it is off");
+    }
+
+    #[test]
+    fn a_page_dragged_a_little_comes_back_to_rest() {
+        let (f, i) = (fonts(), info());
+        let mut c = Canvas::new(W, H);
+        let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
+        let rest = shot(&c);
+        app.touch(Touch::Down(10.0, 1600.0), &f, 1000);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.12, 1600.0), &f, 1100);
+        app.compose(&mut c, &f, &i, "12:00", 1120);
+        let mid = shot(&c);
+        assert_ne!(grey_at(&mid, 4.0, 300.0), grey_at(&rest, 4.0, 300.0), "the page came off the edge");
+        app.touch(Touch::Up, &f, 1200);
+        assert_eq!(app.screen(), Screen::Mount, "short of going back, it stays");
+        assert!(app.edge_back.is_some(), "and eases back");
+        assert_eq!(app.deadline(1200), Some(0));
+        app.tick(1600);
+        app.compose(&mut c, &f, &i, "12:00", 1600);
+        let back = shot(&c);
+        for x in [4.0, W as f32 / 2.0, W as f32 - 4.0] {
+            assert_eq!(grey_at(&back, x, 300.0), grey_at(&rest, x, 300.0), "at rest again at {x}");
+        }
+        app.tick(2000);
+        assert_eq!(app.deadline(2000), app.idle_due());
     }
 
     #[test]
