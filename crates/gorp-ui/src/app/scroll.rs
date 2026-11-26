@@ -256,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn a_glide_into_the_end_stretches_a_little_and_is_soon_back() {
+    fn a_glide_into_the_end_comes_to_rest_on_it_without_a_bounce() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
@@ -269,52 +269,17 @@ mod tests {
             app.tick(lift + ms);
             let far = app.overscroll(lift + ms);
             furthest = furthest.max(far);
-            assert!(far <= m.dp(FLING_STRETCH_DP) + 0.5, "{ms}: {far} past the end, further than the stock stretches");
+            assert!(far <= m.dp(OVERSCROLL_DP) + 0.5, "{ms}: {far} past the end");
             if far == 0.0 && back.is_none() && furthest > 0.0 {
                 back = Some(ms);
             }
         }
-        assert_eq!(app.top().1, app.max_scroll());
-        assert!(furthest > m.dp(0.5), "it ran on past the end a little: {furthest}");
-        let back = back.expect("it came back");
-        assert!(back <= 400, "and at once, not left out there: {back} ms");
-        assert_eq!(app.overscroll(lift + 2000), 0.0);
+        assert_eq!(app.top().1, app.max_scroll(), "it comes to rest on the end");
+        // It eases in and stops there: the page never goes past the end at
+        // all — the stock's own fling, frame by frame, does not overshoot.
+        assert_eq!(furthest, 0.0, "no overshoot: {furthest}");
+        assert!(back.is_none());
         assert_eq!(app.deadline(lift + 2000), app.idle_due());
-    }
-
-    #[test]
-    fn a_page_pulled_past_its_end_gives_a_little_and_keeps_its_parts() {
-        let (f, i) = (fonts(), info());
-        let mut app = App::new(Screen::Home, W, H, PPD);
-        let mut c = Canvas::new(W, H);
-        app.compose(&mut c, &f, &i, "12:00", 0);
-        // The page at its foot, at rest.
-        let end = app.max_scroll();
-        scroll_to(&mut app, &f, end, 1000);
-        app.compose(&mut c, &f, &i, "12:00", 1200);
-        let rest = shot(&c);
-        // A finger pulls it up past its end: the page gives as much as the
-        // stock list does and no more, every part of it moving together —
-        // nothing is stretched out of shape.
-        let x = app.theme().m.margin / 2.0;
-        app.touch(Touch::Down(x, 2400.0), &f, 1400);
-        app.touch(Touch::Move(x, 1800.0), &f, 1500);
-        let give = app.overscroll(1500);
-        assert!(give > 0.5 && give <= app.theme().m.dp(OVERSCROLL_DP) + 0.5, "past the end, within the stock's give: {give}");
-        app.compose(&mut c, &f, &i, "12:00", 1600);
-        let pulled = shot(&c);
-        // The page moved up whole by the give and no more: row for row,
-        // what stands at a height in the pulled frame stood that many
-        // pixels lower at rest — nothing of it was stretched.
-        let d = (app.overscroll(1600)).round() as i64;
-        assert!(d > 0, "the page moved: {d}");
-        for y in (600..1800).step_by(16) {
-            for x in (0..W).step_by(24) {
-                let now = grey_at(&pulled, x as f32, y as f32) as i32;
-                let was = grey_at(&rest, x as f32, (y as i64 + d) as f32) as i32;
-                assert!((now - was).abs() <= 2, "row {y} at {x}: {now}, not {was} (moved {d})");
-            }
-        }
     }
 
     #[test]

@@ -628,10 +628,7 @@ const LONG_PRESS_MS: u64 = 400;
 const MIN_FLING_DP: f32 = 50.0;
 /// The fastest a page starts gliding, in dp per second.
 const MAX_FLING_DP: f32 = 8000.0;
-/// A glide running into an end gives this much, in dp, and no more: the
-/// stock's list stops with a hair's give and is back at once.
-const FLING_STRETCH_S: f32 = 0.01;
-const FLING_STRETCH_DP: f32 = 4.0;
+
 /// How far, in dp, a page is pulled down before its large title stands
 /// whole, and how far the pull has to open before any of it shows.
 const PULL_TITLE_DP: f32 = 110.0;
@@ -1415,16 +1412,19 @@ impl App {
                 self.dirty = true;
             }
             if next != y {
-                // The glide ran into an end: it goes on past it at the
-                // speed it had left, on a spring tuned so that speed comes
-                // to its furthest exactly where the stretch below is, and
-                // no jolt at the end: the page slows to a stop just past
-                // the end, and is back at rest in a quarter of a second.
+                // The glide ran into an end: the stock eases the rest of
+                // its way there and stops on it — a fling into the foot of
+                // a settings list, frame by frame, comes to rest at the end
+                // with no overshoot and no spring back. The spring is let
+                // go from where the page is, moving as fast as it was, so
+                // the slow-down runs on without a jolt.
                 let speed = fling.velocity(now);
-                let m = &self.theme().m;
-                let reach = (speed.abs() * FLING_STRETCH_S).min(m.dp(FLING_STRETCH_DP)).max(0.5);
-                let period = std::f32::consts::TAU * std::f32::consts::E * reach / speed.abs().max(1.0);
-                self.bounce = Some(Spring::new(now, 0.0, speed, period));
+                let end = next;
+                if end > 0.0 {
+                    self.seek = Some((end, Spring::new(now, y - end, speed, SEEK_PERIOD)));
+                }
+                // At the head the pull it ran into stays where the finger
+                // left it: the glide is let go there.
                 self.fling = None;
             } else if done {
                 self.fling = None;
