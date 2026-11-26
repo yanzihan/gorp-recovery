@@ -135,6 +135,9 @@ pub enum Screen {
     /// tells its hours over twenty-four or twelve, and the time as it
     /// stands.
     DateTime,
+    /// Setting the date by hand, and the time.
+    SetDate,
+    SetTime,
     /// Saving the logs, as a bug report asks for them.
     Logs,
     /// GORP's newest release, and updating to it: its build for the
@@ -213,6 +216,13 @@ pub enum Action {
     Back,
     Theme { dark: bool },
     Toggle(Switch),
+    /// Set one part of the date and the time by hand: the year, the month,
+    /// the day, the hour or the minute.
+    SetYear(i32),
+    SetMonth(i8),
+    SetDay(i8),
+    SetHour(i8),
+    SetMinute(i8),
     RebootTarget(usize),
     /// Choose or leave out what the wipe page erases.
     WipeItem(Wipe),
@@ -379,6 +389,11 @@ pub enum Effect {
     Reboot(Target),
     /// A short tap of the vibration motor.
     Haptic,
+    /// Take the time from the network where it is joined, and set the
+    /// clock to what it tells.
+    SyncTime,
+    /// Set the clock by hand to this Unix second.
+    SetClock(i64),
     /// The motor's two quick ticks as the power key turns the screen off,
     /// as strong as the phone's own system plays them whatever the
     /// vibration settings say.

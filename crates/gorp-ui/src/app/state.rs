@@ -32,11 +32,17 @@ pub struct State {
     /// The clock tells its hours over twenty-four, as it does in China
     /// where these pages come from, rather than over twelve.
     pub hour24: bool,
+    /// The time is taken from the network when it can be, as One UI's
+    /// automatic date and time does, rather than left as the phone keeps it.
+    pub auto_time: bool,
     /// The time of day as the clock shows it now, put in by the shell
     /// whenever it changes, for the page that shows it live.
     pub now: String,
     /// The day as the pages tell it, put in by the shell as it changes.
     pub date: String,
+    /// The calendar and clock as the date and time pages set them, put in
+    /// by the shell as the clock changes.
+    pub clock_parts: (i32, i8, i8, i8, i8),
     pub vibrate: bool,
     /// How strongly the motor taps, from 0 at the slider's left end to 1
     /// at its right.
@@ -181,8 +187,10 @@ impl Default for State {
             screen_off: 3,
             time_zone: 0,
             hour24: true,
+            auto_time: true,
             now: String::new(),
             date: String::new(),
+            clock_parts: (2026, 1, 1, 0, 0),
             vibrate: true,
             vibration: SLIDER_START,
             file_transfer: true,

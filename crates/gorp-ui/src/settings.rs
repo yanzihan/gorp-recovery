@@ -48,6 +48,8 @@ pub struct Settings {
     pub time_zone: String,
     /// The clock tells its hours over twenty-four rather than over twelve.
     pub hour24: bool,
+    /// The time is taken from the network when it can be.
+    pub auto_time: bool,
     pub vibrate: bool,
     /// The vibration slider's place, from 0 at its left end to 1.
     pub vibration: f32,
@@ -189,6 +191,7 @@ impl Settings {
             screen_off: SCREEN_OFF[state.screen_off].map_or(0, |ms| ms / 1000),
             time_zone: TIME_ZONES[state.time_zone].2.to_string(),
             hour24: state.hour24,
+            auto_time: state.auto_time,
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
@@ -252,6 +255,7 @@ impl Settings {
             state.time_zone = at;
         }
         state.hour24 = self.hour24;
+        state.auto_time = self.auto_time;
         state.vibrate = self.vibrate;
         if (0.0..=1.0).contains(&self.vibration) {
             state.vibration = self.vibration;

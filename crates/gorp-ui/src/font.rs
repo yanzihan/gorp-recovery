@@ -218,6 +218,8 @@ pub struct Weights {
     pub display: f32,
     /// The page's name in the bar and raised over a pulled page.
     pub page: f32,
+    /// The boot picture's name, as heavy as the stock boot screen's.
+    pub brand: f32,
 }
 
 pub const STOCK_WEIGHTS: Weights = Weights {
@@ -232,6 +234,7 @@ pub const STOCK_WEIGHTS: Weights = Weights {
     speed: 680.0,
     display: 480.0,
     page: 600.0,
+    brand: 700.0,
 };
 
 pub struct Fonts {
@@ -255,6 +258,9 @@ pub struct Fonts {
     pub speed: Face,
     /// The About page wordmark.
     pub display: Face,
+    /// The boot picture's two lines, set as the phone's own boot screen
+    /// sets its name.
+    pub brand: Face,
     /// The terminal's monospaced face, for the characters it has.
     pub mono: Face,
     /// What the UI typeface says about itself.
@@ -337,6 +343,7 @@ impl Fonts {
             strong: face(w.strong)?,
             speed: face(w.speed)?,
             display: face(w.display)?,
+            brand: face(w.brand)?,
             // A single-weight file: the coordinate asks for the weight it is.
             mono: Face::single((mono_data, 0), 400.0)?,
             info: FontInfo::read(data, index)?,

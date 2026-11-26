@@ -3,6 +3,29 @@
 use super::*;
 
 impl App {
+    /// Set one part of the calendar and clock by hand, and hand the clock
+    /// the time they then stand at in the zone the pages keep. A day too
+    /// long for its month is taken as that month's last.
+    pub(super) fn set_clock_part(&mut self, with: impl FnOnce(&mut (i32, i8, i8, i8, i8))) -> Vec<Effect> {
+        let mut parts = self.state.clock_parts;
+        with(&mut parts);
+        let (y, mo, d, h, mi) = parts;
+        let zone = self.state.time_zone;
+        let mut day = d;
+        let at = loop {
+            if let Some(at) = fmt::unix_at(y, mo, day, h, mi, zone) {
+                break Some(at);
+            }
+            if day <= 1 {
+                break None;
+            }
+            day -= 1;
+        };
+        self.state.clock_parts = (y, mo, day, h, mi);
+        self.refresh();
+        at.map(Effect::SetClock).into_iter().collect()
+    }
+
     /// Carry out a tapped control.
     pub(super) fn act(&mut self, action: Action, now: u64) -> Vec<Effect> {
         let l = self.state.lang;
@@ -64,15 +87,28 @@ impl App {
                     Switch::KeepRecovery => &mut self.state.keep_recovery,
                     Switch::ShowPassword => &mut self.state.show_password,
                     Switch::Hour24 => &mut self.state.hour24,
+                    Switch::AutoTime => &mut self.state.auto_time,
                     Switch::Wlan => unreachable!("the WLAN switch is turned above"),
                 };
                 *on = !*on;
                 let now_on = *on;
                 self.refresh();
+                // Taking the time from the network asks for it as it is
+                // turned on, there and then.
+                if switch == Switch::AutoTime && now_on {
+                    return vec![Effect::SyncTime];
+                }
                 if switch == Switch::FileTransfer {
                     return vec![Effect::FileTransfer(now_on)];
                 }
             }
+            // Setting the date or the time by hand sets the clock, which
+            // the pages then tell as they did.
+            Action::SetYear(y) => return self.set_clock_part(|p| p.0 = y),
+            Action::SetMonth(m) => return self.set_clock_part(|p| p.1 = m),
+            Action::SetDay(d) => return self.set_clock_part(|p| p.2 = d),
+            Action::SetHour(h) => return self.set_clock_part(|p| p.3 = h),
+            Action::SetMinute(m) => return self.set_clock_part(|p| p.4 = m),
             Action::MountToggle(i) => {
                 if self.state.mount_failure.take().is_some() {
                     self.refresh();

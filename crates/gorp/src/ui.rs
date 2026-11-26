@@ -805,6 +805,15 @@ fn answer(request: Request, fastboot: bool) -> Vec<Effect> {
     }
 }
 
+/// Set the clock to `unix` seconds: what a network time server is for.
+fn set_clock(unix: i64) -> Result<()> {
+    let at = libc::timespec { tv_sec: unix as libc::time_t, tv_nsec: 0 };
+    if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &at) } < 0 {
+        return Err(std::io::Error::last_os_error()).context("set the clock");
+    }
+    Ok(())
+}
+
 /// The time of day for the status bar, in the zone the settings chose,
 /// over twenty-four hours or over twelve as the settings say.
 fn clock(zone: usize, hour24: bool) -> Result<String> {
@@ -1102,6 +1111,13 @@ struct Pages<'a> {
     servers: Servers,
     /// The WLAN, on a phone whose driver the recovery brings up.
     wlan: Option<wlan::Worker>,
+    /// The WLAN stood on at the last look, so that the time is taken from
+    /// the network as it comes up and not over and over.
+    wlan_was_on: bool,
+    /// The network had given DNS servers at the last look: the time is
+    /// asked for again as they come, the first ask often beating the
+    /// address the network gives.
+    dns_had: bool,
     /// The WLAN stood on when the recovery last ran, to bring it up again.
     wlan_on: bool,
     scanned_at: Instant,
@@ -1284,6 +1300,8 @@ impl<'a> Pages<'a> {
             backuper: None,
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
+            wlan_was_on: false,
+            dns_had: false,
             wlan_on,
             scanned_at: Instant::now(),
             gorp_checker: None,
@@ -1419,6 +1437,18 @@ impl<'a> Pages<'a> {
         for fx in self.app.tick(now) {
             match fx {
                 Effect::Haptic => self.click()?,
+                // The time is taken from the network on a thread of its
+                // own, so a server that does not answer holds nothing up;
+                // what it told goes to the clock, and the page's own time
+                // and the bar's follow it on the next turn.
+                Effect::SyncTime => self.sync_time()?,
+                // The clock set by hand: the pages tell it from the next
+                // turn, the bar's clock read afresh with the rest.
+                Effect::SetClock(at) => {
+                    set_clock(at)?;
+                    self.shown_clock.clear();
+                    self.app.refresh();
+                }
                 // The power key held past its wait for volume down turns
                 // the screen off.
                 Effect::Ticks => self.ticks()?,
@@ -1426,6 +1456,8 @@ impl<'a> Pages<'a> {
             }
         }
         let (zone, lang) = (self.app.state.time_zone, self.app.state.lang);
+        let unix = unix_now()?;
+        self.app.state.clock_parts = gorp_ui::fmt::civil(unix, zone);
         let time = clock(zone, self.app.state.hour24)?;
         if time != self.shown_clock {
             self.shown_clock = time.clone();
@@ -1466,6 +1498,24 @@ impl<'a> Pages<'a> {
         let span = self.tally.last().unwrap().0.saturating_sub(self.tally[0].0) as f64 / (n - 1.0);
         gorp_sys::kmsg(&format!("frames of 40: drawing {compose:.1} ms, showing {present:.1} ms, {span:.1} ms apart"))?;
         self.tally.clear();
+        Ok(())
+    }
+
+    /// Take the time from the network where it is joined, on a thread of
+    /// its own, and set the clock to what it tells.
+    fn sync_time(&mut self) -> Result<()> {
+        let servers = self.servers.lock().expect("the DNS servers are not held by a thread that panicked").clone();
+        std::thread::spawn(move || {
+            let told = gorp_net::ntp::now(&servers, std::time::Duration::from_secs(4));
+            let said = match told {
+                Ok(unix) => match set_clock(unix) {
+                    Ok(()) => format!("the clock was set from the network to {unix}"),
+                    Err(e) => format!("the time the network told was not set: {e:#}"),
+                },
+                Err(e) => format!("the time was not taken from the network: {e:#}"),
+            };
+            let _ = gorp_sys::kmsg(&said);
+        });
         Ok(())
     }
 
@@ -1947,6 +1997,14 @@ impl Pages<'_> {
             }
         }
         let wlan_on = self.app.state.wlan.as_ref().is_some_and(|w| w.power == WlanPower::On);
+        // The network coming up sets the clock where the settings say the
+        // time is taken from it, as One UI's automatic date and time does.
+        let dns_now = !self.servers.lock().expect("the DNS servers are not held by a thread that panicked").is_empty();
+        if self.app.state.auto_time && ((wlan_on && !self.wlan_was_on) || (dns_now && !self.dns_had)) {
+            self.sync_time()?;
+        }
+        self.wlan_was_on = wlan_on;
+        self.dns_had = dns_now;
         if self.app.screen() == Screen::Wlan && wlan_on && self.scanned_at.elapsed() >= SCAN_EVERY {
             self.scanned_at = Instant::now();
             wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
@@ -2181,6 +2239,13 @@ impl Pages<'_> {
             Effect::FactoryReset => self.reset_asked(now)?,
             Effect::Wipe(chosen) => self.wipe(chosen, now)?,
             Effect::Install => self.installer.as_ref().context("no installer holds an update")?.install(),
+            Effect::SyncTime => self.sync_time()?,
+            // The clock set by hand: the pages tell it from the next turn.
+            Effect::SetClock(at) => {
+                set_clock(at)?;
+                self.shown_clock.clear();
+                self.app.refresh();
+            }
             Effect::StartShell(folder) => self.start_shell(&folder, now)?,
             // A shell that will not take keys is the page's to report; the
             // recovery carries on.

@@ -1,5 +1,6 @@
 pub mod dhcp;
 pub mod dns;
+pub mod ntp;
 pub mod download;
 pub mod github;
 pub mod http;

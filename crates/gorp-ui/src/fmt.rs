@@ -500,6 +500,23 @@ fn local(unix: i64, zone: usize) -> DateTime {
     at.to_zoned(rules(zone).clone()).datetime()
 }
 
+/// The calendar and clock of a Unix time in the zone at `zone`:
+/// (year, month, day, hour, minute), as the date and time pages set them.
+pub fn civil(unix: i64, zone: usize) -> (i32, i8, i8, i8, i8) {
+    let t = local(unix, zone);
+    (t.year().into(), t.month().into(), t.day().into(), t.hour().into(), t.minute().into())
+}
+
+/// The Unix second a date and time stand at in the zone at `zone`: what
+/// setting the date or the time asks for. None where the calendar has no
+/// such day, as the 31st of a month of thirty.
+pub fn unix_at(year: i32, month: i8, day: i8, hour: i8, minute: i8, zone: usize) -> Option<i64> {
+    let date = jiff::civil::Date::new(year as i16, month, day).ok()?;
+    let at = date.at(hour, minute, 0, 0);
+    let zoned = at.to_zoned(rules(zone).clone()).ok()?;
+    Some(zoned.timestamp().as_second())
+}
+
 /// The day a Unix time falls on in the zone at `zone` in [`TIME_ZONES`],
 /// `2026年5月8日`.
 pub fn date(l: Lang, unix: i64, zone: usize) -> String {

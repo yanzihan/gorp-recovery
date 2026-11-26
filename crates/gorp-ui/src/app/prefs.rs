@@ -30,6 +30,8 @@ pub enum Switch {
     ShowPassword,
     /// The clock's hours over twenty-four rather than over twelve.
     Hour24,
+    /// The time is taken from the network when it can be.
+    AutoTime,
 }
 
 /// How long the screen stays on with nothing touched, in milliseconds, in

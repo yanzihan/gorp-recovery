@@ -91,6 +91,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Language => language(cx),
         Screen::TimeZone => time_zone(cx),
         Screen::DateTime => date_time(cx),
+        Screen::SetDate => set_date(cx),
+        Screen::SetTime => set_time(cx),
         Screen::Logs => logs(cx),
         Screen::GorpUpdate => gorp_update(cx),
         Screen::License => license(cx),
@@ -162,6 +164,16 @@ const TERMINAL: Text = ["终端", "終端機", "Terminal"];
 const LANGUAGE: Text = ["语言", "語言", "Language"];
 const TIME_ZONE: Text = ["时区", "時區", "Time zone"];
 const DATE_TIME: Text = ["日期和时间", "日期與時間", "Date and time"];
+const AUTO_DATE_TIME: Text = ["自动日期和时间", "自動日期與時間", "Automatic date and time"];
+const SET_DATE: Text = ["设置日期", "設定日期", "Set date"];
+const SET_TIME: Text = ["设置时间", "設定時間", "Set time"];
+const YEAR: Text = ["年", "年", "Year"];
+const MONTH: Text = ["月", "月", "Month"];
+const DAY: Text = ["日", "日", "Day"];
+const HOUR: Text = ["时", "時", "Hour"];
+const MINUTE: Text = ["分", "分", "Minute"];
+/// The years the date page offers, the first and the last.
+const YEARS: std::ops::RangeInclusive<i32> = 2024..=2035;
 const SET_TIME_ZONE: Text = ["选择时区", "選擇時區", "Select time zone"];
 const HOUR24: Text = ["使用 24 小时制", "使用 24 小時制", "Use 24-hour format"];
 const LICENSE: Text = ["开源许可", "開放原始碼授權", "Open source licenses"];
@@ -2965,6 +2977,48 @@ pub fn language(cx: &Ctx) -> Frame {
 }
 
 /// The time zone the status bar's clock and the times on the pages keep.
+/// Setting the date by hand: the year, the month and the day, each on its
+/// own card, the one it stands at ticked.
+pub fn set_date(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let m = &t.m;
+    let (y, mo, d, _, _) = s.clock_parts;
+    let mut out = Vec::new();
+    let years: Vec<String> = YEARS.map(|k| k.to_string()).collect();
+    let rows: Vec<Row> = years.iter().zip(YEARS).map(|(k, v)| Row::new(k.as_str()).trail(Trail::Check(v == y))).collect();
+    let list = widgets::list(&mut c, t, f, m.content_top, &rows);
+    out.extend(hits(&list.rows, &YEARS.map(Action::SetYear).collect::<Vec<_>>()));
+    let months: Vec<String> = (1..=12i8).map(|k| k.to_string()).collect();
+    let rows: Vec<Row> = months.iter().zip(1..=12i8).map(|(k, v)| Row::new(k.as_str()).trail(Trail::Check(v == mo))).collect();
+    let list = widgets::list(&mut c, t, f, list.bottom + m.card_gap, &rows);
+    out.extend(hits(&list.rows, &(1..=12i8).map(Action::SetMonth).collect::<Vec<_>>()));
+    let days: Vec<String> = (1..=31i8).map(|k| k.to_string()).collect();
+    let rows: Vec<Row> = days.iter().zip(1..=31i8).map(|(k, v)| Row::new(k.as_str()).trail(Trail::Check(v == d))).collect();
+    let list = widgets::list(&mut c, t, f, list.bottom + m.card_gap, &rows);
+    out.extend(hits(&list.rows, &(1..=31i8).map(Action::SetDay).collect::<Vec<_>>()));
+    Frame::new(t, fit(c, t, list.bottom), out, l.pick(SET_DATE), m.content_top)
+}
+
+/// Setting the time by hand: the hour and the minute, the one it stands at
+/// ticked.
+pub fn set_time(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let m = &t.m;
+    let (_, _, _, h, mi) = s.clock_parts;
+    let mut out = Vec::new();
+    let hours: Vec<String> = (0..24i8).map(|k| format!("{k:02}")).collect();
+    let rows: Vec<Row> = hours.iter().zip(0..24i8).map(|(k, v)| Row::new(k.as_str()).trail(Trail::Check(v == h))).collect();
+    let list = widgets::list(&mut c, t, f, m.content_top, &rows);
+    out.extend(hits(&list.rows, &(0..24i8).map(Action::SetHour).collect::<Vec<_>>()));
+    let minutes: Vec<String> = (0..60i8).map(|k| format!("{k:02}")).collect();
+    let rows: Vec<Row> = minutes.iter().zip(0..60i8).map(|(k, v)| Row::new(k.as_str()).trail(Trail::Check(v == mi))).collect();
+    let list = widgets::list(&mut c, t, f, list.bottom + m.card_gap, &rows);
+    out.extend(hits(&list.rows, &(0..60i8).map(Action::SetMinute).collect::<Vec<_>>()));
+    Frame::new(t, fit(c, t, list.bottom), out, l.pick(SET_TIME), m.content_top)
+}
+
 /// The date and the time: the zone the pages keep and whether the clock's
 /// hours run over twenty-four or over twelve, with the time as it stands
 /// under the card, told the way the switch says.
@@ -2973,23 +3027,34 @@ pub fn date_time(cx: &Ctx) -> Frame {
     let mut c = page(cx);
     let m = &t.m;
     let top = m.content_top;
-    // The stock page's own rows: the time as the phone keeps it — set by
-    // itself, so the date and the time stand told but not to be changed —
-    // then the zone, then how the clock tells its hours.
+    // The stock page's own rows: the time as the phone keeps it by itself,
+    // and the same by hand under it, grey while it keeps it by itself;
+    // then the zone in a card of its own; then how the clock tells its
+    // hours, the time as it stands under them.
     let mut out = Vec::new();
-    let zones = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(SET_TIME_ZONE)).subtitle(l.pick(TIME_ZONES[s.time_zone].0))]);
+    let grey = s.auto_time.then_some(t.pal.subtitle);
+    let mut told = vec![
+        Row::new(l.pick(AUTO_DATE_TIME)).trail(Trail::Switch(s.auto_time)),
+        Row::new(l.pick(SET_DATE)).subtitle(s.date.as_str()),
+        Row::new(l.pick(SET_TIME)).subtitle(s.now.as_str()),
+    ];
+    if let Some(grey) = grey {
+        told[1].tint = Some(grey);
+        told[2].tint = Some(grey);
+    }
+    let first = widgets::list(&mut c, t, f, top, &told);
+    out.extend(hits(&first.rows[..1], &[Action::Toggle(Switch::AutoTime)]));
+    if !s.auto_time {
+        out.extend(hits(&first.rows[1..], &[Action::Open(Screen::SetDate), Action::Open(Screen::SetTime)]));
+    }
+    let zones = widgets::list(&mut c, t, f, first.bottom + m.card_gap, &[Row::new(l.pick(SET_TIME_ZONE)).subtitle(l.pick(TIME_ZONES[s.time_zone].0))]);
     out.extend(hits(&zones.rows, &[Action::Open(Screen::TimeZone)]));
-    // The clock's hours, the time as it stands told under them as the row's
-    // own value, as the stock page tells it.
     let hours = widgets::list(&mut c, t, f, zones.bottom + m.card_gap, &[
         Row::new(l.pick(HOUR24)).subtitle(s.now.as_str()).trail(Trail::Switch(s.hour24)),
     ]);
     out.extend(hits(&hours.rows, &[Action::Toggle(Switch::Hour24)]));
     Frame::new(t, fit(c, t, hours.bottom), out, l.pick(DATE_TIME), top)
 }
-
-/// The date and the time: the zone and the clock's hours, and the time as
-/// it stands under them.
 pub fn time_zone(cx: &Ctx) -> Frame {
     let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
     let mut c = long_page(cx);

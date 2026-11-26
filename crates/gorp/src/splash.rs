@@ -1,14 +1,12 @@
-//! The picture the panel shows while the recovery gets ready: the same
-//! moving field the About page has behind it, with the wordmark in the
-//! colour the field gives it at each place, and a line saying that the
-//! phone is starting. It runs on a thread of its own while the partitions
-//! are mounted and the phone's programs started, and gives the panel back
-//! before the pages are opened.
+//! The picture the panel shows while the recovery gets ready, set as the
+//! phone's own boot screen sets its name: black, the name above, and the
+//! line under it saying what the phone is doing. It runs on a thread of its
+//! own while the partitions are mounted and the phone's programs started,
+//! and gives the panel back before the pages are opened.
 
 use anyhow::{Context, Result};
 use gorp_config::DeviceConfig;
 use gorp_ui::font::Fonts;
-use gorp_ui::glow::{self, Dither, GlowClock, Layer};
 use gorp_ui::surface::kms::KmsSurface;
 use gorp_ui::theme::Theme;
 use gorp_ui::{widgets, Canvas, Lang, Rgba, Surface};
@@ -18,17 +16,25 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// The field is sampled this many pixels apart, as the About page samples
-/// it, and filled in between.
-const CELL: usize = 24;
-
 /// How long the wordmark takes to come out of the field.
 const WORD_MARK: f32 = 900.0;
 
 /// The wordmark's size, as the About page draws it, and where its capitals
-/// stand, as a share of the panel's height.
+/// stand, as a share of the panel's height, for the sprite's own checks.
 const WORDMARK_DP: f32 = 42.0;
 const WORDMARK_AT: f32 = 0.47;
+
+/// The picture's two lines, in dp, and the room between them: the stock
+/// boot screen's own proportions, its second line a tenth taller than its
+/// first, both starting at one left edge.
+const LINE_ONE_DP: f32 = 32.0;
+const LINE_TWO_DP: f32 = 36.0;
+const LINE_GAP_DP: f32 = 14.0;
+/// How far down the panel the block's middle stands, as the stock boot
+/// screen holds it.
+const BLOCK_AT: f32 = 0.452;
+/// The line saying what the phone is doing, as the pages set it.
+const NOTE_DP: f32 = 11.5;
 
 /// The slowest the picture moves, so that the boot it covers is not made
 /// slower still.
@@ -196,45 +202,37 @@ pub fn sprite_strip(out: &Path, w: u32, sizes: &[f32], font: &Path, mono: &Path)
     std::fs::write(out, png).with_context(|| format!("write {}", out.display()))
 }
 
-/// What the picture is drawn from, once the panel, the typeface and the
-/// theme are known.
+/// What the picture is drawn from, once the panel and the typeface are
+/// known: where the two lines' block starts and where their capitals stand.
 struct Picture {
-    theme: Theme,
-    clock: GlowClock,
-    dither: Dither,
-    /// The layer over the field holds nothing: the field is the picture.
-    empty: Canvas,
-    /// Where the wordmark stands and how big it is, drawn afresh each frame
-    /// in the colour the field gives it so that no letter is cut.
-    word_x: f32,
-    word_baseline: f32,
-    word_px: f32,
-    dark: bool,
+    block_x: f32,
+    baseline_one: f32,
+    baseline_two: f32,
+    px_one: f32,
+    px_two: f32,
+    note_px: f32,
     lang: Lang,
 }
 
 impl Picture {
-    fn new(w: u32, h: u32, density: u32, dark: bool, lang: Lang, fonts: &Fonts) -> Picture {
+    fn new(w: u32, h: u32, density: u32, _dark: bool, lang: Lang, fonts: &Fonts) -> Picture {
         let px_per_dp = (density.max(1) as f32) / 160.0;
-        let theme = match dark {
-            true => Theme::dark(w, h, px_per_dp),
-            false => Theme::light(w, h, px_per_dp),
-        };
-        // A whole-pixel em, as the typeface is drawn wrong at some
-        // fractional ones, where a letter can come out cut.
-        let px = theme.m.dp(WORDMARK_DP).round();
-        let face = &fonts.display;
-        let width = Canvas::new(0, 0).text_width(face, "GORP", px);
-        let cap_top = h as f32 * WORDMARK_AT - face.cap(px) / 2.0;
+        let dp = |d: f32| (d * px_per_dp).round();
+        let (px_one, px_two, gap, note_px) = (dp(LINE_ONE_DP), dp(LINE_TWO_DP), dp(LINE_GAP_DP), dp(NOTE_DP));
+        let face = &fonts.brand;
+        let width = |text: &str, px: f32| Canvas::new(0, 0).text_width(face, text, px);
+        let widest = width("Galaxy OneUI", px_one).max(width("Recovery", px_two));
+        let cap_one = face.cap(px_one);
+        let cap_two = face.cap(px_two);
+        let block = cap_one + gap + cap_two;
+        let top = h as f32 * BLOCK_AT - block / 2.0;
         Picture {
-            clock: GlowClock::new(theme.hero.glow, 0),
-            dither: Dither::new(w as usize, h as usize),
-            empty: Canvas::new(w, h),
-            word_x: (w as f32 - width) / 2.0,
-            word_baseline: cap_top + face.cap(px),
-            word_px: px,
-            theme,
-            dark,
+            block_x: ((w as f32 - widest) / 2.0).round(),
+            baseline_one: top + cap_one,
+            baseline_two: top + cap_one + gap + cap_two,
+            px_one,
+            px_two,
+            note_px,
             lang,
         }
     }
@@ -242,53 +240,19 @@ impl Picture {
     /// Draw the picture at `now` milliseconds after it began.
     fn draw(&mut self, canvas: &mut Canvas, fonts: &Fonts, now: u64) {
         let (w, h) = (canvas.w as f32, canvas.h as f32);
-        let theme = self.theme;
-        self.clock.advance(now);
-        // The discs fill the whole panel: the band the field is placed in is
-        // as tall as the screen.
-        let field = glow::sample(&self.clock, canvas.w as usize, canvas.h as usize, CELL, 1.0, theme.pal.bg, 1.0);
-        glow::paint(canvas, &field, 1.0, &Layer { canvas: &self.empty, runs: &[], offset: 0 }, &self.dither);
-        // The wordmark, in the colour the field gives it where each of its
-        // pixels stands, coming out of the field as the pages come up. It is
-        // drawn rather than stamped from a sprite: a stamp cut the last
-        // letter of the typeface short at some sizes.
+        // The phone's own boot screen: black, and the name in white.
+        canvas.clear(Rgba::rgb(0, 0, 0));
         let alpha = ease(now as f32 / WORD_MARK);
-        let look = &theme.hero.glow.ink;
-        let (cols, rows, cell, under_them) = (field.cols, field.rows, field.cell.max(1), &field.rgb);
-        let ink = |x: f32, y: f32| -> Rgba {
-            let under = under_field(under_them, cols, rows, cell, x, y);
-            let [r, g, b] = glow::ink(look, under);
-            Rgba { r: r.clamp(0.0, 255.0) as u8, g: g.clamp(0.0, 255.0) as u8, b: b.clamp(0.0, 255.0) as u8, a: (255.0 * alpha) as u8 }
-        };
-        canvas.text_paint(&fonts.display, "GORP", self.word_x, self.word_baseline, self.word_px, &ink, None);
+        let ink = Rgba::rgb(255, 255, 255).with_alpha((255.0 * alpha) as u8);
+        canvas.text(&fonts.brand, "Galaxy OneUI", self.block_x, self.baseline_one, self.px_one, ink, None);
+        canvas.text(&fonts.brand, "Recovery", self.block_x, self.baseline_two, self.px_two, ink, None);
         // What it is doing, in the language the pages will speak.
         let said = self.lang.pick(["正在启动…", "正在啟動…", "Starting…"]);
-        let note = (110.0 * ease(((now as f32) - 500.0).max(0.0) / 900.0)) as u8;
-        let grey = match self.dark {
-            true => Rgba::rgb(255, 255, 255),
-            false => Rgba::rgb(70, 70, 80),
-        };
-        canvas.text_center(&fonts.body, said, w / 2.0, h * 0.90, theme.m.dp(11.5), grey.with_alpha(note));
+        let note = (200.0 * ease(((now as f32) - 500.0).max(0.0) / 900.0)) as u8;
+        canvas.text_center(&fonts.body, said, w / 2.0, h * 0.90, self.note_px, Rgba::rgb(255, 255, 255).with_alpha(note));
     }
 }
 
-/// The field's colour under pixel (`x`, `y`), filled in between its grid
-/// points as the field itself is.
-fn under_field(rgb: &[[f32; 3]], cols: usize, rows: usize, cell: usize, x: f32, y: f32) -> [f32; 3] {
-    let gx = (x / cell as f32).clamp(0.0, (cols.saturating_sub(1)) as f32);
-    let gy = (y / cell as f32).clamp(0.0, (rows.saturating_sub(1)) as f32);
-    let (i0, j0) = (gx.floor() as usize, gy.floor() as usize);
-    let (i1, j1) = ((i0 + 1).min(cols - 1), (j0 + 1).min(rows - 1));
-    let (fx, fy) = (gx - i0 as f32, gy - j0 as f32);
-    let at = |i: usize, j: usize| rgb[j * cols + i];
-    std::array::from_fn(|c| {
-        let a = at(i0, j0)[c] + (at(i1, j0)[c] - at(i0, j0)[c]) * fx;
-        let b = at(i0, j1)[c] + (at(i1, j1)[c] - at(i0, j1)[c]) * fx;
-        a + (b - a) * fy
-    })
-}
-
-/// A number from 0 to 1 that starts and ends slowly.
 fn ease(p: f32) -> f32 {
     let p = p.clamp(0.0, 1.0);
     p * p * (3.0 - 2.0 * p)
