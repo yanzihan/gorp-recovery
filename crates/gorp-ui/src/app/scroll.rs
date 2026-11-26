@@ -53,6 +53,12 @@ impl App {
     /// up). Past an end the finger's travel goes into the pull, which the
     /// page follows with growing resistance; coming back undoes the pull
     /// before the page scrolls again.
+    /// Move the page `d` pixels under a dragging finger (positive moves it
+    /// up). Above its top the page opens the space its large title stands
+    /// in, as the stock page does, down to where that title's room ends;
+    /// past either end the finger's travel goes into the pull, which the
+    /// page follows with growing resistance; coming back undoes the pull
+    /// before the page scrolls again.
     pub(super) fn drag_by(&mut self, d: f32) {
         self.dirty = true;
         let mut d = d;
@@ -66,10 +72,22 @@ impl App {
             d = pull;
         }
         let max = self.max_scroll();
+        let head = self.head_max();
         let top = self.top_mut();
         let next = top.1 + d;
-        top.1 = next.clamp(0.0, max);
+        top.1 = next.clamp(-head, max);
         self.pull = next - top.1;
+    }
+
+    /// How far above its top the page opens for its large title, in pixels:
+    /// as tall as the stock display page's own room for it, on the pages
+    /// that carry a title.
+    pub(super) fn head_max(&self) -> f32 {
+        let m = &self.theme().m;
+        match self.frame.as_ref() {
+            Some(fr) if fr.header => m.dp(HEAD_DP),
+            _ => 0.0,
+        }
     }
 }
 
@@ -120,17 +138,35 @@ mod tests {
     }
 
     #[test]
-    fn scrolling_back_down_past_the_top_pulls_from_the_top() {
+    fn pulling_the_page_down_at_its_top_opens_its_large_title_and_it_stays_open() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
-        let end = app.max_scroll();
-        app.touch(Touch::Down(700.0, 2000.0), &f, 0);
-        app.touch(Touch::Move(700.0, 2000.0 - end), &f, 100);
-        assert_eq!(app.top().1, app.max_scroll(), "the drag ran the page to its end");
-        app.touch(Touch::Move(700.0, 2100.0), &f, 500);
-        assert_eq!(app.top().1, 0.0);
-        assert!(app.overscroll(500) < 0.0, "the last 100 px pull the page down");
+        let head = app.head_max();
+        assert!(head > 0.0, "a page with a title has room for it");
+        // Down the page's margin, clear of what it holds.
+        let x = app.theme().m.margin / 2.0;
+        // Half way down the page follows the finger, and let go it stays.
+        app.touch(Touch::Down(x, 2000.0), &f, 0);
+        app.touch(Touch::Move(x, 2000.0 + head / 2.0), &f, 100);
+        assert_eq!(app.top().1, -head / 2.0, "the page follows the finger down");
+        app.touch(Touch::Up, &f, 200);
+        app.tick(1000);
+        assert_eq!(app.top().1, -head / 2.0, "let go, the page stays where it was pulled");
+        // Down to the end of the title's room, then the pull resists.
+        app.touch(Touch::Down(x, 2000.0), &f, 1200);
+        app.touch(Touch::Move(x, 2000.0 + head), &f, 1300);
+        assert_eq!(app.top().1, -head, "as far down as its large title's room");
+        app.touch(Touch::Move(x, 2000.0 + head + 400.0), &f, 1400);
+        assert!(app.overscroll(1400) < 0.0, "past that the pull resists");
+        app.touch(Touch::Up, &f, 1500);
+        app.tick(3000);
+        assert_eq!(app.top().1, -head, "let go, it comes back to the title whole");
+        assert_eq!(app.overscroll(3000), 0.0);
+        // Dragged up again, the title goes away.
+        app.touch(Touch::Down(x, 2000.0), &f, 3200);
+        app.touch(Touch::Move(x, 2000.0 - head), &f, 3300);
+        assert_eq!(app.top().1, 0.0, "the page closes over its title again");
     }
 
     #[test]
@@ -330,21 +366,25 @@ mod tests {
         let m = app.theme().m;
         // Ink standing in the middle of the space above the content: none
         // at rest, the page naming itself at the left of the bar.
-        let middle = |app: &mut App, now: u64| {
+        // Where a page pulled down `d` pixels has its large title's middle.
+        let middle = |app: &mut App, now: u64, d: f32| {
             let mut c = Canvas::new(W, H);
             app.compose(&mut c, &f, &i, "09:22", now);
             let (x0, x1) = (W * 2 / 5, W * 3 / 5);
-            let (y0, y1) = ((m.status_cy + m.status_px) as u32, (m.back_cy + m.dp(60.0)) as u32);
-            (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| c.pixel(x, y).r < 100).count()
+            let cy = ((m.status_bottom + m.back_cy + d) / 2.0) as u32;
+            ((cy - 40)..(cy + 40)).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| c.pixel(x, y).r < 100).count()
         };
         app.frame(&f, &i);
-        assert_eq!(middle(&mut app, 0), 0, "nothing stands in the middle at rest");
-        app.touch(Touch::Down(700.0, 600.0), &f, 16);
-        app.touch(Touch::Move(700.0, 1000.0), &f, 32);
-        assert!(app.overscroll(32) < 0.0, "the page is pulled down over its top");
-        assert!(middle(&mut app, 32) > 200, "the pull has brought the large title in, centred");
+        let x = m.margin / 2.0;
+        assert_eq!(middle(&mut app, 0, 0.0), 0, "nothing stands in the middle at rest");
+        app.touch(Touch::Down(x, 600.0), &f, 16);
+        app.touch(Touch::Move(x, 1100.0), &f, 32);
+        assert!(app.top().1 < 0.0, "the page is pulled down over its top");
+        let pulled = -app.top().1;
+        assert!(middle(&mut app, 32, pulled) > 200, "the pull has brought the large title in, centred");
         app.touch(Touch::Up, &f, 48);
         app.tick(2000);
+        assert!(app.top().1 < 0.0, "let go, the page stays open");
         assert_eq!(app.overscroll(2000), 0.0, "let go, the page comes back");
     }
 

@@ -157,8 +157,9 @@ impl App {
 
     fn clamp_scroll(&mut self) {
         let max = self.max_scroll();
+        let head = self.head_max();
         let top = self.top_mut();
-        top.1 = top.1.clamp(0.0, max);
+        top.1 = top.1.clamp(-head, max);
     }
 
     /// Draw what the panel shows now: the page, the charging screen over it
@@ -602,8 +603,7 @@ impl App {
             let dx = if screen == Screen::Home { m.title_x - m.head_title_x } else { 0.0 };
             draw_faded(out, named, dx, pulled, t.pal.text, 1.0 - risen, 0.0);
             if risen > 0.0 {
-                let top = m.status_cy + m.status_px / 2.0;
-                let cy = (top + m.back_cy + pulled) / 2.0;
+                let cy = (m.status_bottom + m.back_cy + pulled) / 2.0;
                 draw_faded(out, pull_title, 0.0, cy - m.title_top, t.pal.text, risen, 0.0);
             }
         }

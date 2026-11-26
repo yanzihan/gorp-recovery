@@ -308,11 +308,16 @@ fn main() -> Result<()> {
                 app.state.wlan = Some(Wlan::default());
                 app.state.recovery_partitions = true;
                 app.frame(&fonts, &info);
-                // Held a third of the screen down, as far as a pull goes.
+                // Pulled a third of the screen down and let go: the page
+                // stays open, as the stock one does.
                 app.touch(Touch::Down(w as f32 / 2.0, h as f32 * 0.3), &fonts, 0);
                 app.touch(Touch::Move(w as f32 / 2.0, h as f32 * 0.3 + h as f32 / 3.0), &fonts, 50);
+                app.touch(Touch::Up, &fonts, 60);
+                // The stretch past the title's room springs back; the page
+                // itself stays open.
+                app.tick(1000);
                 let mut c = Canvas::new(w, h);
-                app.compose(&mut c, &fonts, &info, CLOCK, 50);
+                app.compose(&mut c, &fonts, &info, CLOCK, 1000);
                 let path = out.join(format!("{name}.png"));
                 write_png(&path, &c)?;
                 println!("wrote {}", path.display());

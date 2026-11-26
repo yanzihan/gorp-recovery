@@ -171,6 +171,8 @@ pub struct Weights {
     pub strong: f32,
     pub speed: f32,
     pub display: f32,
+    /// The page's name in the bar and raised over a pulled page.
+    pub page: f32,
 }
 
 pub const STOCK_WEIGHTS: Weights = Weights {
@@ -184,11 +186,14 @@ pub const STOCK_WEIGHTS: Weights = Weights {
     strong: 545.0,
     speed: 680.0,
     display: 480.0,
+    page: 600.0,
 };
 
 pub struct Fonts {
     /// Large page title.
     pub title: Face,
+    /// The page's name in the bar, and the large one a pull raises.
+    pub page: Face,
     /// Row, card and grid-value titles.
     pub heading: Face,
     /// Section captions.
@@ -262,6 +267,7 @@ impl Fonts {
         let face = |wght: f32| Face::new(data, index, wght);
         Ok(Fonts {
             title: face(w.title)?,
+            page: face(w.page)?,
             heading: face(w.heading)?,
             label: face(w.label)?,
             body: face(w.body)?,

@@ -598,11 +598,11 @@ pub fn big_title(t: &Theme, f: &Fonts, title: &str) -> Sprite {
 pub fn bar_title(t: &Theme, f: &Fonts, title: &str) -> Sprite {
     let m = &t.m;
     let (px, pad) = (m.head_title_px, blur_room(t));
-    let w = Canvas::new(0, 0).text_width(&f.heading, title, px);
+    let w = Canvas::new(0, 0).text_width(&f.page, title, px);
     let h = px * 1.5;
     let (x, y) = (m.head_title_x - pad, m.back_cy - h / 2.0 - pad);
     Sprite::capture(x, y, (w + pad * 2.0).ceil() as u32, (h + pad * 2.0).ceil() as u32, |c, dx, dy| {
-        c.text_vc(&f.heading, title, m.head_title_x + dx, m.back_cy + dy, px, Rgba::rgb(0, 0, 0), None);
+        c.text_vc(&f.page, title, m.head_title_x + dx, m.back_cy + m.dp(1.5) + dy, px, Rgba::rgb(0, 0, 0), None);
     })
 }
 
@@ -611,11 +611,11 @@ pub fn bar_title(t: &Theme, f: &Fonts, title: &str) -> Sprite {
 pub fn pull_title(t: &Theme, f: &Fonts, title: &str) -> Sprite {
     let m = &t.m;
     let pad = blur_room(t);
-    let w = Canvas::new(0, 0).text_width(&f.title, title, m.title_px);
+    let w = Canvas::new(0, 0).text_width(&f.page, title, m.title_px);
     let h = m.title_px * 1.4;
     let (x, y) = ((m.w as f32 - w) / 2.0 - pad, m.title_top - h / 2.0 - pad);
     Sprite::capture(x, y, (w + pad * 2.0).ceil() as u32, (h + pad * 2.0).ceil() as u32, |c, dx, dy| {
-        c.text_center(&f.title, title, m.w as f32 / 2.0 + dx, m.title_top + dy, m.title_px, Rgba::rgb(0, 0, 0));
+        c.text_center(&f.page, title, m.w as f32 / 2.0 + dx, m.title_top + m.dp(1.5) + dy, m.title_px, Rgba::rgb(0, 0, 0));
     })
 }
 

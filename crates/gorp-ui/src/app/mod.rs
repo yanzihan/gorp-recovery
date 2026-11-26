@@ -631,6 +631,10 @@ const HARD_BOUNCE_DP: f32 = 1667.0;
 /// How far, in dp, a page is pulled down before its large title stands
 /// whole.
 const PULL_TITLE_DP: f32 = 70.0;
+/// How far above its top a page opens for its large title, in dp: the
+/// stock display page's own room for it, its cards 202.7 dp lower with it
+/// standing than without.
+const HEAD_DP: f32 = 203.0;
 /// Blur, in dp, of a title faded out completely.
 const TITLE_BLUR_DP: f32 = 25.0 / 3.0;
 /// A search bar folding away: its icon and words fade out over the first
@@ -1375,7 +1379,7 @@ impl App {
         }
         if let Some(fling) = self.fling {
             let (y, done) = fling.at(now);
-            let next = y.clamp(0.0, self.max_scroll());
+            let next = y.clamp(-self.head_max(), self.max_scroll());
             let top = self.top_mut();
             if next != top.1 {
                 top.1 = next;

@@ -157,6 +157,9 @@ pub struct Metrics {
     pub status_right: f32,
     pub status_cy: f32,
     pub status_px: f32,
+    /// The foot of the status bar's band, where a pulled-down page's large
+    /// title is centred from.
+    pub status_bottom: f32,
 }
 
 impl Metrics {
@@ -212,19 +215,20 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         title_px: dp(32.0),
         title_x: dp(28.6),
         title_top: dp(117.7),
-        // The stock display page's own title row: the ink 61 dp in, set at
-        // the size of its 16.7 dp ink.
+        // The stock display page's own title row: the `<` ink 30.3..39.3 dp
+        // across and 17.7 dp tall about 65.2 dp down, its name 61 dp in, set
+        // at the size of its 16.7 dp ink.
+        back_x: dp(30.3),
+        back_cy: dp(65.2),
+        back_w: dp(9.0),
+        back_h: dp(17.7),
+        back_stroke: dp(2.0),
         head_title_x: dp(61.0),
         head_title_px: dp(18.0),
-        back_x: dp(26.3),
-        back_cy: dp(75.7),
-        back_w: dp(11.7),
-        back_h: dp(21.0),
-        back_stroke: dp(1.8),
         stroke: dp(2.0),
         // The page's content starts just under the bar that names it, as
         // the stock display page keeps its cards.
-        content_top: dp(105.7),
+        content_top: dp(95.2),
         search_h: dp(43.7),
         search_text_inset: dp(43.7),
         after_search: dp(12.7),
@@ -257,8 +261,10 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         slider_hint: dp(36.0),
         status_x: dp(37.0),
         status_right: dp(20.33),
-        status_cy: dp(25.7),
+        // The stock status bar's clock and marks stand about 19.5 dp down.
+        status_cy: dp(19.5),
         status_px: dp(14.1),
+        status_bottom: dp(33.0),
     }
 }
 
