@@ -365,15 +365,19 @@ impl App {
                     return fx;
                 }
                 match sheet {
-                    Sheet::Date { y: year, mo, d } => self.touch_calendar(t, x, y, year, mo, d),
+                    Sheet::Date { y: year, mo, d } => {
+                        self.touch_calendar(t, x, y, year, mo, d);
+                        Vec::new()
+                    }
                     Sheet::DateWheels { y: year, mo, d, .. } => {
                         if self.heading_hit(t, x, y) {
                             // The arrow points up over the wheels: tapping
                             // it brings the calendar back.
                             self.sheet = Some(Sheet::Date { y: year, mo, d });
                             self.dirty = true;
+                            Vec::new()
                         } else {
-                            self.grab_wheel(t, x, y, true, 3);
+                            self.grab_wheel(t, x, y, true, 3)
                         }
                     }
                     Sheet::Time { .. } => self.grab_wheel(t, x, y, false, 2),
@@ -382,18 +386,35 @@ impl App {
             Touch::Move(_, y) => {
                 if let Some((which, from, start)) = self.drag() {
                     let row = m.dp(ROW_DP);
-                    self.turn_wheel(which, start - (y - from) / row);
+                    // Each row the wheel comes to taps the motor, so a
+                    // finger knows where it has got to.
+                    let moved = self.turn_wheel(which, start - (y - from) / row);
+                    self.row_tick(moved)
+                } else {
+                    Vec::new()
                 }
             }
             Touch::Up => {
                 if let Some((which, ..)) = self.drag() {
                     // Let go, a wheel comes to rest on the row nearest.
-                    self.turn_wheel(which, self.wheel_pos()[which].round());
+                    let moved = self.turn_wheel(which, self.wheel_pos()[which].round());
                     self.release_wheel();
+                    self.row_tick(moved)
+                } else {
+                    Vec::new()
                 }
             }
         }
-        Vec::new()
+    }
+
+    /// The motor's tap for a wheel come to a row, when touch vibration is
+    /// on: the wheels answer row by row as the stock's do.
+    fn row_tick(&self, moved: bool) -> Vec<Effect> {
+        if moved && self.state.vibrate {
+            vec![Effect::Haptic]
+        } else {
+            Vec::new()
+        }
     }
 
     /// A tap while the calendar stands: the arrows step the month, the
@@ -450,12 +471,12 @@ impl App {
 
     /// A finger held on a wheel: turn it to the row the finger points at,
     /// and hold it from there.
-    fn grab_wheel(&mut self, t: &Theme, x: f32, y: f32, dated: bool, count: usize) {
+    fn grab_wheel(&mut self, t: &Theme, x: f32, y: f32, dated: bool, count: usize) -> Vec<Effect> {
         let m = &t.m;
         let card = self.card(t);
         let mid = self.wheel_mid(t, dated);
         if (y - mid).abs() > m.dp(ROW_DP) * 1.6 {
-            return;
+            return Vec::new();
         }
         let centres: &[f32] = if dated { &[YEAR_X_DP, MONTH_X_DP, DAY_X_DP] } else { &[HOUR_X_DP, MINUTE_X_DP] };
         let mut pick: Option<(usize, f32)> = None;
@@ -465,11 +486,12 @@ impl App {
                 pick = Some((which, away));
             }
         }
-        let Some((which, _)) = pick else { return };
+        let Some((which, _)) = pick else { return Vec::new() };
         let row = m.dp(ROW_DP);
         let at = self.wheel_pos()[which].round() + ((y - mid) / row).round();
-        self.turn_wheel(which, at);
+        let moved = self.turn_wheel(which, at);
         self.hold_wheel(which, y, at);
+        self.row_tick(moved)
     }
 
     /// Keep hold of wheel `which` from `y` on, standing where it was turned.
@@ -500,8 +522,10 @@ impl App {
 
     /// Turn wheel `which` to stand at `at`, keeping the date or the time
     /// the other wheels hold: a day the month it turns to does not reach
-    /// falls back to the month's last.
-    fn turn_wheel(&mut self, which: usize, at: f32) {
+    /// falls back to the month's last. Gives whether the row it stands on
+    /// changed.
+    fn turn_wheel(&mut self, which: usize, at: f32) -> bool {
+        let was = self.wheel_pos()[which].round();
         self.sheet = match self.sheet {
             Some(Sheet::DateWheels { mut pos, drag, .. }) => {
                 pos[which] = at;
@@ -523,6 +547,7 @@ impl App {
             other => other,
         };
         self.dirty = true;
+        self.wheel_pos()[which].round() != was
     }
 
     /// Set the clock to what the sheet was left at, and put it away.
@@ -684,6 +709,29 @@ mod tests {
         let mut app = calendar(&f, &i);
         app.state.vibrate = false;
         assert!(app.touch(Touch::Down(cancel, y), &f, 0).is_empty(), "with touch vibration off, the motor stays still");
+    }
+
+
+    #[test]
+    fn a_wheel_taps_the_motor_as_it_passes_each_row() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::DateTime, W, H, PPD);
+        app.frame(&f, &i);
+        app.state.clock_parts = (2026, 11, 27, 6, 28);
+        app.show_time_sheet();
+        let t = app.theme();
+        let card = app.card(&t);
+        let mid = app.wheel_mid(&t, false);
+        let x = card.x + t.m.dp(HOUR_X_DP);
+        let row = t.m.dp(ROW_DP);
+        // Taking hold of the wheel on the row below turns it there.
+        assert_eq!(app.touch(Touch::Down(x, mid + row), &f, 0), vec![Effect::Haptic], "the row it comes to taps the motor");
+        // A finger moving within the row it already stands on taps nothing.
+        assert!(app.touch(Touch::Move(x, mid + row * 1.3), &f, 0).is_empty(), "no row is passed");
+        // A finger moving a whole row on taps once.
+        assert_eq!(app.touch(Touch::Move(x, mid + row * 1.9), &f, 0), vec![Effect::Haptic], "one row on, one tap");
+        app.state.vibrate = false;
+        assert!(app.touch(Touch::Move(x, mid + row * 2.6), &f, 8).is_empty(), "with touch vibration off, the motor stays still");
     }
 
     #[test]
