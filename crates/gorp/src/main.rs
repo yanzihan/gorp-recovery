@@ -243,7 +243,7 @@ enum Cmd {
     Ui {
         #[arg(long, default_value = "/gorp/device.toml")]
         config: std::path::PathBuf,
-        #[arg(long, default_value = "/gorp/MiSansVF.ttf")]
+        #[arg(long, default_value = "/gorp/NotoSansSCVF.ttf")]
         font: std::path::PathBuf,
         /// The terminal's monospaced typeface.
         #[arg(long, default_value = "/gorp/KirkMono-Regular.ttf")]

@@ -134,7 +134,7 @@ mod tests {
         read(&mut texts, &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
         assert!(texts.0.iter().any(|t| t.contains("簽章")), "the texts in traditional characters are read");
         let missing: BTreeSet<char> = texts.0.iter().flat_map(|t| t.chars()).filter(|&ch| !ch.is_control() && !f.body.has(ch)).collect();
-        assert!(missing.is_empty(), "MiSans draws none of {missing:?}");
+        assert!(missing.is_empty(), "the UI face draws none of {missing:?}");
     }
 
     #[test]

@@ -57,6 +57,9 @@ enum Cmd {
         /// The UI typeface.
         #[arg(long)]
         font: PathBuf,
+        /// The UI typeface's licence, which goes with it.
+        #[arg(long)]
+        font_license: PathBuf,
         /// The terminal's monospaced typeface.
         #[arg(long)]
         mono: PathBuf,
@@ -140,7 +143,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, config, font, mono, mono_license, third_party, no_mtp, add_files, partition_size: given, out } => {
+        Cmd::Recovery { stock, binary, config, font, font_license, mono, mono_license, third_party, no_mtp, add_files, partition_size: given, out } => {
             let size = match given {
                 Some(n) => usize::try_from(n).context("partition size")?,
                 None => partition_size(&stock)?,
@@ -183,6 +186,7 @@ fn main() -> Result<()> {
             }
             rd.add(paths::CONFIG, 0o644, read(&config)?)?;
             rd.add(paths::FONT, 0o644, read(&font)?)?;
+            rd.add(paths::FONT_LICENSE, 0o644, read(&font_license)?)?;
             rd.add(paths::MONO, 0o644, read(&mono)?)?;
             rd.add(paths::MONO_LICENSE, 0o644, read(&mono_license)?)?;
             // A stock ramdisk may run logd without any scheduling profiles,

@@ -880,6 +880,9 @@ pub struct Caret {
 
 /// How wide a text cursor is and how round its ends are, in dp.
 const CARET_W_DP: f32 = 2.0;
+/// How many em tall the stock search field's cursor stands, from its
+/// ascent to its descent (69 px at 16.9 dp on the S20+).
+const CURSOR_EM: f32 = 1.36;
 const CARET_RADIUS_DP: f32 = 0.35;
 
 /// The search page, as the stock one lays it out: how far down its field
@@ -1106,7 +1109,12 @@ fn draw_search_field(
 fn cursor(t: &Theme, f: &Fonts, x: f32, cy: f32, px: f32) -> Rect {
     let (ink_top, ink_bottom) = f.heading.ink(px);
     let base = cy - (ink_top + ink_bottom) / 2.0;
+    // The stock field's cursor stands 1.36 em tall, from the face's ascent
+    // to its descent; a face whose line box is taller is set to that
+    // height, so the cursor stays the stock's whatever the face.
     let (top, bottom) = f.heading.line(px);
+    let k = px * CURSOR_EM / (bottom - top);
+    let (top, bottom) = (top * k, bottom * k);
     Rect::new(x, base + top, t.m.dp(CARET_W_DP), bottom - top)
 }
 
@@ -2820,7 +2828,10 @@ mod tests {
         let px = t.m.row_title_px;
         let (ink_top, ink_bottom) = f.heading.ink(px);
         let base = cy - (ink_top + ink_bottom) / 2.0;
+        // The stock's cursor stands 1.36 em tall whatever the face.
         let (line_top, line_bottom) = f.heading.line(px);
+        let k = px * CURSOR_EM / (line_bottom - line_top);
+        let (line_top, line_bottom) = (line_top * k, line_bottom * k);
         // The cursor's pixels are blue, darker where the placeholder crosses
         // it; the field, its text and the placeholder are grey.
         let blue = |p: &[u8]| p[2] as i32 - p[0] as i32 > 60;
@@ -2880,7 +2891,7 @@ mod tests {
         let texts = [
             "GORP 是自由软件：你可以按照自由软件基金会发布的 GNU 通用公共许可证第 3 版，或者（由你选择）任何更新的版本，重新发布和修改它。",
             "You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.",
-            "GORP 的界面文字使用小米的 MiSans 字体，按《MiSans 字体知识产权许可协议》免费使用。",
+            "GORP 的界面文字使用 Noto Sans SC 字体，按 SIL 开源字体许可证 1.1 版免费使用。",
             "boot、init_boot、vendor_boot、dtbo、vbmeta 和 recovery",
             "Copyright 2026 The Kirk Mono Project Authors (https://github.com/kirklin/kirk-mono)",
             "This phone's system doesn't make an emptied data partition anew when it starts, so it can't be wiped.",

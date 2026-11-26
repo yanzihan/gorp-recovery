@@ -135,7 +135,8 @@ target/release/skyward-pack recovery \
   --binary target/aarch64-linux-android/release/skyward \
   --system-init target/system-init/aarch64-linux-android/release/system-init \
   --config devices/p3q.toml \
-  --font resources/fonts/MiSansVF.ttf \
+  --font resources/fonts/NotoSansSCVF.ttf \
+  --font-license resources/fonts/NotoSansSC-OFL.txt \
   --mono resources/fonts/KirkMono-Regular.ttf \
   --mono-license resources/fonts/KirkMono-OFL.txt \
   --third-party --no-mtp \

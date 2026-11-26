@@ -594,7 +594,7 @@ pub(crate) mod samples {
     pub fn recovery(gorp: bool) -> Vec<u8> {
         let mut names = vec!["init", "system/bin/recovery", "prop.default"];
         if gorp {
-            names.extend(["gorp", "gorp/device.toml", "gorp/MiSansVF.ttf"]);
+            names.extend(["gorp", "gorp/device.toml", "gorp/NotoSansSCVF.ttf"]);
         }
         boot_image(0, &lz4_legacy(&archive(&names)))
     }

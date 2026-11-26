@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-/// One weight instance of a typeface. MiSans ships as a variable font, so
+/// One weight instance of a typeface. The UI face ships as a variable font, so
 /// every UI weight is the same file with a different `wght` coordinate.
 pub struct Face {
     pub(crate) font: FontRef<'static>,
@@ -238,10 +238,14 @@ impl FontInfo {
         };
         let needed = |id: u16| name(id).ok_or_else(|| anyhow!("the font names no entry {id}"));
         let version = needed(ttf_parser::name_id::VERSION)?;
+        // A variable font's family names its default instance ("… Thin"); the
+        // typographic family, when it gives one, names the family itself.
+        let family = name(ttf_parser::name_id::TYPOGRAPHIC_FAMILY).unwrap_or(needed(ttf_parser::name_id::FAMILY)?);
         Ok(FontInfo {
-            family: needed(ttf_parser::name_id::FAMILY)?,
-            // "Version 4.009" names the version twice in a row labelled 版本.
-            version: version.strip_prefix("Version ").unwrap_or(&version).to_string(),
+            family,
+            // "Version 4.009" names the version twice in a row labelled 版本;
+            // a converted face may go on to name the tools that made it.
+            version: version.strip_prefix("Version ").unwrap_or(&version).split(';').next().unwrap_or("").trim().to_string(),
             copyright: name(ttf_parser::name_id::COPYRIGHT_NOTICE),
         })
     }
@@ -306,7 +310,7 @@ impl Fonts {
 #[cfg(test)]
 pub(crate) fn bundled() -> Fonts {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/fonts");
-    Fonts::load(format!("{dir}/MiSansVF.ttf"), 0, format!("{dir}/KirkMono-Regular.ttf")).unwrap()
+    Fonts::load(format!("{dir}/NotoSansSCVF.ttf"), 0, format!("{dir}/KirkMono-Regular.ttf")).unwrap()
 }
 
 #[cfg(test)]
@@ -314,14 +318,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_line_is_as_tall_as_the_stock_search_fields_cursor() {
+    fn the_ui_face_draws_the_stock_search_fields_ink() {
         // Galaxy S20+ 5G, 3 px a dp, the search field's 16.9 dp text: its
-        // placeholder's ink 47 px tall, its cursor 69 px, measured on screen.
+        // placeholder's ink 47 px tall, measured on screen. The field's
+        // cursor stands 69 px whatever the face (see `widgets`).
         let f = bundled();
         let em = 16.9 * 3.0;
         let (ink_top, ink_bottom) = f.heading.ink(em);
-        let (top, bottom) = f.heading.line(em);
         assert!((ink_bottom - ink_top - 47.0).abs() <= 2.0, "ink {ink_top}..{ink_bottom}");
-        assert!((bottom - top - 69.0).abs() <= 2.0, "line {top}..{bottom}");
     }
 }

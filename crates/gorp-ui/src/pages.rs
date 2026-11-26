@@ -621,7 +621,7 @@ pub fn specs(cx: &Ctx) -> Frame {
     y = widgets::info_card(&mut c, t, f, y + gap, &[(l.pick(["机身存储", "內建儲存空間", "Internal storage"]), storage)]);
     let links = widgets::list(&mut c, t, f, y + gap, &[
         Row::new(l.pick(LICENSE)).trail(Trail::Value("GPL-3.0")),
-        Row::new(l.pick(FONTS)).trail(Trail::Value("MiSans")),
+        Row::new(l.pick(FONTS)).trail(Trail::Value("Noto Sans SC")),
     ]);
     out.extend(hits(&links.rows, &[Action::Open(Screen::License), Action::Open(Screen::FontLicense)]));
     Frame::new(t, fit(c, t, links.bottom), out, l.pick(SPECS), top)
@@ -3054,6 +3054,10 @@ pub fn license(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, bottom), Vec::new(), l.pick(LICENSE), top)
 }
 
+/// The UI typeface's licence, which names the copyright holders on its
+/// first lines; the image carries the same file beside the font.
+const UI_LICENSE: &str = include_str!("../../../resources/fonts/NotoSansSC-OFL.txt");
+
 /// The monospaced typeface's licence, which names the copyright holders on
 /// its first lines; the image carries the same file beside the font.
 const MONO_LICENSE: &str = include_str!("../../../resources/fonts/KirkMono-OFL.txt");
@@ -3065,17 +3069,19 @@ pub fn font_license(cx: &Ctx) -> Frame {
     let top = t.m.content_top;
     let (typeface, version, copyright) = (l.pick(["字体", "字型", "Typeface"]), l.pick(["版本", "版本", "Version"]), l.pick(["版权", "版權", "Copyright"]));
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["界面文字", "介面文字", "Interface text"]));
+    let ui_holders: Vec<&str> = UI_LICENSE.lines().take_while(|l| l.starts_with("Copyright")).collect();
     let y = widgets::info_card(&mut c, t, f, y, &[
         (typeface, f.info.family.clone()),
         (version, f.info.version.clone()),
-        (copyright, f.info.copyright.clone().expect("MiSans names its copyright holder")),
+        (copyright, ui_holders.join("\n")),
+        (l.pick(LICENSE_TERMS), l.pick(["SIL 开源字体许可证 1.1 版（OFL-1.1）", "SIL 開放字型授權條款 1.1 版（OFL-1.1）", "SIL Open Font License, version 1.1 (OFL-1.1)"]).to_string()),
     ]);
-    let misans = l.pick([
-        "界面文字使用小米 MiSans 字体，依据《MiSans 字体知识产权许可协议》免费使用。字体文件未经修改，仅随 GORP 提供，不单独分发。\n\n协议全文可在 MiSans 官方网站查看。",
-        "介面文字使用小米 MiSans 字型，依據《MiSans 字體知識產權許可協議》免費使用。字型檔案未經修改，僅隨 GORP 提供，不單獨散布。\n\n協議全文可在 MiSans 官方網站查看。",
-        "The interface text is set in Xiaomi's MiSans, used free of charge under the MiSans Font Intellectual Property License Agreement. The font files are unchanged, and come with GORP alone, never on their own.\n\nThe agreement in full is on the MiSans website.",
+    let interface = l.pick([
+        "界面文字使用 Noto Sans SC 字体（中英文同一款可变字体），依据 SIL 开源字体许可证 1.1 版（OFL-1.1）免费使用；该许可证允许自由使用、修改和再发布字体，但不允许单独出售字体。字体文件未经修改。\n\n许可证全文位于 /gorp/NotoSansSC-OFL.txt，也可在 openfontlicense.org 查看。",
+        "介面文字使用 Noto Sans SC 字型（中英文同一款可變字型），依據 SIL 開放字型授權條款 1.1 版（OFL-1.1）免費使用；這份授權條款允許自由使用、修改和再散布字型，但不允許單獨出售字型。字型檔案未經修改。\n\n授權條款全文位於 /gorp/NotoSansSC-OFL.txt，也可在 openfontlicense.org 查看。",
+        "The interface text is set in Noto Sans SC, one variable face for Chinese and Latin, used free of charge under the SIL Open Font License, version 1.1. The license lets the font be used, changed and passed on freely, but not sold on its own; the font files are unchanged.\n\nThe license in full is at /gorp/NotoSansSC-OFL.txt, and on openfontlicense.org.",
     ]);
-    let y = widgets::paragraph(&mut c, t, f, y + t.m.dp(4.0), misans);
+    let y = widgets::paragraph(&mut c, t, f, y + t.m.dp(4.0), interface);
     let y = widgets::section(&mut c, t, f, y, l.pick(["终端文字", "終端機文字", "Terminal text"]));
     let holders: Vec<&str> = MONO_LICENSE.lines().take_while(|l| l.starts_with("Copyright")).collect();
     let y = widgets::info_card(&mut c, t, f, y, &[
