@@ -296,15 +296,11 @@ impl App {
                         // draws the page home as if by a magnet, the way it
                         // was moved telling: up takes it to the bar, down
                         // opens the title whole, and from here a glide never
-                        // carries on into the content. The way the finger was
-                        // going as it lifted tells first, then the drag's own
-                        // net movement for a finger that rested before
-                        // lifting, the last pixel or two before a lift being
-                        // the finger's own jitter.
+                        // carries on into the content. The drag's own net
+                        // movement is read first, the last pixel or two
+                        // before a lift being the finger's own jitter.
                         let net = self.top().1 - from;
-                        let way = self.tracker.way(now);
-                        let dir = if way != 0.0 { way } else if net.abs() > 0.5 { net.signum() } else { dir };
-                        self.settle_head(now, dir);
+                        self.settle_head(now, if net.abs() > 0.5 { net.signum() } else { dir });
                     } else {
                         let folding = |s: f32| self.frame.as_ref().is_some_and(|fr| fr.settle(s) != s);
                         let glide = (speed.abs() >= m.dp(MIN_FLING_DP)).then(|| {

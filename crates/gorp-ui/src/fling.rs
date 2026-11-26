@@ -24,24 +24,6 @@ impl Tracker {
         self.samples.push((at, y));
     }
 
-    /// Which way the page was being moved as the finger lifted at `at`:
-    /// up (1), down (−1), or neither (0) when the finger rested before
-    /// lifting or moved too little to tell. The page moves the other way
-    /// from the finger.
-    pub fn way(&self, at: u64) -> f32 {
-        let Some(&(last, end)) = self.samples.last() else { return 0.0 };
-        if at.saturating_sub(last) > REST_MS {
-            return 0.0;
-        }
-        let Some(&(first, start)) = self.samples.first() else { return 0.0 };
-        let dy = end - start;
-        if first == last || dy.abs() < 2.0 {
-            0.0
-        } else {
-            -dy.signum()
-        }
-    }
-
     /// Pixels per second along y for a lift at `at`: the slope at the last
     /// sample of the parabola fitted to the last 100 ms of samples by least
     /// squares, so a finger speeding up is measured at its lift; zero when
