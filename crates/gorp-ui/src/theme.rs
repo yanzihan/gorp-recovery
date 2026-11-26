@@ -109,6 +109,10 @@ pub struct Metrics {
     pub title_px: f32,
     pub title_x: f32,
     pub title_top: f32,
+    /// Where the large title's ink stands, centred, when a pull over the
+    /// top has brought it in: the stock's holds at this height however far
+    /// the pull goes, measured off it.
+    pub pull_title_cy: f32,
     /// The page's title in the bar at the top, beside the `<`: where its
     /// ink starts, and the type it is set at.
     pub head_title_x: f32,
@@ -217,6 +221,7 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         title_px: dp(32.0),
         title_x: dp(28.6),
         title_top: dp(117.7),
+        pull_title_cy: dp(151.2),
         // The stock display page's own title row: the `<` ink 30.3..39.3 dp
         // across and 17.7 dp tall about 65.2 dp down, its name 61 dp in, set
         // at the size of its 16.7 dp ink.

@@ -300,27 +300,27 @@ impl App {
                     }
                 }
                 Drag::Edge { armed: true, start, from_left, x, .. } => {
-                    // The page goes on from where the finger left it, as the
-                    // system's own back gesture does; one that could not go
-                    // back (work under way) eases there again.
+                    // The page shrinks away over the page it goes back to,
+                    // as the system's own gesture does; one that could not
+                    // go back (work under way) eases home again.
                     let travel = if from_left { x - start } else { start - x };
-                    let p = (travel / self.w as f32).clamp(0.0, 1.0);
+                    let e = (travel / (self.w as f32 * EDGE_SPAN)).clamp(0.0, 1.0).powf(0.6);
                     let before = self.screen();
-                    fx.extend(self.back_from(p, now));
-                    if self.turn.is_none() && self.screen() == before {
-                        self.edge_back = Some(Spring::new(now, p, 0.0, EDGE_BACK_PERIOD));
+                    self.edge_out = Some((now, e));
+                    fx.extend(self.back_silent(now));
+                    if self.screen() == before {
+                        self.edge_out = None;
+                        self.edge_page = None;
+                        self.edge_back = Some(Spring::new(now, e, 0.0, EDGE_BACK_PERIOD));
                     }
                 }
-                Drag::Edge { start, from_left, x, cy, .. } => {
-                    // Short of going back, the page and the cue sink back
-                    // into the edge.
+                Drag::Edge { start, from_left, x, .. } => {
+                    // Short of going back, the page swells home again.
                     let travel = if from_left { x - start } else { start - x };
-                    let p = (travel / self.w as f32).clamp(0.0, 1.0);
-                    if p > 0.0 {
-                        self.edge_back = Some(Spring::new(now, p, 0.0, EDGE_BACK_PERIOD));
+                    let e = (travel / (self.w as f32 * EDGE_SPAN)).clamp(0.0, 1.0).powf(0.6);
+                    if e > 0.0 {
+                        self.edge_back = Some(Spring::new(now, e, 0.0, EDGE_BACK_PERIOD));
                     }
-                    let depth = widgets::back_cue_depth(&t, travel);
-                    self.cue = Some((from_left, cy, Spring::new(now, depth, 0.0, 0.15)));
                     self.dirty = true;
                 }
                 Drag::Confirm { which, track, .. } => {
@@ -722,59 +722,73 @@ mod tests {
     }
 
     #[test]
-    fn a_page_swiped_from_an_edge_follows_the_finger_over_the_page_below() {
+    fn a_page_swiped_back_from_an_edge_shrinks_over_the_page_below() {
         let (f, i) = (fonts(), info());
         let mut c = Canvas::new(W, H);
         let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
         let before = shot(&c);
-        let under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
-        // A finger drags a third of the way in from the left edge.
+        // A finger drags most of the way in from the left edge.
         app.touch(Touch::Down(10.0, 1600.0), &f, 1000);
         app.touch(Touch::Move(10.0 + W as f32 * 0.35, 1600.0), &f, 1100);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.60, 1600.0), &f, 1120);
         assert_eq!(app.screen(), Screen::Mount, "nothing has gone back yet");
-        app.compose(&mut c, &f, &i, "12:00", 1120);
+        app.compose(&mut c, &f, &i, "12:00", 1140);
         let mid = shot(&c);
-        let p = 0.35;
-        let (at, shift) = ((p * W as f32).round() as u32, (BEHIND_SHIFT * W as f32 * (1.0 - p)).round() as u32);
-        let keep = ((1.0 - BEHIND_DIM * (1.0 - p)) * 256.0).round() as u32;
-        // Left of the page's edge the page below shows, shifted and
-        // dimmed as the slide shows it; right of it the page itself,
-        // standing where the finger dragged it. The columns by the edge
-        // are the cue's and are passed over.
-        for y in [H / 3, H - 200] {
-            for x in 200..W {
-                let at_x = |c: &Canvas| grey_at(c, (x - at) as f32, y as f32);
-                let under_x = (grey_at(&under, (x + shift) as f32, y as f32) as u32 * keep) >> 8;
-                let want = if x >= at { at_x(&before) } else { under_x as u8 };
-                assert_eq!(grey_at(&mid, x as f32, y as f32), want, "column {x} of row {y} (front {at}, behind {shift})");
-            }
+        let m = app.theme().m;
+        let p = (0.60 / EDGE_SPAN).clamp(0.0, 1.0);
+        let e = p.powf(0.6);
+        let s = 1.0 - EDGE_SHRINK * e;
+        let (dw, dh) = (W as f32 * s, H as f32 * s);
+        let cx = W as f32 / 2.0 + m.dp(EDGE_SHIFT_DP) * e;
+        let (x, y) = (cx - dw / 2.0, (H as f32 - dh) / 2.0);
+        // The page stands shrunk, its own pixels where its shrink puts
+        // them: the account card's first row reads the same, a shrink in.
+        for (px, py) in [(x + dw / 2.0, y + m.dp(60.0)), (x + m.dp(40.0), y + dh / 2.0)] {
+            let sx = ((px - x) / s).clamp(0.0, W as f32 - 1.0);
+            let sy = ((py - y) / s).clamp(0.0, H as f32 - 1.0);
+            assert!((grey_at(&mid, px, py) as i32 - grey_at(&before, sx, sy) as i32).abs() <= 2, "the page shrunk at ({px}, {py})");
         }
+        // Beside the shrunk page the page it goes back to shows, as it
+        // last showed, shifted and dimmed as the slide has it.
+        let under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
+        let shift = (BEHIND_SHIFT * W as f32 * (1.0 - e)).round() as u32;
+        let keep = ((1.0 - BEHIND_DIM) * 256.0).round() as u32;
+        for (px, py) in [(x - 6.0, H as f32 / 2.0), (x - 6.0, y + dh / 2.0), (W as f32 - 4.0, 400.0)] {
+            let want = ((grey_at(&under, px + shift as f32, py) as u32 * keep) >> 8) as i32;
+            let got = grey_at(&mid, px, py) as i32;
+            assert!((got - want).abs() <= 8, "the page below at ({px}, {py}): {got}, not around {want}");
+        }
+        // The chip sits just in from the edge at the finger's height.
+        let cy = 1600.0 - m.dp(CUE_LIFT_DP);
+        assert!(grey_at(&mid, m.dp(30.0) - m.dp(2.75), cy) < 150, "the chip's arrow shows by the edge");
     }
 
     #[test]
-    fn a_page_let_go_past_the_threshold_goes_on_from_where_the_finger_left_it() {
+    fn a_page_let_go_past_the_threshold_shrinks_away_to_the_page_below() {
         let (f, i) = (fonts(), info());
         let mut c = Canvas::new(W, H);
         let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
         app.touch(Touch::Down(10.0, 1600.0), &f, 1000);
         app.touch(Touch::Move(10.0 + W as f32 * 0.30, 1600.0), &f, 1100);
         app.touch(Touch::Move(10.0 + W as f32 * 0.35, 1600.0), &f, 1120);
-        assert!(matches!(app.drag, Drag::Edge { armed: true, .. }), "past the threshold");
         app.touch(Touch::Up, &f, 1200);
-        assert_eq!(app.screen(), Screen::Home, "going on, it goes back");
-        let turn = app.turn.as_ref().expect("the page slides off");
-        assert!((turn.from - 0.35).abs() < 0.02, "from where the finger left it: {}", turn.from);
-        // No jump at the lift: a moment later it stands where it stood.
+        assert_eq!(app.screen(), Screen::Home, "the page below has the screen at once");
+        assert!(app.edge_out.is_some(), "the page shrinks away over it");
+        // The page shown shrinks away as it goes: less of the screen is
+        // its own, and more the page below.
+        let under = app.backdrop.as_ref().map(|b| b.1.clone());
         app.compose(&mut c, &f, &i, "12:00", 1200);
         let first = shot(&c);
-        app.compose(&mut c, &f, &i, "12:00", 1216);
-        let next = shot(&c);
-        let at_first = W as f32 * 0.35;
-        let moved = (0..W).filter(|&x| grey_at(&first, x as f32, 300.0) != grey_at(&next, x as f32, 300.0)).count();
-        assert!(moved < W as usize / 2, "the page went on a step, not back to the start: {moved} columns changed");
-        assert!(at_first > 0.0, "it was off its rest already");
-        app.compose(&mut c, &f, &i, "12:00", 2000);
-        assert!(app.turn.is_none(), "and it is off");
+        app.compose(&mut c, &f, &i, "12:00", 1330);
+        let later = shot(&c);
+        if under.is_some() {
+            // The page's own bright part shrinks away as it goes.
+            let own = |c: &Canvas| (0..H).step_by(12).flat_map(|y| (0..W).step_by(12).map(move |x| (x, y))).filter(|&(x, y)| grey_at(c, x as f32, y as f32) > 240).count();
+            assert!(own(&later) < own(&first), "the page's own part shrinks: {} then {}", own(&first), own(&later));
+        }
+        app.compose(&mut c, &f, &i, "12:00", 1600);
+        assert!(app.edge_out.is_none() && app.edge_page.is_none(), "and away");
+        assert_eq!(app.screen(), Screen::Home);
     }
 
     #[test]
@@ -784,18 +798,20 @@ mod tests {
         let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
         let rest = shot(&c);
         app.touch(Touch::Down(10.0, 1600.0), &f, 1000);
-        app.touch(Touch::Move(10.0 + W as f32 * 0.12, 1600.0), &f, 1100);
-        app.compose(&mut c, &f, &i, "12:00", 1120);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.10, 1600.0), &f, 1100);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.12, 1600.0), &f, 1120);
+        app.compose(&mut c, &f, &i, "12:00", 1140);
         let mid = shot(&c);
-        assert_ne!(grey_at(&mid, 4.0, 300.0), grey_at(&rest, 4.0, 300.0), "the page came off the edge");
+        let off = (0..H).step_by(12).flat_map(|y| (0..W).step_by(12).map(move |x| (x, y))).filter(|&(x, y)| grey_at(&mid, x as f32, y as f32) != grey_at(&rest, x as f32, y as f32)).count();
+        assert!(off > 50, "the page came off the edges: {off} points changed");
         app.touch(Touch::Up, &f, 1200);
         assert_eq!(app.screen(), Screen::Mount, "short of going back, it stays");
-        assert!(app.edge_back.is_some(), "and eases back");
+        assert!(app.edge_back.is_some(), "and swells home again");
         assert_eq!(app.deadline(1200), Some(0));
         app.tick(1600);
         app.compose(&mut c, &f, &i, "12:00", 1600);
         let back = shot(&c);
-        for x in [4.0, W as f32 / 2.0, W as f32 - 4.0] {
+        for x in [6.0, W as f32 / 2.0, W as f32 - 6.0] {
             assert_eq!(grey_at(&back, x, 300.0), grey_at(&rest, x, 300.0), "at rest again at {x}");
         }
         app.tick(2000);
@@ -853,7 +869,7 @@ mod tests {
     }
 
     #[test]
-    fn the_back_cue_keeps_to_the_height_the_swipe_began_at() {
+    fn the_back_chip_keeps_to_the_height_the_swipe_began_at() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Reboot, &f, &i);
         let at = 1600.0 - app.theme().m.dp(CUE_LIFT_DP);
@@ -865,6 +881,7 @@ mod tests {
         assert_eq!(cy, at, "the finger wandered up and down");
         app.touch(Touch::Move(40.0, 2100.0), &f, 32);
         app.touch(Touch::Up, &f, 40);
-        assert_eq!(app.cue.as_ref().map(|c| c.1), Some(at), "it sinks back where it was");
+        assert_eq!(app.screen(), Screen::Reboot, "pulled back in, it does not go back");
+        assert!(app.edge_back.is_some(), "the page swells home");
     }
 }

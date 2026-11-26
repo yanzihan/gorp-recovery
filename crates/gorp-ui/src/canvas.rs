@@ -653,6 +653,81 @@ impl Canvas {
         self.data[dst..dst + len].copy_from_slice(&src.data[at..at + len]);
     }
 
+    /// Put the whole of `src` on the canvas, shifted `shift` columns left
+    /// and every pixel of it darkened by `dim`: the page below a page a
+    /// finger pulls away from an edge. The columns the shift leaves at the
+    /// right take the page's own last column, so nothing black shows.
+    pub fn put_dimmed(&mut self, src: &Canvas, shift: i32, dim: f32) {
+        assert!(src.whole() && self.whole(), "a page put dimmed is whole");
+        assert_eq!(src.w, self.w, "the page is the screen's width");
+        let (w, h) = (self.w as usize, self.h as usize);
+        let keep = ((1.0 - dim.clamp(0.0, 1.0)) * 256.0).round() as u32;
+        let shift = shift.clamp(0, self.w as i32) as usize;
+        let row = w * 4;
+        for y in 0..h {
+            let (into, from) = (y * row, y * row + shift * 4);
+            let line = self.data[into..into + row].as_chunks_mut::<4>().0;
+            let seen = src.data[from..from + (w - shift) * 4].as_chunks::<4>().0;
+            for (x, px) in line.iter_mut().enumerate() {
+                let s = if x + shift < w { seen[x] } else { seen[w - shift - 1] };
+                for c in 0..3 {
+                    px[c] = ((s[c] as u32 * keep + 128) >> 8) as u8;
+                }
+                px[3] = 255;
+            }
+        }
+    }
+
+    /// Put `src` onto the canvas shrunk to `s` of its size, its top-left
+    /// corner at (`x`, `y`), its own corners rounded to `radius` pixels and
+    /// the whole of it mixed in at `alpha`: the page a finger swipes back
+    /// from, which the stock shrinks over the page it goes back to.
+    pub fn shrink_put(&mut self, src: &Canvas, x: i32, y: i32, s: f32, radius: f32, alpha: f32) {
+        assert!(src.whole() && self.whole(), "a page shrunk is whole");
+        let a = (alpha.clamp(0.0, 1.0) * 256.0).round() as u32;
+        if a == 0 || s <= 0.0 {
+            return;
+        }
+        let (sw, sh) = (src.w as f32, src.h as f32);
+        let (dw, dh) = ((sw * s).round() as i32, (sh * s).round() as i32);
+        let (dwf, dhf) = (dw as f32, dh as f32);
+        // The source column each column is taken from, worked out once.
+        let cols: Vec<usize> = (0..dw.max(0) as usize).map(|i| (((i as f32 + 0.5) / s) as u32).min(src.w - 1) as usize * 4).collect();
+        let row = self.w as usize * 4;
+        for j in 0..dh {
+            let dy = y + j;
+            if dy < 0 || dy >= self.h as i32 {
+                continue;
+            }
+            let sy = (((j as f32 + 0.5) / s) as u32).min(src.h - 1) as usize;
+            let take = sy * src.w as usize * 4;
+            let into = dy as usize * row;
+            let line = self.data[into..into + row].as_chunks_mut::<4>().0;
+            let from = &src.data[take..take + src.w as usize * 4].as_chunks::<4>().0;
+            for (i, at) in cols.iter().enumerate() {
+                let dx = x + i as i32;
+                if dx < 0 || dx >= self.w as i32 {
+                    continue;
+                }
+                let cover = round_cover(i as f32, j as f32, dwf, dhf, radius);
+                if cover <= 0.0 {
+                    continue;
+                }
+                let mut px = from[*at / 4];
+                if cover < 1.0 || a < 256 {
+                    let k = (cover * a as f32) as u32;
+                    let d = &mut line[dx as usize];
+                    for c in 0..4 {
+                        d[c] = ((px[c] as u32 * k + d[c] as u32 * (256 - k) + 128) >> 8) as u8;
+                    }
+                } else {
+                    px[3] = 255;
+                    line[dx as usize] = px;
+                }
+            }
+        }
+    }
+
     /// Stretch the canvas's last `band` pixels over `d` more of it, its
     /// edge staying where it is and the rows beside it growing; or, `d`
     /// negative, its first `band` the same way up. What a list past its
@@ -1310,6 +1385,16 @@ fn front_cover(x: i32, y: i32, front: i32, h: i32, radius: f32) -> f32 {
     let qx = front as f32 + radius - px;
     let qy = (py - half).abs() - (half - radius);
     let d = if qx > 0.0 && qy > 0.0 { qx.hypot(qy) - radius } else { qx.max(qy) - radius };
+    (0.5 - d).clamp(0.0, 1.0)
+}
+
+/// How much of the pixel at (`x`, `y`) of a `w` by `h` rectangle with
+/// corners `r` round it lies inside.
+fn round_cover(x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
+    let (px, py) = (x + 0.5, y + 0.5);
+    let qx = (px - w / 2.0).abs() - (w / 2.0 - r);
+    let qy = (py - h / 2.0).abs() - (h / 2.0 - r);
+    let d = if qx > 0.0 && qy > 0.0 { qx.hypot(qy) - r } else { qx.max(qy) - r };
     (0.5 - d).clamp(0.0, 1.0)
 }
 

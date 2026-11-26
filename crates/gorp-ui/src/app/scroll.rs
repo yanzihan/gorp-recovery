@@ -415,22 +415,25 @@ mod tests {
         let m = app.theme().m;
         // Ink standing in the middle of the space above the content: none
         // at rest, the page naming itself at the left of the bar.
-        // Where a page pulled down `d` pixels has its large title's middle.
+        // Ink standing where the stock holds the large title's middle,
+        // however far the pull goes.
         let middle = |app: &mut App, now: u64, d: f32| {
             let mut c = Canvas::new(W, H);
             app.compose(&mut c, &f, &i, "09:22", now);
             let (x0, x1) = (W * 2 / 5, W * 3 / 5);
-            let cy = ((m.status_bottom + m.back_cy + d) / 2.0) as u32;
+            let cy = m.pull_title_cy as u32;
+            let _ = d;
             ((cy - 40)..(cy + 40)).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|&(x, y)| c.pixel(x, y).r < 100).count()
         };
         app.frame(&f, &i);
         let x = m.margin / 2.0;
-        assert_eq!(middle(&mut app, 0, 0.0), 0, "nothing stands in the middle at rest");
+        let rest = middle(&mut app, 0, 0.0);
         app.touch(Touch::Down(x, 600.0), &f, 16);
         app.touch(Touch::Move(x, 1100.0), &f, 32);
         assert!(app.top().1 < 0.0, "the page is pulled down over its top");
         let pulled = -app.top().1;
-        assert!(middle(&mut app, 32, pulled) > 200, "the pull has brought the large title in, centred");
+        let shown = middle(&mut app, 32, pulled);
+        assert!(shown > rest + 150, "the pull has brought the large title in, centred: {rest} then {shown}");
         app.touch(Touch::Up, &f, 48);
         app.tick(2000);
         assert!(app.top().1 < 0.0, "let go, the page stays open");

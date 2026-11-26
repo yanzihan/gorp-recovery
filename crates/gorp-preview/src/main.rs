@@ -295,6 +295,52 @@ fn main() -> Result<()> {
         }
         // A page pulled down over its top, as a finger pulls it: the phone
         // 1080 pixels wide at 480 dpi, its large title brought in.
+        // A page swiped back from an edge, caught at a few points of the
+        // swipe: frames to hold against the stock's own gesture.
+        Some("--back") => {
+            let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
+            let (w, h) = (b4q.display.width, b4q.display.height);
+            let ppd = b4q.display.density as f32 / 160.0;
+            let mut info = p3q(&b4q);
+            info.model = "Galaxy Z Flip4 5G".into();
+            info.codename = "b4q".into();
+            for travel in [0.25f32, 0.5, 0.75, 1.0] {
+                let mut app = App::new(Screen::Home, w, h, ppd);
+                app.state.lang = lang;
+                app.state.data = Data::Open;
+                app.state.wlan = Some(Wlan::default());
+                app.state.recovery_partitions = true;
+                let mut c = Canvas::new(w, h);
+                // The home page shows first, the settings page opens over
+                // it, and the slide in is over before the finger comes down.
+                app.compose(&mut c, &fonts, &info, CLOCK, 0);
+                let settings = app.frame(&fonts, &info).hits.iter().find(|hit| hit.action == Action::Open(Screen::Settings)).expect("the settings row").rect;
+                let (sx, sy) = (settings.x + settings.w / 2.0, settings.y + settings.h / 2.0);
+                app.touch(Touch::Down(sx, sy), &fonts, 1000);
+                app.touch(Touch::Up, &fonts, 1000);
+                app.compose(&mut c, &fonts, &info, CLOCK, 1000);
+                app.compose(&mut c, &fonts, &info, CLOCK, 2000);
+                // Then a finger in from the left edge, held.
+                app.touch(Touch::Down(10.0, h as f32 * 0.45), &fonts, 3000);
+                app.touch(Touch::Move(10.0 + w as f32 * travel * 0.5, h as f32 * 0.45), &fonts, 3100);
+                app.touch(Touch::Move(10.0 + w as f32 * travel, h as f32 * 0.45), &fonts, 3200);
+                app.compose(&mut c, &fonts, &info, CLOCK, 3300);
+                let path = out.join(format!("back-{}.png", (travel * 100.0) as u32));
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+                if travel >= 1.0 {
+                    // Let go: the page shrinks away over the one below.
+                    app.touch(Touch::Up, &fonts, 3400);
+                    for (name, at) in [("back-close-1", 3400 + 87), ("back-close-2", 3400 + 173)] {
+                        app.compose(&mut c, &fonts, &info, CLOCK, at);
+                        let path = out.join(format!("{name}.png"));
+                        write_png(&path, &c)?;
+                        println!("wrote {}", path.display());
+                    }
+                }
+            }
+            return Ok(());
+        }
         Some("--pull") => {
             let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;
             let (w, h) = (b4q.display.width, b4q.display.height);

@@ -528,6 +528,26 @@ pub fn back_cue_depth(t: &Theme, travel: f32) -> f32 {
     t.m.dp(0.3096 * d - 5.679e-4 * d * d)
 }
 
+/// The chip the stock shows while a finger swipes back from a screen edge:
+/// a pale round disc just in from the edge at `cy`, holding a grey `<` —
+/// `>` from the right edge, the way the page goes.
+pub fn edge_chip(c: &mut Canvas, t: &Theme, from_left: bool, cy: f32, alpha: f32) {
+    const DISC: Rgba = Rgba::rgb(255, 255, 255).with_alpha(41);
+    const ARROW: Rgba = Rgba::rgb(94, 94, 94);
+    let m = &t.m;
+    if alpha <= 0.0 {
+        return;
+    }
+    let r = m.dp(22.0);
+    let cx = if from_left { m.dp(30.0) } else { m.w as f32 - m.dp(30.0) };
+    c.fill_circle(cx, cy, r, DISC.with_alpha((41.0 * alpha) as u8));
+    let (w, h, sw) = (m.dp(5.5), m.dp(11.0), m.dp(1.9));
+    let (tip, end) = (if from_left { cx - w / 2.0 } else { cx + w / 2.0 }, if from_left { cx + w / 2.0 } else { cx - w / 2.0 });
+    let ink = ARROW.with_alpha((255.0 * alpha) as u8);
+    c.line(tip, cy, end, cy - h / 2.0 + sw / 2.0, sw, ink);
+    c.line(tip, cy, end, cy + h / 2.0 - sw / 2.0, sw, ink);
+}
+
 /// The back cue swelling from a screen edge while a finger swipes in from
 /// it: a dark wave `depth` pixels deep at its crest around `cy`, edged in
 /// light blue, holding a white `<` once lifting there would go back. The
@@ -850,14 +870,16 @@ pub fn search_pill(t: &Theme, f: &Fonts, hint: &str) -> (Canvas, Rect) {
     let mut c = Canvas::new(m.w, h.ceil() as u32);
     c.clear(Rgba { r: 0, g: 0, b: 0, a: 0 });
     let r = Rect::new((w - w * PILL_SHARE) / 2.0, m.dp(PILL_ABOVE_DP), w * PILL_SHARE, m.dp(PILL_H_DP));
-    // Lifted off the page by a shadow, as One UI 9's stands: a halo of
-    // rounded rectangles, fainter the further out they reach.
-    for (grow, alpha) in [(3.0, 8u8), (2.0, 12), (1.0, 18)] {
-        let g = m.dp(grow);
-        let h = r.h + g * 2.0;
-        c.fill_round_rect(r.x - g, r.y - g + m.dp(2.4), r.w + g * 2.0, h, h / 2.0, Rgba { r: 0, g: 0, b: 0, a: alpha });
+    // Lifted off the page by a shadow as One UI 9's is: a soft one below
+    // it, fading out over fifteen dp — measured off the stock bar — and a
+    // hairline of its own edge, nothing around the top or the sides.
+    for (reach, alpha) in [(11.0, 2u8), (9.0, 2), (7.5, 2), (6.0, 2), (4.5, 3), (3.0, 3), (2.0, 4), (1.2, 4)] {
+        let g = m.dp(reach);
+        let h2 = r.h + g * 2.0;
+        c.fill_round_rect(r.x - g, r.y - g + g * 1.2, r.w + g * 2.0, h2, h2 / 2.0, Rgba { r: 0, g: 0, b: 0, a: alpha });
     }
     c.fill_round_rect(r.x, r.y, r.w, r.h, r.h / 2.0, t.pal.pill);
+    c.stroke_round_rect(r.x, r.y, r.w, r.h, r.h / 2.0, 1.0, Rgba { r: 0, g: 0, b: 0, a: 15 });
     let cy = r.y + r.h / 2.0;
     // The magnifier as the stock search bar draws it, sec_ic_ab_search_mtrl
     // in its own 24 dp box, 16 dp in from the pill's left.

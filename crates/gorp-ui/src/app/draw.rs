@@ -379,7 +379,7 @@ impl App {
             row: self.row_press.map_or(0.0, |p| p.level(now)),
             pressing: self.pressing(),
         };
-        let edge = self.edge_going(now);
+        let edge = self.edge_shrunk(now);
         match (slide, edge) {
             (Some((at, shift, dim)), _) => {
                 // The page shown is drawn on its own canvas, once for as
@@ -407,26 +407,43 @@ impl App {
                     self.layer = Some((view, page));
                 }
             }
-            (None, Some(p)) => {
-                // A page a finger drags off to the right from an edge: it
-                // stands where the finger leaves it, over the page it goes
-                // back to, which takes the same quarter shift and dim the
-                // slide gives it.
-                let still = self.frame.as_ref().is_some_and(|fr| fr.hero.is_none());
-                let page = match self.layer.take() {
-                    Some((shown, c)) if still && shown == view => c,
-                    kept => {
-                        let mut c = kept.map(|(_, c)| c).unwrap_or_else(|| Canvas::new(out.w, out.h));
-                        self.paint_page(&mut c, &t, Some((f, info)), &view);
-                        c
-                    }
-                };
-                let w = self.w as f32;
-                let at = (p * w).round() as i32;
-                let shift = (BEHIND_SHIFT * w * (1.0 - p)).round() as i32;
-                let under = &self.backdrop.as_ref().expect("the page behind is known").1;
-                out.slide(&page, under, at, shift, BEHIND_DIM * (1.0 - p), self.corners);
-                self.layer = Some((view, page));
+            (None, Some((s, alpha))) => {
+                // A page swiped back from an edge shrinks over the page it
+                // goes back to, as the stock's gesture has it: the page
+                // below stands whole, and the page shown, its corners
+                // round, shrinks over it.
+                let m = &t.m;
+                let (w, h) = (self.w as f32, self.h as f32);
+                let e = ((1.0 - s) / EDGE_SHRINK).clamp(0.0, 1.0);
+                let (dw, dh) = (w * s, h * s);
+                let cx = w / 2.0 + m.dp(EDGE_SHIFT_DP) * e;
+                let (x, y) = ((cx - dw / 2.0).round() as i32, ((h - dh) / 2.0).round() as i32);
+                let radius = m.dp(EDGE_CORNER_DP);
+                // The page below takes the same quarter shift and dim the
+                // slide gives it, so the page shrunk over it stands out;
+                // let go, it brightens as the page shrinks away.
+                let w0 = self.w as f32;
+                let (under_shift, under_dim) = if self.edge_out.is_some() { (0, BEHIND_DIM) } else { ((BEHIND_SHIFT * w0 * (1.0 - e)).round() as i32, BEHIND_DIM) };
+                if self.edge_out.is_some() {
+                    // Gone back: the page below has the screen, the page
+                    // that showed shrinking away over it.
+                    self.layer = None;
+                    let mut under = Canvas::new(out.w, out.h);
+                    self.paint_page(&mut under, &t, Some((f, info)), &view);
+                    out.put_dimmed(&under, under_shift, under_dim);
+                } else {
+                    // Under a finger: the page below is the one behind it,
+                    // as it last showed.
+                    let under = &self.backdrop.as_ref().expect("the page below is known").1;
+                    out.put_dimmed(under, under_shift, under_dim);
+                }
+                if self.edge_page.is_none() {
+                    let mut art = Canvas::new(out.w, out.h);
+                    self.paint_page(&mut art, &t, Some((f, info)), &view);
+                    self.edge_page = Some(art);
+                }
+                let art = self.edge_page.as_ref().expect("the page shown is kept");
+                out.shrink_put(art, x, y, s, radius, alpha);
             }
             (None, None) => {
                 self.layer = None;
@@ -435,13 +452,16 @@ impl App {
         }
         self.shown = Some(view);
 
+        // Past an end the page's edge stays pinned to the screen and the
+        // band beside it takes the give; the titles and the dock at the
+        // foot are laid on after, they being the screen's own.
         if self.stretch != 0 {
-            // The page's edge stays pinned to the screen and the band
-            // beside it takes the give; the dock at the foot is laid on
-            // after, it being the screen's own.
             let share = if self.stretch > 0 { STRETCH_FOOT } else { STRETCH_HEAD };
             let band = (out.h as f32 * share).round() as u32;
             out.stretch(self.stretch, band);
+        }
+        self.put_pull_title(out, &t, (-offset).max(0.0));
+        if self.stretch != 0 {
             self.put_dock(out, &t, &view);
         }
 
@@ -449,16 +469,8 @@ impl App {
         if let Some((text, _)) = &self.toast {
             widgets::toast(out, &t, f, text);
         }
-        match self.drag {
-            Drag::Edge { start, from_left, armed, x, cy } => {
-                let travel = if from_left { x - start } else { start - x };
-                widgets::back_cue(out, &t, from_left, cy, widgets::back_cue_depth(&t, travel), armed);
-            }
-            _ => {
-                if let Some((from_left, cy, s)) = self.cue {
-                    widgets::back_cue(out, &t, from_left, cy, s.at(now).0.max(0.0), false);
-                }
-            }
+        if let Drag::Edge { from_left, cy, .. } = self.drag {
+            widgets::edge_chip(out, &t, from_left, cy, 1.0);
         }
     }
 
@@ -480,7 +492,6 @@ impl App {
             }
         };
         let frame = self.frame.as_ref().expect("a page is drawn from its frame");
-        let (_, named, pull_title) = self.titles.as_mut().expect("a page's titles are drawn with it");
         // How far the page is pulled down over its top, and how much of the
         // large title that has brought in.
         let pulled = (-offset).max(0.0);
@@ -634,17 +645,39 @@ impl App {
         if frame.back || frame.button.is_some() {
             shine(out, Group::Fixed);
         }
-        // The page names itself beside the `<` from the start, as the stock
-        // display page does; a pull over the top hands the name to the
-        // large title, centred over the space the pull opens.
-        if frame.header || frame.hero.is_some() {
-            let dx = if screen == Screen::Home { m.title_x - m.head_title_x } else { 0.0 };
-            draw_faded(out, named, dx, pulled, t.pal.text, 1.0 - risen, 0.0);
-            if risen > 0.0 {
-                let cy = (m.status_bottom + m.back_cy + pulled) / 2.0;
-                draw_faded(out, pull_title, 0.0, cy - m.title_top, t.pal.text, risen, 0.0);
-            }
+        self.put_bar_title(out, t, pulled, risen);
+    }
+
+    /// Name the page's top bar: the compact name beside the `<`, from the
+    /// start, as the stock display page does. It is drawn with the page, so
+    /// a page shrunk or stretched carries its name with it.
+    fn put_bar_title(&mut self, out: &mut Canvas, t: &Theme, pulled: f32, risen: f32) {
+        let Some(frame) = self.frame.as_ref() else { return };
+        if !(frame.header || frame.hero.is_some()) {
+            return;
         }
+        let m = &t.m;
+        let dx = if self.screen() == Screen::Home { m.title_x - m.head_title_x } else { 0.0 };
+        let (_, named, _) = self.titles.as_mut().expect("a page's titles are drawn with it");
+        draw_faded(out, named, dx, pulled, t.pal.text, 1.0 - risen, 0.0);
+    }
+
+    /// The large name a pull over the top brings in, held where the stock
+    /// holds it — the same place however far the pull goes, and never
+    /// stretched out of shape with the page.
+    fn put_pull_title(&mut self, out: &mut Canvas, t: &Theme, pulled: f32) {
+        let Some(frame) = self.frame.as_ref() else { return };
+        if !frame.header {
+            return;
+        }
+        let m = &t.m;
+        let x = (pulled / m.dp(PULL_TITLE_DP)).clamp(0.0, 1.0);
+        let risen = x * x * (3.0 - 2.0 * x);
+        if risen <= 0.0 {
+            return;
+        }
+        let (_, _, pull_title) = self.titles.as_mut().expect("a page's titles are drawn with it");
+        draw_faded(out, pull_title, 0.0, m.pull_title_cy - m.title_top, t.pal.text, risen, 0.0);
     }
 
     /// Lay the page's dock — the home page's pill, say — at the foot of
@@ -674,7 +707,7 @@ impl App {
         let turn = self.turn.as_mut()?;
         let (slide, back) = if turn.back { (BACK_SLIDE, true) } else { (OPEN_SLIDE, false) };
         let start = *turn.start.get_or_insert(now);
-        let (p, done) = if back { slide.at_from(turn.from, start, now) } else { slide.at(start, now) };
+        let (p, done) = slide.at(start, now);
         if done {
             self.backdrop = self.turn.take().map(|t| (t.left_screen, t.left));
             return None;
@@ -691,31 +724,47 @@ impl App {
         Some(((along * w).round() as i32, (BEHIND_SHIFT * w * (1.0 - along)).round() as i32, dim))
     }
 
-    /// How far a page is dragged off to the right from an edge at `now`,
-    /// in screen widths: under the finger while it is down, or easing back
-    /// after a lift short of going back — nothing when the page it would
-    /// go back to has not shown, or is not the one below it.
-    fn edge_going(&mut self, now: u64) -> Option<f32> {
-        let p = match self.drag {
-            Drag::Edge { start, from_left, x, .. } => {
-                let travel = if from_left { x - start } else { start - x };
-                travel / self.w as f32
+    /// How far the page shown is shrunk back from an edge at `now`: the
+    /// share of `EDGE_SHRINK` it has given up and how faint it is. Under a
+    /// finger it is the finger's travel; let go short of going back it
+    /// eases home; past the threshold it shrinks away. Nothing under a
+    /// finger when the page below has not shown, or is not the one below
+    /// it.
+    fn edge_shrunk(&mut self, now: u64) -> Option<(f32, f32)> {
+        let given = |e: f32| 1.0 - EDGE_SHRINK * e;
+        if let Drag::Edge { start, from_left, x, .. } = self.drag {
+            let travel = if from_left { x - start } else { start - x };
+            let p = (travel / (self.w as f32 * EDGE_SPAN)).clamp(0.0, 1.0);
+            if p <= 0.0 {
+                return None;
             }
-            _ => {
-                let (p, done) = self.edge_back?.at(now);
-                if done {
-                    self.edge_back = None;
-                    return None;
-                }
-                p
+            let parent = self.stack.len().checked_sub(2).map(|i| self.stack[i].0)?;
+            let (screen, _) = self.backdrop.as_ref()?;
+            if *screen != parent {
+                return None;
             }
-        };
-        if p <= 0.0 {
+            return Some((given(p.powf(0.6)), 1.0));
+        }
+        if let Some((start, from)) = self.edge_out {
+            let t = (now.saturating_sub(start) as f32 / EDGE_OUT_MS as f32).min(1.0);
+            if t >= 1.0 {
+                self.edge_out = None;
+                self.edge_page = None;
+                return None;
+            }
+            // Gone back, the page shrinks away to nothing, as the stock's
+            // does: it holds its size and its ink for a while, then gives
+            // way at once, fading only in its last third.
+            let keep = 1.0 - t * t;
+            let alpha = ((1.0 - t) / 0.3).clamp(0.0, 1.0);
+            return Some((given(from) * keep, alpha));
+        }
+        let (e, done) = self.edge_back?.at(now);
+        if done {
+            self.edge_back = None;
             return None;
         }
-        let parent = self.stack.len().checked_sub(2).map(|i| self.stack[i].0)?;
-        let (screen, _) = self.backdrop.as_ref()?;
-        (*screen == parent).then(|| p.min(1.0))
+        (e > 0.0).then_some((given(e), 1.0))
     }
 
     /// Whether the cursor of the text field on `screen` shows at `now`: it
