@@ -635,6 +635,9 @@ const PULL_TITLE_DP: f32 = 70.0;
 /// stock display page's own room for it, its cards 202.7 dp lower with it
 /// standing than without.
 const HEAD_DP: f32 = 203.0;
+/// How far past an end a page stretches, in dp: the stock settings list
+/// gives up 52 dp and no more, measured at its foot.
+const OVERSCROLL_DP: f32 = 52.0;
 /// Blur, in dp, of a title faded out completely.
 const TITLE_BLUR_DP: f32 = 25.0 / 3.0;
 /// A search bar folding away: its icon and words fade out over the first
@@ -1491,13 +1494,16 @@ impl App {
     }
 
     /// How far past its end the page shows at `now`: negative past the
-    /// top, positive past the bottom.
+    /// top, positive past the bottom, and never further than the stock list
+    /// stretches.
     fn overscroll(&self, now: u64) -> f32 {
-        if self.pull != 0.0 {
+        let max = self.theme().m.dp(OVERSCROLL_DP);
+        let stretch = if self.pull != 0.0 {
             motion::rubber(self.pull, self.h as f32)
         } else {
             self.bounce.map_or(0.0, |b| b.at(now).0)
-        }
+        };
+        stretch.clamp(-max, max)
     }
 
     /// Something laid over the page changed (the clock): compose again.

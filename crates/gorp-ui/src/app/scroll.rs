@@ -105,11 +105,13 @@ mod tests {
         app.touch(Touch::Move(700.0, 1300.0), &f, 100);
         app.touch(Touch::Move(700.0, 1800.0), &f, 600);
         let shown = app.overscroll(600);
-        assert!(shown < 0.0 && shown > -700.0, "the page follows less than the finger: {shown}");
+        let max = app.theme().m.dp(OVERSCROLL_DP);
+        assert!((shown + max).abs() < 0.5, "the page stops at the stock list's stretch: {shown}");
         assert_eq!(app.top().1, 0.0);
-        // Dragging back first undoes the pull.
-        app.touch(Touch::Move(700.0, 1400.0), &f, 1000);
-        assert!(app.overscroll(1000) > shown);
+        // Dragging back first undoes the pull, the stretch easing off the
+        // stock's limit with it.
+        app.touch(Touch::Move(700.0, 1150.0), &f, 1000);
+        assert!(app.overscroll(1000) > shown && app.overscroll(1000) < 0.0);
         app.touch(Touch::Up, &f, 1400);
         assert!(app.overscroll(1400) < 0.0);
         assert_eq!(app.deadline(1400), Some(0));

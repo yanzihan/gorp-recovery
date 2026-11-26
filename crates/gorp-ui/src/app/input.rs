@@ -277,7 +277,8 @@ impl App {
                 }
                 Drag::Scroll { .. } if self.pull != 0.0 => {
                     // A page let go past its end springs back.
-                    self.bounce = Some(Spring::new(now, motion::rubber(self.pull, self.h as f32), 0.0, 0.4));
+                    let max = self.theme().m.dp(OVERSCROLL_DP);
+                    self.bounce = Some(Spring::new(now, motion::rubber(self.pull, self.h as f32).clamp(-max, max), 0.0, 0.4));
                     self.pull = 0.0;
                     self.dirty = true;
                 }
