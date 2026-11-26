@@ -237,6 +237,10 @@ enum Cmd {
         /// it erases it: every other program holding it ends first.
         #[arg(long, conflicts_with = "credential")]
         close: bool,
+        /// Open the partition the way the decrypt page does when it needs
+        /// no key, saying on the terminal what the page would show.
+        #[arg(long, conflicts_with_all = ["credential", "close"])]
+        plain: bool,
     },
     /// Drive the panel and touchscreen with the recovery UI.
     #[cfg(target_os = "android")]
@@ -492,13 +496,23 @@ fn main() -> Result<()> {
             Ok(())
         }
         #[cfg(target_os = "android")]
+        Cmd::Data { plain: true, .. } => match gorp_crypto::data::open_plain() {
+            Ok(opened) => {
+                println!("opened, closed users: {:?}", opened.closed);
+                Ok(())
+            }
+            Err(e) => {
+                println!("failed: {e:#}");
+                std::process::exit(1);
+            }
+        },
         Cmd::Data { close: true, .. } => {
             wipe::release_data()?;
             println!("the data partition is closed");
             Ok(())
         }
         #[cfg(target_os = "android")]
-        Cmd::Data { credential, close: false } => {
+        Cmd::Data { credential, close: false, plain: _ } => {
             use gorp_crypto::data;
             let (binder, hardware) = (gorp_binder::driver::Binder::open()?, gorp_binder::driver::Binder::hardware()?);
             let vendor = gorp_binder::driver::Binder::vendor().ok();
@@ -723,8 +737,19 @@ fn bring_up(cfg: &DeviceConfig, found: Result<keys::Found>) -> Result<()> {
         // recovery carries, which names none of what the phone registers,
         // and it keeps what it read. The manifest now carries the phone's,
         // and init starts it once more, to read one that does.
-        if let Err(e) = gorp_sys::set_prop("ctl.restart", gorp_programs::secure::HARDWARE_DIRECTORY) {
-            gorp_sys::kmsg(&format!("the directory for the phone's hardware services was not started again: {e:#}"))?;
+        //
+        // Restarting it forgets whatever registered with it by then, and a
+        // program that has registered — the phone's key service among them —
+        // never registers by itself again. So it is restarted once, and not
+        // again by a second instance of the recovery service: such an
+        // instance would strand the keys the first one brought up.
+        if Path::new(TOLD_DIRECTORY).exists() {
+            gorp_sys::kmsg("the directory for the phone's hardware services was told of the phone already")?;
+        } else {
+            if let Err(e) = gorp_sys::set_prop("ctl.restart", gorp_programs::secure::HARDWARE_DIRECTORY) {
+                gorp_sys::kmsg(&format!("the directory for the phone's hardware services was not started again: {e:#}"))?;
+            }
+            let _ = std::fs::write(TOLD_DIRECTORY, b"");
         }
     }
     // A program that registers with the service directory needs the
@@ -761,6 +786,11 @@ fn bring_up(cfg: &DeviceConfig, found: Result<keys::Found>) -> Result<()> {
     keys::start(&steps)?;
     agree_on_the_notes_key(&registering)
 }
+
+/// Where the recovery keeps the note that the hardware service directory
+/// has been told of the phone's manifest, on the rootfs the reboot empties.
+#[cfg(target_os = "android")]
+const TOLD_DIRECTORY: &str = "/gorp/run/hardware-directory";
 
 /// How long a file handed over may take to be there once the modules are
 /// loaded: a driver makes its files as it takes its device up, and ueventd
