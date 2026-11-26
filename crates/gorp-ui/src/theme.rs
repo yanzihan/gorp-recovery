@@ -60,6 +60,22 @@ pub struct Palette {
     /// the shadow is whole.
     pub popup: Rgba,
     pub shadow: Rgba,
+    /// The inks of the sheets a page raises over itself: the calendar that
+    /// sets the date, and the wheels that set the date and the time, all
+    /// sampled off the Flip4's own sheets.
+    pub sheet_card: Rgba,
+    /// The calendar's month and days, and the sheet's heading.
+    pub sheet_text: Rgba,
+    /// The weekdays' headings but Sunday's and Saturday's.
+    pub sheet_label: Rgba,
+    /// The days of the months on either side of the one shown.
+    pub sheet_faded: Rgba,
+    /// A wheel's rows that are not the one chosen.
+    pub sheet_wheel_off: Rgba,
+    /// The line between the sheet's two buttons.
+    pub sheet_rule: Rgba,
+    /// The Sunday column, its heading and its days.
+    pub sheet_sunday: Rgba,
 }
 
 /// The status bar battery's inks, partly see-through as the stock status
@@ -338,6 +354,16 @@ const LIGHT: Palette = Palette {
     updown: Rgba::rgb(214, 214, 214),
     popup: Rgba::rgb(255, 255, 255),
     shadow: Rgba::rgb(0, 0, 0).with_alpha(27),
+    // The Flip4's own date and time sheets, sampled: the card a step off
+    // the page's cards, the calendar's ink a step off black, the days of
+    // the months on either side, and the line between the buttons.
+    sheet_card: Rgba::rgb(237, 237, 238),
+    sheet_text: Rgba::rgb(77, 77, 82),
+    sheet_label: Rgba::rgb(109, 109, 113),
+    sheet_faded: Rgba::rgb(174, 174, 176),
+    sheet_wheel_off: Rgba::rgb(190, 190, 190),
+    sheet_rule: Rgba::rgb(213, 213, 214),
+    sheet_sunday: Rgba::rgb(217, 62, 54),
 };
 
 const DARK: Palette = Palette {
@@ -393,6 +419,15 @@ const DARK: Palette = Palette {
     updown: Rgba::rgb(54, 54, 54),
     popup: Rgba::rgb(41, 41, 41),
     shadow: Rgba::rgb(0, 0, 0).with_alpha(77),
+    // The dark sheets the stock's turn into: the card a step off black, its
+    // inks as far from it as the light theme's are from its own.
+    sheet_card: Rgba::rgb(31, 31, 33),
+    sheet_text: Rgba::rgb(228, 228, 232),
+    sheet_label: Rgba::rgb(158, 158, 163),
+    sheet_faded: Rgba::rgb(92, 92, 96),
+    sheet_wheel_off: Rgba::rgb(110, 110, 114),
+    sheet_rule: Rgba::rgb(56, 56, 59),
+    sheet_sunday: Rgba::rgb(230, 96, 88),
 };
 
 // Sampled from the stock「我的设备」page: in light mode the cards are

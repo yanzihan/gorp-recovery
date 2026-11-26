@@ -145,16 +145,21 @@ fn main() -> Result<()> {
             let probes = args.get(3).ok_or_else(|| anyhow!("--match needs a probe file"))?;
             return matcher::run(&fonts, Path::new(probes));
         }
-        // The sheets the date and time page raises: the calendar and the
-        // wheels, over the page they are raised from.
+        // The sheets the date and time page raises: the calendar, the
+        // three wheels its heading turns it into, and the time's two, over
+        // the page they are raised from — drawn for both phones, to be held
+        // against the Flip4's own captures.
         Some("--sheet") => {
-            for (code, name) in [("p3q", "p3q")] {
+            for (code, name) in [("p3q", "p3q"), ("b4q", "b4q")] {
                 let cfg = DeviceConfig::load(root.join(format!("devices/{code}.toml")))?;
                 let (w, h) = (cfg.display.width, cfg.display.height);
                 let ppd = cfg.display.density as f32 / 160.0;
                 let mut info = p3q(&cfg);
                 info.panel = Some((w, h));
-                for (what, calendar) in [("date", true), ("time", false)] {
+                if code == "b4q" {
+                    info.codename = "b4q".into();
+                }
+                for what in ["date", "wheels", "time"] {
                     let mut app = App::new(Screen::DateTime, w, h, ppd);
                     app.state.lang = lang;
                     app.state.data = Data::Open;
@@ -164,7 +169,11 @@ fn main() -> Result<()> {
                     app.state.clock_parts = (2026, 11, 27, 6, 28);
                     app.frame(&fonts, &info);
                     app.tick(0);
-                    if calendar { app.show_date_sheet() } else { app.show_time_sheet() }
+                    match what {
+                        "date" => app.show_date_sheet(),
+                        "wheels" => app.show_date_wheels(),
+                        _ => app.show_time_sheet(),
+                    }
                     let mut c = Canvas::new(w, h);
                     app.compose(&mut c, &fonts, &info, CLOCK, 400);
                     let path = out.join(format!("sheet-{what}-{name}.png"));
