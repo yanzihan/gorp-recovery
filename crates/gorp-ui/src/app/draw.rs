@@ -460,7 +460,10 @@ impl App {
             // comes.
             let travel = if from_left { x - start } else { start - x };
             let shown = (travel / t.m.dp(BACK_SWIPE_DP)).clamp(0.0, 1.0);
-            let cx = if from_left { t.m.dp(22.0) } else { t.m.w as f32 - t.m.dp(22.0) };
+            // Its middle stands a radius and a little in from the edge,
+            // so the whole disc shows: the stock's sits eight dp clear of
+            // the glass.
+            let cx = if from_left { t.m.dp(32.0) } else { t.m.w as f32 - t.m.dp(32.0) };
             widgets::edge_chip(out, &t, cx, cy, shown);
         }
     }

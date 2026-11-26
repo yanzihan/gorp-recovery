@@ -749,8 +749,11 @@ mod tests {
         // height, its `<` drawn just left of its middle.
         let m = app.theme().m;
         let cy = 1600.0 - m.dp(CUE_LIFT_DP);
-        let cx = m.dp(22.0);
+        let cx = m.dp(32.0);
         assert!(grey_at(&mid, cx - m.dp(4.5), cy) < 200, "the chip's arrow shows by the edge");
+        // And the whole disc shows: nothing of it is cut by the glass.
+        let clear = m.dp(32.0) - m.dp(24.0);
+        assert!(clear >= 4.0, "the disc stands clear of the edge: {clear}");
     }
 
     #[test]
