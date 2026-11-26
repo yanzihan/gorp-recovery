@@ -1328,13 +1328,16 @@ pub struct Row<'a> {
     /// A word in an outline after the title, such as a network's bands.
     pub tag: Option<&'a str>,
     pub sub: Option<&'a str>,
+    /// The colour the words under the title stand in, where the row is
+    /// not told by the page's own.
+    pub sub_tint: Option<Rgba>,
     pub trail: Trail<'a>,
     pub tint: Option<Rgba>,
 }
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Row { icon: None, fan: None, title, tag: None, sub: None, trail: Trail::None, tint: None }
+        Row { icon: None, fan: None, title, tag: None, sub: None, sub_tint: None, trail: Trail::None, tint: None }
     }
     pub fn icon(mut self, color: Rgba, icon: Icon) -> Self {
         self.icon = Some((color, icon));
@@ -1350,6 +1353,12 @@ impl<'a> Row<'a> {
     }
     pub fn subtitle(mut self, sub: &'a str) -> Self {
         self.sub = Some(sub);
+        self
+    }
+    /// The words under the title in `color`, as One UI 9 tells a chosen
+    /// value in blue.
+    pub fn sub_tint(mut self, color: Rgba) -> Self {
+        self.sub_tint = Some(color);
         self
     }
     pub fn trail(mut self, trail: Trail<'a>) -> Self {
@@ -1435,7 +1444,7 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
         c.text_top(&f.heading, r.title, tx, ink_top, m.row_title_px, color, title_max);
         let mut st_top = ink_top + (tb - tt) + m.sub_gap;
         for line in &lay.sub_lines {
-            c.text_top(&f.body, line, tx, st_top, m.sub_px, tone.sub, None);
+            c.text_top(&f.body, line, tx, st_top, m.sub_px, r.sub_tint.unwrap_or(tone.sub), None);
             st_top += m.sub_pitch;
         }
         ink_top + (tb - tt) / 2.0
@@ -1638,6 +1647,29 @@ pub fn list_toned(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, rows: &[Row], 
         y += l.h;
         if i < last {
             rule(c, t, y, tone);
+        }
+    }
+    Block { bottom: top + h, rows: rects }
+}
+
+/// [`list`] with room under its rows for what the page draws there: the
+/// card stands `room` taller than the rows it holds.
+pub fn list_with_room(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, room: f32, rows: &[Row]) -> Block {
+    let m = &t.m;
+    let tone = Tone::page(t);
+    let lays: Vec<Layout> = rows.iter().map(|r| layout(c, t, f, r)).collect();
+    let h: f32 = lays.iter().map(|l| l.h).sum::<f32>() + room;
+    let w = m.w as f32 - m.margin * 2.0;
+    c.fill_round_rect(m.margin, top, w, h, m.card_radius, tone.card);
+    let mut y = top;
+    let mut rects = Vec::new();
+    let last = rows.len().saturating_sub(1);
+    for (i, (r, l)) in rows.iter().zip(&lays).enumerate() {
+        draw_row(c, t, f, r, l, y, &tone);
+        rects.push(Rect::new(m.margin, y, w, l.h));
+        y += l.h;
+        if i < last {
+            rule(c, t, y, &tone);
         }
     }
     Block { bottom: top + h, rows: rects }

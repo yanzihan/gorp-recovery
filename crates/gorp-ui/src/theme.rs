@@ -7,6 +7,9 @@ pub struct Palette {
     pub card: Rgba,
     pub text: Rgba,
     pub subtitle: Rgba,
+    /// A row's value under its name, as One UI 9 tells it: the blue the
+    /// chosen value stands in, measured off the Flip4's own language row.
+    pub sub_value: Rgba,
     pub value: Rgba,
     pub section: Rgba,
     pub chevron: Rgba,
@@ -216,7 +219,7 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         row_pad_v: dp(17.0),
         inner: dp(16.0),
         icon_inset: dp(17.67),
-        icon: dp(20.0),
+        icon: dp(26.0),
         icon_gap: dp(15.33),
         title_px: dp(32.0),
         title_x: dp(28.6),
@@ -282,7 +285,8 @@ const LIGHT: Palette = Palette {
     // One UI 9's settings cards, a hair off white.
     card: Rgba::rgb(252, 252, 255),
     text: Rgba::rgb(0, 0, 0),
-    subtitle: Rgba::rgb(0x8c, 0x8c, 0x91),
+    subtitle: Rgba::rgb(0x84, 0x84, 0x87),
+    sub_value: Rgba::rgb(0x2e, 0x65, 0xd4),
     value: Rgba::rgb(153, 153, 153),
     section: Rgba::rgb(143, 156, 174),
     chevron: Rgba::rgb(178, 178, 178),
@@ -340,7 +344,8 @@ const DARK: Palette = Palette {
     bg: Rgba::rgb(0, 0, 0),
     card: Rgba::rgb(23, 23, 26),
     text: Rgba::rgb(237, 237, 237),
-    subtitle: Rgba::rgb(140, 140, 140),
+    subtitle: Rgba::rgb(0xa3, 0xa3, 0xa7),
+    sub_value: Rgba::rgb(0x7e, 0xa6, 0xf0),
     value: Rgba::rgb(128, 128, 128),
     section: Rgba::rgb(107, 113, 134),
     chevron: Rgba::rgb(77, 77, 77),
