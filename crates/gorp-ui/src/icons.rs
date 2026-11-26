@@ -414,6 +414,13 @@ pub fn fill_path(c: &mut Canvas, data: &str, viewport: (f32, f32), x: f32, y: f3
     mark(c, data, None, viewport, x, y, w, h, ink, share);
 }
 
+/// The same, filled where the outline goes round an odd number of times:
+/// how the stock drawables cut one shape out of another.
+#[allow(clippy::too_many_arguments)]
+pub fn fill_path_even_odd(c: &mut Canvas, data: &str, viewport: (f32, f32), x: f32, y: f32, w: f32, h: f32, ink: Rgba, share: f32) {
+    mark_with(c, data, None, viewport, x, y, w, h, ink, share, tiny_skia::FillRule::EvenOdd);
+}
+
 /// Stroke the stock drawable whose outline is `data`, `width` of its
 /// viewport units wide and round at its ends, over `c` in `ink`, the
 /// viewport filling the box whose top-left corner is (`x`, `y`).
@@ -426,6 +433,11 @@ fn stroke_path(c: &mut Canvas, data: &str, width: f32, viewport: (f32, f32), x: 
 /// some. Nothing at all is done when the box holds no pixels.
 #[allow(clippy::too_many_arguments)]
 fn mark(c: &mut Canvas, data: &str, width: Option<f32>, viewport: (f32, f32), x: f32, y: f32, w: f32, h: f32, ink: Rgba, share: f32) {
+    mark_with(c, data, width, viewport, x, y, w, h, ink, share, FillRule::Winding);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mark_with(c: &mut Canvas, data: &str, width: Option<f32>, viewport: (f32, f32), x: f32, y: f32, w: f32, h: f32, ink: Rgba, share: f32, rule: FillRule) {
     if w <= 0.0 || h <= 0.0 || share <= 0.0 {
         return;
     }
@@ -439,7 +451,7 @@ fn mark(c: &mut Canvas, data: &str, width: Option<f32>, viewport: (f32, f32), x:
             let stroke = Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
             art.stroke_path(&path(data), &paint, &stroke, at, None);
         }
-        None => art.fill_path(&path(data), &paint, FillRule::Winding, at, None),
+        None => art.fill_path(&path(data), &paint, rule, at, None),
     }
     let alpha = ink.a as f32 / 255.0 * share;
     let (left, top) = (x.round() as i32, y.round() as i32);

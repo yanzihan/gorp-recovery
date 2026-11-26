@@ -22,6 +22,8 @@ pub struct Palette {
     pub pill: Rgba,
     /// The hairline between the rows of a card, as One UI 9 rules them.
     pub rule: Rgba,
+    /// What the search pill says it searches, as the stock bar sets it.
+    pub search_hint: Rgba,
     pub placeholder: Rgba,
     pub badge: Rgba,
     pub avatar: Rgba,
@@ -286,11 +288,13 @@ const LIGHT: Palette = Palette {
     brightness_hint: Rgba::rgb(247, 192, 189),
     switch_off: Rgba::rgb(153, 153, 158),
     search: Rgba::rgb(229, 229, 229),
-    search_icon: Rgba::rgb(161, 161, 161),
+    // Sampled from the stock search pill's magnifier.
+    search_icon: Rgba::rgb(153, 153, 155),
     // Sampled from One UI 9's settings page: the pill a step lighter than
     // the page, and the hairline between rows a step lighter still.
     pill: Rgba::rgb(249, 249, 249),
     rule: Rgba::rgb(228, 228, 231),
+    search_hint: Rgba::rgb(132, 132, 135),
     // Black at 30%: 160 over the search field, and darker blue where it
     // crosses the cursor.
     placeholder: Rgba::rgb(0, 0, 0).with_alpha(77),
@@ -342,10 +346,11 @@ const DARK: Palette = Palette {
     brightness_hint: Rgba::rgb(247, 192, 189).with_alpha(120),
     switch_off: Rgba::rgb(58, 58, 58),
     search: Rgba::rgb(28, 28, 28),
-    search_icon: Rgba::rgb(110, 110, 110),
+    search_icon: Rgba::rgb(163, 163, 167),
     // One UI 9's dark pill and the hairline between rows, sampled.
     pill: Rgba::rgb(32, 32, 33),
     rule: Rgba::rgb(58, 58, 61),
+    search_hint: Rgba::rgb(163, 163, 167),
     // White at 36%: 110 over the search field.
     placeholder: Rgba::rgb(255, 255, 255).with_alpha(92),
     badge: Rgba::rgb(29, 40, 64),

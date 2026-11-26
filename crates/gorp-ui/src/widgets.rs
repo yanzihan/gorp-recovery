@@ -827,7 +827,15 @@ pub fn search_words(t: &Theme, f: &Fonts, bar: Rect, placeholder: &str) -> Canva
 // The home page's search pill, as One UI 9 keeps it at the foot of its
 // settings: how tall it stands, how far above and below the screen's foot
 // it stands, and the share of the width it takes.
-const PILL_H_DP: f32 = 50.7;
+const PILL_H_DP: f32 = 52.0;
+/// The stock search bar's magnifier, sec_ic_ab_search_mtrl: a ring and its
+/// handle, cut out of one another, in a 72-unit box.
+const SEARCH_MAGNIFIER: &str = "M14.3629,31.2345C14.3629,21.9285 21.9319,14.3625 31.2379,14.3625C40.5439,14.3625 48.1129,21.9285 48.1129,31.2345\
+     C48.1129,40.5405 40.5439,48.1125 31.2379,48.1125C21.9319,48.1125 14.3629,40.5405 14.3629,31.2345\
+     M61.4779,58.2975L47.8519,44.6685C50.8249,40.9935 52.6129,36.3195 52.6129,31.2345C52.6129,19.4475 43.0249,9.8625 31.2379,9.8625\
+     C19.4509,9.8625 9.8629,19.4475 9.8629,31.2345C9.8629,43.0215 19.4509,52.6125 31.2379,52.6125C36.3199,52.6125 40.9969,50.8215 44.6689,47.8485\
+     L58.2979,61.4775C58.7359,61.9185 59.3119,62.1375 59.8879,62.1375C60.4639,62.1375 61.0399,61.9185 61.4779,61.4775\
+     C62.3569,60.5985 62.3569,59.1735 61.4779,58.2975";
 const PILL_ABOVE_DP: f32 = 10.0;
 const PILL_BELOW_DP: f32 = 26.0;
 const PILL_SHARE: f32 = 0.674;
@@ -851,13 +859,12 @@ pub fn search_pill(t: &Theme, f: &Fonts, hint: &str) -> (Canvas, Rect) {
     }
     c.fill_round_rect(r.x, r.y, r.w, r.h, r.h / 2.0, t.pal.pill);
     let cy = r.y + r.h / 2.0;
-    // The magnifier at its left end, and what it searches under: One UI 9's
-    // ring, thin and small, its handle a little past it.
-    let (icx, ring, sw) = (r.x + m.dp(25.2), m.dp(6.2), m.dp(1.3));
-    c.stroke_circle(icx, cy, ring, sw, t.pal.search_icon);
-    let k = ring * std::f32::consts::FRAC_1_SQRT_2;
-    c.line(icx + k, cy + k, icx + m.dp(8.4), cy + m.dp(8.2), sw, t.pal.search_icon);
-    c.text_vc(&f.heading, hint, r.x + m.dp(45.7), cy, m.dp(17.0), t.pal.placeholder, None);
+    // The magnifier as the stock search bar draws it, sec_ic_ab_search_mtrl
+    // in its own 24 dp box, 16 dp in from the pill's left.
+    let icon = m.dp(24.0);
+    icons::fill_path_even_odd(&mut c, SEARCH_MAGNIFIER, (72.0, 72.0), r.x + m.dp(16.0), cy - icon / 2.0, icon, icon, t.pal.search_icon, 1.0);
+    // What it searches under, at the stock's 17 dp and weight, 46 dp in.
+    c.text_vc(&f.page, hint, r.x + m.dp(46.0), cy, m.dp(17.0), t.pal.search_hint, None);
     (c, r)
 }
 
