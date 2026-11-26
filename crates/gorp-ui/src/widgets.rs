@@ -1669,15 +1669,18 @@ pub struct SliderBlock {
     pub below: Option<Rect>,
 }
 
-/// The monochrome icon beside a slider card's caption.
+/// The monochrome icon a slider card puts before its track.
 #[derive(Clone, Copy)]
 pub enum Caption {
     Sun,
-    /// A phone between the lines of its shaking.
+    /// The stock sound mode's vibration sign: a speaker struck through,
+    /// its buzzing beside it.
     Vibrate,
 }
 
-/// Card with a monochrome icon caption, a slider, and an optional row below.
+/// Card with a title, a slider with its icon before the track, and an
+/// optional row below. The track starts past the icon's 32 dp box and ends
+/// short of the card's edge, as the stock display page rules its own.
 #[allow(clippy::too_many_arguments)]
 pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Caption, label: &str, value: f32, below: Option<Row>) -> SliderBlock {
     let m = &t.m;
@@ -1692,15 +1695,15 @@ pub fn slider_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, caption: Capt
     };
     c.fill_round_rect(card_x, top, right - card_x, h, m.card_radius, t.pal.card);
 
-    let lcy = top + m.dp(31.2);
-    let scx = card_x + m.dp(28.0);
+    // The title stands at the stock display page's own place: 18 dp in, its
+    // ink's middle 25.5 dp down the card, set at the stock 16 dp.
+    c.text_vc(&f.heading, label, card_x + m.dp(18.0), top + m.dp(25.5), m.dp(16.0), t.pal.text, None);
+    let row_cy = slider_top + m.slider_h / 2.0;
     match caption {
-        Caption::Sun => icons::sun(c, scx, lcy, m.dp(21.0), t.pal.mono_icon),
-        Caption::Vibrate => icons::vibration(c, scx, lcy, m.dp(21.0), t.pal.mono_icon),
+        Caption::Sun => icons::sun(c, card_x + m.dp(34.0), row_cy, m.dp(21.0), t.pal.mono_icon),
+        Caption::Vibrate => icons::vibration(c, card_x + m.dp(34.0), row_cy, m.dp(21.0), t.pal.mono_icon),
     }
-    // The caption is set like the account name, in the softer text colour.
-    c.text_vc(&f.heading, label, card_x + m.dp(53.7), lcy, m.account_title_px, t.pal.info, None);
-    let track = Rect::new(card_x + m.inner, slider_top, right - card_x - m.inner * 2.0, m.slider_h);
+    let track = Rect::new(card_x + m.dp(62.0), slider_top, right - m.dp(40.0) - (card_x + m.dp(62.0)), m.slider_h);
     slider(c, t, track.x, track.y, track.w, value, matches!(caption, Caption::Sun));
     let mut below_rect = None;
     if let (Some(r), Some(l)) = (below, below_lay) {

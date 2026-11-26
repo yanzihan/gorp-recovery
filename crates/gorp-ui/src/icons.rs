@@ -466,18 +466,23 @@ pub fn sun(c: &mut Canvas, cx: f32, cy: f32, size: f32, ink: Rgba) {
     stroke_path(c, SUN, 2.0, (32.0, 32.0), cx - side / 2.0, cy - side / 2.0, side, side, ink);
 }
 
-/// The stock vibration glyph: a phone between the bars of its shaking, in
-/// the stock `ic_vibration` drawable's 24-unit box. Its ink stands `size`
-/// across, centred on (`cx`, `cy`).
+/// The stock vibration sign, as the sound settings show it: a speaker struck
+/// through, its buzzing beside it, in the stock `tw_ic_audio_vibrate_mtrl`
+/// drawable's 84-unit box. Its ink stands `size` tall, centred on (`cx`,
+/// `cy`).
 pub fn vibration(c: &mut Canvas, cx: f32, cy: f32, size: f32, ink: Rgba) {
-    const VIBRATION: &str = "M1,9h2v6L1,15L1,9zM4,17h2L6,7L4,7v10zM21,9v6h2L23,9h-2zM18,17h2L20,7h-2v10z\
-         M17,5.5v13c0,0.83 -0.67,1.5 -1.5,1.5h-7c-0.83,0 -1.5,-0.67 -1.5,-1.5v-13C7,4.67 7.67,4 8.5,4h7c0.83,0 1.5,0.67 1.5,1.5z\
-         M15,6L9,6v12h6L15,6z";
-    // The ink runs 1..23 across and 4..18.5 down, its middle a little above
-    // the box's own: the box is set that much lower to centre the ink.
-    let side = size * 24.0 / 22.0;
-    let top = cy + 0.75 / 24.0 * side - side / 2.0;
-    fill_path(c, VIBRATION, (24.0, 24.0), cx - side / 2.0, top, side, side, ink, 1.0);
+    const VIBRATE: &str = "M48.13,69.19a5.26,5.26 0,0 1,-3.51 -1.55L29.52,54h-9.3a7.13,7.13 0,0 1,-7.12 \
+         -7.12L13.1,36.31a7.12,7.12 0,0 1,7.12 -7.12h6.24L16.13,19a2.25,2.25 0,0 1,3.15 -3.22L31.42,27.75 \
+         44.67,17.14c2.31,-2 4.22,-1.52 4.93,-1.2s2.4,1.4 2.4,4.54L52,64.35c0,3.13 -1.67,4.22 \
+         -2.39,4.54A3.63,3.63 0,0 1,48.13 69.19ZM20.22,33.69a2.62,2.62 0,0 0,-2.62 2.62L17.6,46.88a2.63,2.63 \
+         0,0 0,2.62 2.62L30.39,49.5a2.26,2.26 0,0 1,1.51 0.58l15.6,14.1L47.5,49.87L31,33.62a2.69,2.69 0,0 \
+         1,-0.57 0.07ZM34.65,30.92L47.5,43.56L47.5,20.64ZM46.12,18.86h0ZM66.12,67.59a2.23,2.23 0,0 1,-1.59 \
+         -0.66l-6,-6a4.7,4.7 0,0 1,0 -6.63L62.82,50 58.55,45.5a4.7,4.7 0,0 1,0 -6.63l4.27,-4.27 \
+         -4.27,-4.53a4.71,4.71 0,0 1,0 -6.63l6,-6a2.25,2.25 0,0 1,3.18 3.18l-6,6L66,31.16a4.7,4.7 0,0 1,0 \
+         6.63l-4.27,4.26L66,46.59a4.69,4.69 0,0 1,0 6.63l-4.27,4.27 6,6.26a2.25,2.25 0,0 1,-1.59 3.84Z";
+    // The ink runs 15.2..69.1 down the 84 units.
+    let side = size * 84.0 / 53.9;
+    fill_path(c, VIBRATE, (84.0, 84.0), cx - side / 2.0, cy - side / 2.0, side, side, ink, 1.0);
 }
 
 /// Draw `icon` as a row shows it: its circle in `color`, the circle's box
