@@ -388,9 +388,9 @@ const MARK_GAP_DP: f32 = 4.33;
 /// The hairline that sets a switch apart from the row it ends, as One UI
 /// 9 rules it, in dp: how tall it stands, how wide, and the room before the
 /// switch.
-const SPLIT_LINE_H: f32 = 24.0;
-const SPLIT_LINE_W: f32 = 1.0;
-const SPLIT_LINE_GAP: f32 = 12.0;
+const SPLIT_LINE_H: f32 = 22.0;
+const SPLIT_LINE_W: f32 = 0.7;
+const SPLIT_LINE_GAP: f32 = 13.2;
 
 /// Room around the data partition's lock, in dp: its block of ink needs
 /// more air around it than the stock bar's thin strokes do.
