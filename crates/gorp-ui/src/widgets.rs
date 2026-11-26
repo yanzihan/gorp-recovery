@@ -748,6 +748,14 @@ fn veil(c: &mut Canvas, y: usize, strength: f32, color: Rgba) {
     // multiply, then its green; its alpha kept.
     let lit: [(u32, u32, u32); 4] = k.map(|k| ((ink[0] | ink[2] << 16) * k + 0x0080_0080, ink[1] * k + 0x80, 256 - k));
     let start = y * row_len;
+    if k[0] >= 256 {
+        // A row laid over whole is the colour itself: no mixing to do.
+        let whole = [color.r, color.g, color.b, color.a];
+        for px in c.data[start..start + row_len].as_chunks_mut::<4>().0 {
+            *px = whole;
+        }
+        return;
+    }
     for quad in c.data[start..start + row_len].as_chunks_mut::<16>().0 {
         for (px, &(lit_rb, lit_g, keep)) in quad.as_chunks_mut::<4>().0.iter_mut().zip(&lit) {
             let v = u32::from_le_bytes(*px);
