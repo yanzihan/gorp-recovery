@@ -315,9 +315,10 @@ mod tests {
         let mut app = App::new(Screen::Home, W, H, PPD);
         tap(&mut app, &f, &i, Action::Open(Screen::Settings));
         app.frame(&f, &i);
+        let end = app.max_scroll();
         app.touch(Touch::Down(700.0, 2000.0), &f, 0);
-        app.touch(Touch::Move(700.0, 1800.0), &f, 0);
-        app.touch(Touch::Move(700.0, 1700.0), &f, 0);
+        app.touch(Touch::Move(700.0, 2000.0 - end / 2.0), &f, 0);
+        app.touch(Touch::Move(700.0, 2000.0 - end), &f, 0);
         app.touch(Touch::Up, &f, 0);
         assert_eq!(app.top().1, app.max_scroll(), "the drag ran the page to its end");
         tap_back(&mut app, &f, &i, 1000);

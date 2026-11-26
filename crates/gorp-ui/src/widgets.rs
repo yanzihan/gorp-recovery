@@ -2380,56 +2380,87 @@ pub fn theme_picker(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32) -> 
     let half = card_w / 2.0;
     let (tile_w, tile_h) = (m.dp(PREVIEW_W), m.dp(PREVIEW_H));
     let pad_top = m.dp(24.0);
-    let label_px = m.dp(15.9);
+    let label_px = m.dp(15.0);
     let (ink_top, ink_bottom) = f.heading.ink(label_px);
-    let label_top = top + pad_top + tile_h + m.dp(12.0);
-    let radio_d = m.dp(17.8);
-    let radio_cy = label_top + (ink_bottom - ink_top) + m.dp(14.0) + radio_d / 2.0;
+    let label_top = top + pad_top + tile_h + m.dp(15.67);
+    let radio_d = m.dp(20.0);
+    let radio_cy = label_top + (ink_bottom - ink_top) + m.dp(13.7) + radio_d / 2.0;
     let bottom = radio_cy + radio_d / 2.0 + m.dp(20.0);
     c.fill_round_rect(card_x, top, card_w, bottom - top, m.card_radius, t.pal.card);
     let modes = [(["浅色", "淺色", "Light"], false), (["黑暗", "黑暗", "Dark"], true)];
     let mut rects = Vec::new();
     for (i, (label, dark)) in modes.map(|(label, dark)| (l.pick(label), dark)).into_iter().enumerate() {
-        let cx = card_x + half * (i as f32 + 0.5);
+        // The stock page keeps the two previews 166dp apart, a little closer
+        // together than the card's halves.
+        let cx = card_x + card_w / 2.0 + (i as f32 - 0.5) * m.dp(166.0);
+        let on = t.dark == dark;
         theme_preview(c, t, cx - tile_w / 2.0, top + pad_top, dark);
         let w = c.text_width(&f.heading, label, label_px);
-        c.text(&f.heading, label, cx - w / 2.0, label_top - ink_top, label_px, t.pal.info, None);
-        radio(c, t, cx, radio_cy, t.dark == dark);
+        // The one taken is named in the accent, as the stock page names it.
+        let ink = if on { t.pal.accent } else { t.pal.text };
+        c.text(&f.heading, label, cx - w / 2.0, label_top - ink_top, label_px, ink, None);
+        radio(c, t, cx, radio_cy, on);
         rects.push(Rect::new(card_x + half * i as f32, top, half, bottom - top));
     }
     Block { bottom, rows: rects }
 }
 
-/// One UI's preview of the `dark` theme, its own 122 by 94 box at (`x`, `y`):
-/// the page, a settings card with two rows in it, and the next card's edge
-/// under it.
-const PREVIEW_W: f32 = 122.0;
-const PREVIEW_H: f32 = 94.0;
+/// One UI's preview of the `dark` theme, its own 85 by 165.3 box at (`x`,
+/// `y`): the page, an account bar with its picture, and three cards of the
+/// dots the stock preview shows, the first of the third card's in two
+/// colours.
+const PREVIEW_W: f32 = 85.0;
+const PREVIEW_H: f32 = 165.33;
 
 fn theme_preview(c: &mut Canvas, t: &Theme, x: f32, y: f32, dark: bool) {
     let m = &t.m;
-    let panel = if dark { Rgba::rgb(52, 58, 63) } else { Rgba::rgb(223, 227, 230) };
-    let card = if dark { Rgba::rgb(90, 98, 105) } else { Rgba::rgb(255, 255, 255) };
-    let bar = if dark { Rgba::rgb(137, 145, 151) } else { Rgba::rgb(211, 211, 211) };
-    let dots = [Rgba::rgb(82, 147, 236), Rgba::rgb(39, 152, 255)];
-    c.fill_round_rect(x + m.dp(4.7), y + m.dp(4.7), m.dp(112.0), m.dp(80.0), m.dp(8.7), panel);
-    c.fill_round_rect(x + m.dp(10.3), y + m.dp(21.0), m.dp(100.0), m.dp(47.0), m.dp(6.0), card);
-    c.fill_round_rect(x + m.dp(10.3), y + m.dp(82.3), m.dp(100.0), m.dp(2.4), m.dp(1.2), card);
-    for (i, at) in [34.0f32, 58.0].into_iter().enumerate() {
-        c.fill_circle(x + m.dp(24.0), y + m.dp(at), m.dp(5.85), dots[i]);
-        c.fill_round_rect(x + m.dp(40.7), y + m.dp(at - 2.85), m.dp(57.6), m.dp(5.7), m.dp(2.85), bar);
+    let dp = |v: f32| m.dp(v);
+    let panel = if dark { Rgba::rgb(51, 57, 64) } else { Rgba::rgb(231, 233, 237) };
+    let card = if dark { Rgba::rgb(91, 96, 106) } else { Rgba::rgb(254, 254, 255) };
+    let avatar = if dark { Rgba::rgb(134, 139, 149) } else { Rgba::rgb(203, 206, 212) };
+    let white = Rgba::rgb(255, 255, 255);
+    c.fill_round_rect(x, y, dp(PREVIEW_W), dp(PREVIEW_H), dp(8.7), panel);
+    // The account bar, its picture at the bar's right end.
+    c.fill_round_rect(x + dp(7.0), y + dp(10.33), dp(70.67), dp(15.67), dp(7.83), card);
+    let (ax, ay) = (x + dp(69.33), y + dp(18.0));
+    c.fill_circle(ax, ay, dp(5.83), avatar);
+    c.fill_circle(ax, ay - dp(2.0), dp(1.25), white);
+    c.fill_round_rect(ax - dp(2.17), ay + dp(0.33), dp(4.33), dp(3.0), dp(1.5), white);
+    let radius = dp(5.7);
+    let dots = dp(8.33);
+    for (top, h) in [(32.33, 29.0), (67.67, 55.33), (129.0, 29.33)] {
+        c.fill_round_rect(x + dp(7.0), y + dp(top), dp(70.67), dp(h), radius, card);
     }
+    let blue = Rgba::rgb(56, 122, 255);
+    let purple = Rgba::rgb(113, 91, 255);
+    let dot = |c: &mut Canvas, cy: f32, color: Rgba| {
+        let (cx, cy) = (x + dp(16.0), y + dp(cy));
+        c.fill_circle(cx, cy, dots / 2.0, color);
+    };
+    dot(c, 40.17, blue);
+    dot(c, 53.33, blue);
+    // The stock theme dot runs from blue at its top to teal at its foot.
+    let (cx, cy) = (x + dp(16.0), y + dp(75.5));
+    let (top, bottom) = (Rgba::rgb(77, 107, 245), Rgba::rgb(85, 188, 185));
+    c.fill_round_rect_graded(cx - dots / 2.0, cy - dots / 2.0, dots, dots, dots / 2.0, &|py| {
+        mix(top, bottom, (py - (cy - dots / 2.0)) / dots)
+    });
+    dot(c, 88.67, purple);
+    dot(c, 101.83, purple);
+    dot(c, 114.83, Rgba::rgb(233, 91, 25));
+    dot(c, 137.0, Rgba::rgb(166, 218, 36));
+    dot(c, 150.0, Rgba::rgb(125, 201, 89));
 }
 
 /// The dot that says which of two is taken, as the stock page draws it: a
 /// ring with a filled centre when taken, a plain ring when not.
 fn radio(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, on: bool) {
     let m = &t.m;
-    let d = m.dp(17.8);
-    let stroke = m.dp(2.5);
+    let d = m.dp(20.0);
+    let stroke = m.dp(2.0);
     if on {
         c.stroke_circle(cx, cy, d / 2.0 - stroke / 2.0, stroke, t.pal.accent);
-        c.fill_circle(cx, cy, m.dp(4.0), t.pal.accent);
+        c.fill_circle(cx, cy, m.dp(5.0), t.pal.accent);
     } else {
         c.stroke_circle(cx, cy, d / 2.0 - stroke / 2.0, stroke, t.pal.switch_off);
     }

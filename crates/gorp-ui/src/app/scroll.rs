@@ -124,8 +124,9 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
+        let end = app.max_scroll();
         app.touch(Touch::Down(700.0, 2000.0), &f, 0);
-        app.touch(Touch::Move(700.0, 1700.0), &f, 100);
+        app.touch(Touch::Move(700.0, 2000.0 - end), &f, 100);
         assert_eq!(app.top().1, app.max_scroll(), "the drag ran the page to its end");
         app.touch(Touch::Move(700.0, 2100.0), &f, 500);
         assert_eq!(app.top().1, 0.0);
@@ -138,9 +139,10 @@ mod tests {
         let mut app = App::new(Screen::Settings, W, H, PPD);
         let (x, y) = spot(&mut app, &f, &i, Action::Toggle(Switch::Vibrate));
         assert!(y < H as f32, "the switch is on the first screen");
+        let end = app.max_scroll();
         app.touch(Touch::Down(x, y), &f, 0);
         app.touch(Touch::Move(x, y - 100.0), &f, 0);
-        app.touch(Touch::Move(x, y - 300.0), &f, 0);
+        app.touch(Touch::Move(x, y - 100.0 - end), &f, 0);
         app.touch(Touch::Up, &f, 0);
         assert!(app.state.vibrate, "the switch was not flipped");
         assert_eq!(app.top().1, app.max_scroll());
@@ -235,9 +237,10 @@ mod tests {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Settings, W, H, PPD);
         app.frame(&f, &i);
+        let end = app.max_scroll();
         app.touch(Touch::Down(700.0, 2000.0), &f, 1000);
-        app.touch(Touch::Move(700.0, 1800.0), &f, 1008);
-        app.touch(Touch::Move(700.0, 1600.0), &f, 1016);
+        app.touch(Touch::Move(700.0, 2000.0 - end / 2.0), &f, 1008);
+        app.touch(Touch::Move(700.0, 2000.0 - end), &f, 1016);
         app.touch(Touch::Up, &f, 1100);
         assert!(app.fling.is_none());
         assert_eq!(app.top().1, app.max_scroll(), "the page went as far as it goes");
