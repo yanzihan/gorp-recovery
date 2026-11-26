@@ -1645,12 +1645,9 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     c.fill_round_rect(card_x, top, right - card_x, h, m.card_radius, t.pal.card);
 
     let cy = top + m.account_row_h / 2.0;
-    let av = m.avatar;
-    let acx = card_x + m.avatar_inset + av / 2.0;
-    c.fill_circle(acx, cy, av / 2.0, t.pal.avatar);
-    icons::glyph(c, Icon::Phone, acx, cy, av * 0.86, t.pal.avatar_glyph);
-
-    let tx = card_x + m.icon_inset + m.icon + m.icon_gap;
+    // The stock's account card is two lines of words and nothing else, its
+    // left inset its own: no badge in front and no picture behind.
+    let tx = card_x + m.dp(21.7);
     let (tt, tb) = f.heading.ink(m.account_title_px);
     let (st, sb) = f.body.ink(m.sub_px);
     let block = (tb - tt) + m.sub_gap + (sb - st);
@@ -1660,7 +1657,7 @@ pub fn device_card(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, title: &str, 
     // card's own edge, as One UI 9 keeps its account card's: a row says
     // what it opens by opening, with no arrow to say it.
     let sub_top = ink_top + (tb - tt) + m.sub_gap;
-    c.text_top(&f.body, sub, tx, sub_top, m.sub_px, t.pal.subtitle, Some(right - tx));
+    c.text_top(&f.body, sub, tx, sub_top, m.sub_px, t.pal.accent, Some(right - tx));
     let width = c.text_width(&f.body, sub, m.sub_px);
     if tx + width > right - m.inner - m.icon_gap {
         let solid = right - m.inner - m.icon_gap - 8.0;
