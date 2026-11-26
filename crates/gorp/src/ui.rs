@@ -1029,6 +1029,10 @@ struct Pages<'a> {
     backlight: Backlight,
     keeper: Keeper,
     shown_clock: String,
+    /// How many frames have been written out for looking at.
+    dumped: u32,
+    /// How long recent frames took to draw and to show, and when they came.
+    tally: Vec<(u64, f64, f64)>,
     /// The day the clock's time falls on, as the lock screen tells it.
     shown_date: String,
     /// The page shown first, until it has been told it shows.
@@ -1247,6 +1251,8 @@ impl<'a> Pages<'a> {
             backlight,
             keeper,
             shown_clock: String::new(),
+            dumped: 0,
+            tally: Vec::new(),
             shown_date: String::new(),
             arriving: Some(Incoming::Arrived),
             readings,
@@ -1440,6 +1446,23 @@ impl<'a> Pages<'a> {
         Ok(())
     }
 
+    /// Note how long drawing and showing a frame took, and every so often
+    /// say what the last run of frames came to: how much of the time was
+    /// spent drawing, how much showing, and how far apart the frames were.
+    fn frame_times(&mut self, now: u64, compose: std::time::Duration, present: std::time::Duration) -> Result<()> {
+        self.tally.push((now, compose.as_secs_f64() * 1000.0, present.as_secs_f64() * 1000.0));
+        if self.tally.len() < 40 {
+            return Ok(());
+        }
+        let n = self.tally.len() as f64;
+        let compose: f64 = self.tally.iter().map(|t| t.1).sum::<f64>() / n;
+        let present: f64 = self.tally.iter().map(|t| t.2).sum::<f64>() / n;
+        let span = self.tally.last().unwrap().0.saturating_sub(self.tally[0].0) as f64 / (n - 1.0);
+        gorp_sys::kmsg(&format!("frames of 40: drawing {compose:.1} ms, showing {present:.1} ms, {span:.1} ms apart"))?;
+        self.tally.clear();
+        Ok(())
+    }
+
     /// The motor's ticks of the screen going off.
     fn ticks(&mut self) -> Result<()> {
         if let Some(h) = &mut self.haptics {
@@ -1495,6 +1518,7 @@ impl<'a> Pages<'a> {
             if self.app.take_dirty() || !self.surface.is_on() {
                 let t0 = Instant::now();
                 self.app.compose(&mut self.screen, &self.fonts, &self.info, &self.shown_clock, now);
+                let compose = t0.elapsed();
                 if self.app.locked() && !self.lock_logged {
                     self.lock_logged = true;
                     let (small, sheet) = self.app.lock_ink();
@@ -1503,10 +1527,21 @@ impl<'a> Pages<'a> {
                 if !self.app.locked() {
                     self.lock_logged = false;
                 }
+                let t1 = Instant::now();
                 self.surface.present(&self.screen)?;
+                let present = t1.elapsed();
+                self.frame_times(now, compose, present)?;
                 eprintln!("frame {:?} in {} ms", self.app.screen(), t0.elapsed().as_millis());
                 if let Some(path) = self.dump {
                     fs::write(path, &self.screen.data).with_context(|| format!("write {}", path.display()))?;
+                }
+                // While this is being worked out: every frame drawn while a
+                // page moves, for the animation to be looked at frame by
+                // frame afterwards, when /tmp/dumpframes stands.
+                if self.dumped < 150 && std::path::Path::new("/tmp/dumpframes").exists() {
+                    let path = format!("/tmp/dumpframes/f{:04}.rgba", self.dumped);
+                    fs::write(&path, &self.screen.data).with_context(|| format!("write {path}"))?;
+                    self.dumped += 1;
                 }
                 shown = true;
             }
