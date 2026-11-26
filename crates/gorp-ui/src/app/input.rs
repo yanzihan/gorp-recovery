@@ -300,26 +300,24 @@ impl App {
                     }
                 }
                 Drag::Edge { armed: true, start, from_left, x, .. } => {
-                    // The page shrinks away over the page it goes back to,
-                    // as the system's own gesture does; one that could not
-                    // go back (work under way) eases home again.
+                    // Let go: the page shrinks away over the one it goes
+                    // back to, as the system's own back does; one that
+                    // could not go back (work under way) slides home.
                     let travel = if from_left { x - start } else { start - x };
-                    let e = (travel / (self.w as f32 * EDGE_SPAN)).clamp(0.0, 1.0).powf(0.6);
                     let before = self.screen();
-                    self.edge_out = Some((now, e));
+                    self.edge_out = Some((now, (1.0 - EDGE_AWAY).max(0.2)));
                     fx.extend(self.back_silent(now));
                     if self.screen() == before {
                         self.edge_out = None;
                         self.edge_page = None;
-                        self.edge_back = Some(Spring::new(now, e, 0.0, EDGE_BACK_PERIOD));
+                        self.edge_back = Some(Spring::new(now, travel, 0.0, EDGE_BACK_PERIOD));
                     }
                 }
                 Drag::Edge { start, from_left, x, .. } => {
-                    // Short of going back, the page swells home again.
+                    // Short of going back, the page slides home again.
                     let travel = if from_left { x - start } else { start - x };
-                    let e = (travel / (self.w as f32 * EDGE_SPAN)).clamp(0.0, 1.0).powf(0.6);
-                    if e > 0.0 {
-                        self.edge_back = Some(Spring::new(now, e, 0.0, EDGE_BACK_PERIOD));
+                    if travel > 0.0 {
+                        self.edge_back = Some(Spring::new(now, travel, 0.0, EDGE_BACK_PERIOD));
                     }
                     self.dirty = true;
                 }
@@ -722,43 +720,34 @@ mod tests {
     }
 
     #[test]
-    fn a_page_swiped_back_from_an_edge_shrinks_over_the_page_below() {
+    fn a_page_swiped_back_from_an_edge_follows_the_finger_over_the_page_below() {
         let (f, i) = (fonts(), info());
         let mut c = Canvas::new(W, H);
         let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
         let before = shot(&c);
-        // A finger drags most of the way in from the left edge.
+        // A finger drags in from the left edge, the page following it.
         app.touch(Touch::Down(10.0, 1600.0), &f, 1000);
-        app.touch(Touch::Move(10.0 + W as f32 * 0.35, 1600.0), &f, 1100);
-        app.touch(Touch::Move(10.0 + W as f32 * 0.60, 1600.0), &f, 1120);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.30, 1600.0), &f, 1100);
+        app.touch(Touch::Move(10.0 + W as f32 * 0.45, 1600.0), &f, 1120);
         assert_eq!(app.screen(), Screen::Mount, "nothing has gone back yet");
         app.compose(&mut c, &f, &i, "12:00", 1140);
         let mid = shot(&c);
-        let m = app.theme().m;
-        let p = (0.60 / EDGE_SPAN).clamp(0.0, 1.0);
-        let e = p.powf(0.6);
-        let s = 1.0 - EDGE_SHRINK * e;
-        let (dw, dh) = (W as f32 * s, H as f32 * s);
-        let cx = W as f32 / 2.0 + m.dp(EDGE_SHIFT_DP) * e;
-        let (x, y) = (cx - dw / 2.0, (H as f32 - dh) / 2.0);
-        // The page stands shrunk, its own pixels where its shrink puts
-        // them: the account card's first row reads the same, a shrink in.
-        for (px, py) in [(x + dw / 2.0, y + m.dp(60.0)), (x + m.dp(40.0), y + dh / 2.0)] {
-            let sx = ((px - x) / s).clamp(0.0, W as f32 - 1.0);
-            let sy = ((py - y) / s).clamp(0.0, H as f32 - 1.0);
-            assert!((grey_at(&mid, px, py) as i32 - grey_at(&before, sx, sy) as i32).abs() <= 2, "the page shrunk at ({px}, {py})");
-        }
-        // Beside the shrunk page the page it goes back to shows, as it
-        // last showed, shifted and dimmed as the slide has it.
-        let under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
-        let shift = (BEHIND_SHIFT * W as f32 * (1.0 - e)).round() as u32;
+        let at = ((W as f32 * 0.45).round()) as u32;
+        let shift = (BEHIND_SHIFT * W as f32 * (1.0 - 0.45)).round() as u32;
         let keep = ((1.0 - BEHIND_DIM) * 256.0).round() as u32;
-        for (px, py) in [(x - 6.0, H as f32 / 2.0), (x - 6.0, y + dh / 2.0), (W as f32 - 4.0, 400.0)] {
-            let want = ((grey_at(&under, px + shift as f32, py) as u32 * keep) >> 8) as i32;
-            let got = grey_at(&mid, px, py) as i32;
-            assert!((got - want).abs() <= 8, "the page below at ({px}, {py}): {got}, not around {want}");
+        // Right of the page's edge the page itself, standing where the
+        // finger dragged it; left of it the page below, shifted and dimmed
+        // as the slide has it. The columns by the edge are the chip's.
+        let under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
+        for y in [H / 3, H - 200] {
+            for x in 200..W {
+                let want = if x >= at { grey_at(&before, (x - at) as f32, y as f32) } else { ((grey_at(&under, (x + shift) as f32, y as f32) as u32 * keep) >> 8) as u8 };
+                let got = grey_at(&mid, x as f32, y as f32);
+                assert!((got as i32 - want as i32).abs() <= 2, "column {x} of row {y}: {got}, not {want} (front {at}, behind {shift})");
+            }
         }
         // The chip sits just in from the edge at the finger's height.
+        let m = app.theme().m;
         let cy = 1600.0 - m.dp(CUE_LIFT_DP);
         assert!(grey_at(&mid, m.dp(30.0) - m.dp(2.75), cy) < 150, "the chip's arrow shows by the edge");
     }

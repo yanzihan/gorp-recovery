@@ -663,17 +663,14 @@ const FOLD_SETTLE: f32 = 0.5;
 const FOLD_PERIOD: f32 = 0.354;
 /// How far, in dp, a swipe from an edge has to come in to go back.
 const BACK_SWIPE_DP: f32 = 56.0;
-/// Swiping back from an edge, the page shrinks as the stock's gesture has
-/// it: to this share less than itself, over this share of the screen's
-/// width, leaning this far right, its corners this round — all measured
-/// off a Flip4's own back gesture.
-const EDGE_SHRINK: f32 = 0.135;
-const EDGE_SPAN: f32 = 0.65;
-const EDGE_SHIFT_DP: f32 = 17.0;
+/// Swiping back from an edge, the page slides with the finger over the
+/// page below; let go past the threshold it shrinks away, its corners
+/// this round — both as the stock's gesture has them.
 const EDGE_CORNER_DP: f32 = 28.0;
 /// Let go past the threshold, the page shrinks away to nothing over this
-/// long, fading as it goes.
+/// long, fading as it goes, from this share of itself.
 const EDGE_OUT_MS: u64 = 260;
+const EDGE_AWAY: f32 = 0.94;
 /// A page let go short of going back eases home on a spring of this
 /// period.
 const EDGE_BACK_PERIOD: f32 = 0.25;
@@ -982,6 +979,16 @@ struct Turn {
     left_screen: Screen,
     /// When the slide set off: its first frame.
     start: Option<u64>,
+}
+
+/// Where a page dragged back from an edge stands: slid with the finger
+/// over the page below, or shrinking away after the lift.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum EdgePose {
+    /// How far from the left edge the page stands, in pixels.
+    Slide(f32),
+    /// Shrunk to `s` of itself and mixed in at `alpha`.
+    Away { s: f32, alpha: f32 },
 }
 
 /// Whether a control is a row: as wide as the cards it lies on.
