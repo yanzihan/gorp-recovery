@@ -23,14 +23,17 @@ impl App {
     }
 
     /// A page let go in the range its large title opens in is drawn home as
-    /// if by a magnet, as the stock's is: one let go on its way up goes all
-    /// the way back to the bar, its title landing in its place, and one
-    /// pulled on past half its room opens the rest of the way and stays.
-    /// `up` is whether the finger was still going up as it lifted.
-    pub(super) fn settle_head(&mut self, now: u64, up: bool) {
+    /// if by a magnet, as the stock's is. `dir` is the way the page was last
+    /// moved: up takes it all the way back to the bar, its title landing in
+    /// its place however small the push; down opens the rest of the way and
+    /// stays, however small the pull; neither — a finger that stopped before
+    /// lifting — goes by how far the room was opened, half of it opening it
+    /// whole.
+    pub(super) fn settle_head(&mut self, now: u64, dir: f32) {
         let at = self.top().1;
         let head = self.head_max();
-        let target = if up || -at < head / 2.0 { 0.0 } else { -head };
+        let bar = dir > 0.0 || (dir == 0.0 && -at < head / 2.0);
+        let target = if bar { 0.0 } else { -head };
         if target != at {
             self.seek = Some((target, Spring::new(now, at - target, 0.0, HEAD_SNAP_PERIOD)));
             self.dirty = true;
@@ -166,9 +169,10 @@ mod tests {
         // Down the page's margin, clear of what it holds.
         let x = app.theme().m.margin / 2.0;
         // The page follows the finger, and let go inside the range its
-        // title opens in it is drawn home as the stock draws it: a pull
-        // short of half the room goes back to the bar, one past it opens
-        // the rest of the way, and a push up always goes back.
+        // title opens in it is drawn home as the stock draws it: let go
+        // pulling down, however short the pull, it opens the title whole
+        // and stays; let go pushing up, however short the push, it goes
+        // back to the bar.
         let let_go = |app: &mut App, d: f32, now: u64| {
             app.touch(Touch::Down(x, 2000.0), &f, now);
             app.touch(Touch::Move(x, 2000.0 + d), &f, now + 100);
@@ -178,8 +182,10 @@ mod tests {
             at
         };
         assert_eq!(let_go(&mut app, head / 4.0, 0), -head / 4.0, "a small pull follows the finger");
-        assert_eq!(app.top().1, 0.0, "let go short of half the room, it comes home");
-        assert_eq!(let_go(&mut app, head, 4000), -head, "as far down as the room goes");
+        assert_eq!(app.top().1, -head, "let go pulling down, the title opens whole and stays");
+        assert_eq!(let_go(&mut app, -30.0, 4000), -head + 30.0, "a push up moves the page the little it is pushed");
+        assert_eq!(app.top().1, 0.0, "let go pushing up, it goes back to the bar");
+        assert_eq!(let_go(&mut app, head, 6000), -head, "as far down as the room goes");
         assert_eq!(app.top().1, -head, "pulled whole, it stays open");
         // Half way open, a push up takes it all the way home.
         app.touch(Touch::Down(x, 2000.0), &f, 8000);

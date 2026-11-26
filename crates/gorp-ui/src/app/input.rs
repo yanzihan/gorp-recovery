@@ -127,7 +127,7 @@ impl App {
                 // Anywhere else it stops such a page and holds it; the
                 // control under the finger is not pressed.
                 if self.catch(now) {
-                    self.drag = Drag::Scroll { last: y, dir: 0.0 };
+                    self.drag = Drag::Scroll { last: y, dir: 0.0, from: self.top().1 };
                     return fx;
                 }
                 // The `<` stays put while the page scrolls; under the bar
@@ -205,10 +205,11 @@ impl App {
                                 // A page still gliding or springing back is
                                 // caught where it has got to; one at rest
                                 // follows the finger from where it came down.
+                                let from = self.top().1;
                                 if !self.catch(now) {
                                     self.drag_by(y0 - y);
                                 }
-                                Drag::Scroll { last: y, dir: (y0 - y).signum() }
+                                Drag::Scroll { last: y, dir: (y0 - y).signum(), from }
                             }
                         }
                         _ => Drag::Press { x: x0, y: y0, action, edge: at_edge, at },
@@ -217,11 +218,11 @@ impl App {
                         self.let_row_go(now);
                     }
                 }
-                Drag::Scroll { last, dir } => {
+                Drag::Scroll { last, dir, from } => {
                     self.tracker.add(now, y);
                     let d = last - y;
                     self.drag_by(d);
-                    self.drag = Drag::Scroll { last: y, dir: if d != 0.0 { d.signum() } else { dir } };
+                    self.drag = Drag::Scroll { last: y, dir: if d != 0.0 { d.signum() } else { dir }, from };
                 }
                 Drag::Edge { start, from_left, armed, cy, .. } => {
                     let travel = if from_left { x - start } else { start - x };
@@ -283,7 +284,7 @@ impl App {
                     self.pull = 0.0;
                     self.dirty = true;
                 }
-                Drag::Scroll { dir, .. } => {
+                Drag::Scroll { dir, from, .. } => {
                     // A finger lifted while still moving sends the page
                     // gliding on. One lifted slower leaves it where it is,
                     // but for a search bar part folded, which settles
@@ -292,13 +293,14 @@ impl App {
                     let speed = -self.tracker.velocity(now);
                     if scroll < 0.0 {
                         // In the range its large title opens in the stock
-                        // draws the page home as if by a magnet — let go on
-                        // its way up, or short of half its room, it goes all
-                        // the way back to the bar, and from here a glide
-                        // never carries on into the content. The way the
-                        // page was last moved tells, as a finger that
-                        // stopped a moment before lifting still pushed up.
-                        self.settle_head(now, dir > 0.0 || speed > 0.0);
+                        // draws the page home as if by a magnet, the way it
+                        // was moved telling: up takes it to the bar, down
+                        // opens the title whole, and from here a glide never
+                        // carries on into the content. The drag's own net
+                        // movement is read first, the last pixel or two
+                        // before a lift being the finger's own jitter.
+                        let net = self.top().1 - from;
+                        self.settle_head(now, if net.abs() > 0.5 { net.signum() } else { dir });
                     } else {
                         let folding = |s: f32| self.frame.as_ref().is_some_and(|fr| fr.settle(s) != s);
                         let glide = (speed.abs() >= m.dp(MIN_FLING_DP)).then(|| {

@@ -528,9 +528,10 @@ enum Drag {
     /// A press held long enough to have done its work; nothing it does
     /// counts until it lifts.
     Held,
-    /// A finger dragging the page: where it last stood on the glass, and
-    /// which way the page was last moved — up (1), down (−1), neither (0).
-    Scroll { last: f32, dir: f32 },
+    /// A finger dragging the page: where it last stood on the glass, which
+    /// way the page was last moved — up (1), down (−1), neither (0) — and
+    /// where the page stood when the finger came down.
+    Scroll { last: f32, dir: f32, from: f32 },
     /// Swiping in from a screen edge, the finger now `x` across; the cue
     /// keeps to height `cy`, set by where the swipe began. Past the
     /// threshold, lifting goes back.
