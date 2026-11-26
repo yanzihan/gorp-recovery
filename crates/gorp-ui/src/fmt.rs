@@ -1218,6 +1218,15 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn the_civil_parts_are_the_date_and_time_the_zone_keeps() {
+        // 2026-11-27 07:52 UTC, in China: 15:52 the same day.
+        assert_eq!(civil(1_795_765_920, zone("Asia/Shanghai")), (2026, 11, 27, 15, 52));
+        assert_eq!(unix_at(2026, 11, 27, 15, 52, zone("Asia/Shanghai")), Some(1_795_765_920));
+        assert_eq!(civil(1_795_765_920, zone("UTC")), (2026, 11, 27, 7, 52), "UTC keeps the instant as it is");
+    }
+
     #[test]
     fn a_time_past_the_calendar_shows_as_its_end() {
         assert_eq!(date(HANS, i64::MAX, 0), "9999年12月31日");
