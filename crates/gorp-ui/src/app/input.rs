@@ -300,16 +300,15 @@ impl App {
                     }
                 }
                 Drag::Edge { armed: true, start, from_left, x, .. } => {
-                    // Let go: the page shrinks away over the one it goes
-                    // back to, as the system's own back does; one that
-                    // could not go back (work under way) slides home.
+                    // Let go: the page goes on sliding off to the right
+                    // from where the finger left it, as the system's own
+                    // back does; one that could not go back (work under
+                    // way) slides home.
                     let travel = if from_left { x - start } else { start - x };
+                    let p = (travel / self.w as f32).clamp(0.0, 1.0);
                     let before = self.screen();
-                    self.edge_out = Some((now, (1.0 - EDGE_AWAY).max(0.2)));
-                    fx.extend(self.back_silent(now));
+                    fx.extend(self.back_from(p, now));
                     if self.screen() == before {
-                        self.edge_out = None;
-                        self.edge_page = None;
                         self.edge_back = Some(Spring::new(now, travel, 0.0, EDGE_BACK_PERIOD));
                     }
                 }
@@ -738,7 +737,8 @@ mod tests {
         // Right of the page's edge the page itself, standing where the
         // finger dragged it; left of it the page below, shifted and dimmed
         // as the slide has it. The columns by the edge are the chip's.
-        let under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
+        let mut under = app.backdrop.as_ref().expect("the page below has shown").1.clone();
+        under.frost((app.theme().m.dp(EDGE_BLUR_DP).round() as u32).max(1));
         for y in [H / 3, H - 200] {
             for x in 200..W {
                 let want = if x >= at { grey_at(&before, (x - at) as f32, y as f32) } else { ((grey_at(&under, (x + shift) as f32, y as f32) as u32 * keep) >> 8) as u8 };
@@ -753,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_let_go_past_the_threshold_shrinks_away_to_the_page_below() {
+    fn a_page_let_go_past_the_threshold_goes_on_from_where_the_finger_left_it() {
         let (f, i) = (fonts(), info());
         let mut c = Canvas::new(W, H);
         let mut app = opened_settled(Screen::Mount, &f, &i, &mut c);
@@ -761,23 +761,17 @@ mod tests {
         app.touch(Touch::Move(10.0 + W as f32 * 0.30, 1600.0), &f, 1100);
         app.touch(Touch::Move(10.0 + W as f32 * 0.35, 1600.0), &f, 1120);
         app.touch(Touch::Up, &f, 1200);
-        assert_eq!(app.screen(), Screen::Home, "the page below has the screen at once");
-        assert!(app.edge_out.is_some(), "the page shrinks away over it");
-        // The page shown shrinks away as it goes: less of the screen is
-        // its own, and more the page below.
-        let under = app.backdrop.as_ref().map(|b| b.1.clone());
+        assert_eq!(app.screen(), Screen::Home, "the page slides off, it goes back");
+        let turn = app.turn.as_ref().expect("the page slides off");
+        assert!((turn.from - 0.35).abs() < 0.02, "from where the finger left it: {}", turn.from);
+        // No jump at the lift: a moment later it is further off than the
+        // finger left it, and off the screen soon after.
         app.compose(&mut c, &f, &i, "12:00", 1200);
-        let first = shot(&c);
-        app.compose(&mut c, &f, &i, "12:00", 1330);
+        app.compose(&mut c, &f, &i, "12:00", 1240);
         let later = shot(&c);
-        if under.is_some() {
-            // The page's own bright part shrinks away as it goes.
-            let own = |c: &Canvas| (0..H).step_by(12).flat_map(|y| (0..W).step_by(12).map(move |x| (x, y))).filter(|&(x, y)| grey_at(c, x as f32, y as f32) > 240).count();
-            assert!(own(&later) < own(&first), "the page's own part shrinks: {} then {}", own(&first), own(&later));
-        }
-        app.compose(&mut c, &f, &i, "12:00", 1600);
-        assert!(app.edge_out.is_none() && app.edge_page.is_none(), "and away");
-        assert_eq!(app.screen(), Screen::Home);
+        assert!(grey_at(&later, 6.0, 300.0) < 240, "the page is still over the screen a moment on");
+        app.compose(&mut c, &f, &i, "12:00", 2000);
+        assert!(app.turn.is_none(), "and it is off");
     }
 
     #[test]

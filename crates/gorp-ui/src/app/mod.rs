@@ -664,13 +664,12 @@ const FOLD_PERIOD: f32 = 0.354;
 /// How far, in dp, a swipe from an edge has to come in to go back.
 const BACK_SWIPE_DP: f32 = 56.0;
 /// Swiping back from an edge, the page slides with the finger over the
-/// page below; let go past the threshold it shrinks away, its corners
-/// this round — both as the stock's gesture has them.
+/// page below, its corners this round; let go past the threshold the slide
+/// carries on off the screen. The page below is softened and dimmed as the
+/// stock leaves it, blurred this much.
 const EDGE_CORNER_DP: f32 = 28.0;
-/// Let go past the threshold, the page shrinks away to nothing over this
-/// long, fading as it goes, from this share of itself.
-const EDGE_OUT_MS: u64 = 260;
-const EDGE_AWAY: f32 = 0.94;
+const EDGE_BLUR_DP: f32 = 5.0;
+
 /// A page let go short of going back eases home on a spring of this
 /// period.
 const EDGE_BACK_PERIOD: f32 = 0.25;
@@ -979,16 +978,9 @@ struct Turn {
     left_screen: Screen,
     /// When the slide set off: its first frame.
     start: Option<u64>,
-}
-
-/// Where a page dragged back from an edge stands: slid with the finger
-/// over the page below, or shrinking away after the lift.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum EdgePose {
-    /// How far from the left edge the page stands, in pixels.
-    Slide(f32),
-    /// Shrunk to `s` of itself and mixed in at `alpha`.
-    Away { s: f32, alpha: f32 },
+    /// How far of the way the slide starts: a page a finger slid off to the
+    /// right before letting go carries on from there.
+    from: f32,
 }
 
 /// Whether a control is a row: as wide as the cards it lies on.
@@ -1174,15 +1166,13 @@ pub struct App {
     /// was: the canvas the next page is drawn on, and the page a finger
     /// swiping in from an edge drags the page shown away to show.
     backdrop: Option<(Screen, Canvas)>,
-    /// A page shrunk back from an edge and let go short of going back: how
-    /// far it had given of itself, easing home under no finger.
+    /// A page slid back from an edge and let go short of going back: how
+    /// far it had come, easing home under no finger.
     edge_back: Option<Spring>,
-    /// The page shown as it last showed, to shrink away from an edge: over
-    /// the page below while a finger pulls, and away once let go.
-    edge_page: Option<Canvas>,
-    /// The page let go past the threshold shrinking away: when it set off,
-    /// and how far it had given then.
-    edge_out: Option<(u64, f32)>,
+    /// The page below, softened, to draw under a page a finger swipes back
+    /// from an edge: kept for the swipe, its page not changing under it.
+    edge_under: Option<Canvas>,
+
     /// How far the page is stretched past its end as the frame is drawn,
     /// in pixels, its edge pinned: what the stock shows instead of moving
     /// the whole page.
@@ -1263,8 +1253,7 @@ impl App {
             cols: 0,
             backdrop: None,
             edge_back: None,
-            edge_page: None,
-            edge_out: None,
+            edge_under: None,
             stretch: 0,
             corners: 0.0,
             dirty: true,
@@ -1316,7 +1305,6 @@ impl App {
                 || self.glide.is_some()
                 || self.bounce.is_some()
                 || self.edge_back.is_some()
-                || self.edge_out.is_some()
                 || self.seek.is_some()
                 || sliding
                 || self.cue.is_some()
@@ -1477,13 +1465,6 @@ impl App {
             self.dirty = true;
             if b.at(now).1 {
                 self.edge_back = None;
-            }
-        }
-        if let Some((start, _)) = self.edge_out {
-            self.dirty = true;
-            if now.saturating_sub(start) >= EDGE_OUT_MS {
-                self.edge_out = None;
-                self.edge_page = None;
             }
         }
         if let Some((target, spring)) = self.seek {

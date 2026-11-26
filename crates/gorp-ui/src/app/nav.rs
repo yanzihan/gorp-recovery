@@ -24,6 +24,12 @@ impl App {
     /// made before the slide's first frame keep the page that showed; a
     /// page rendered anew since it last showed gives way at once.
     pub(super) fn leave(&mut self, back: bool) {
+        self.leave_from(back, 0.0);
+    }
+
+    /// The same, for a page a finger already slid `from` of the way off the
+    /// screen: the slide carries on from there.
+    pub(super) fn leave_from(&mut self, back: bool, from: f32) {
         if let Some(turn) = self.turn.as_mut().filter(|t| t.start.is_none()) {
             turn.back = back;
             return;
@@ -41,7 +47,7 @@ impl App {
         if let Some(fr) = self.frame.as_ref().filter(|_| self.cols < self.w) {
             left.fill_rect(self.cols as f32, 0.0, (self.w - self.cols) as f32, self.h as f32, fr.bg);
         }
-        self.turn = Some(Turn { back, left, left_screen, start: None });
+        self.turn = Some(Turn { back, left, left_screen, start: None, from: from.clamp(0.0, 1.0) });
         self.edge_back = None;
         self.dirty = true;
     }
@@ -81,17 +87,12 @@ impl App {
     /// In the file manager, back climbs a folder until it reaches the root,
     /// and in a place, until it reaches the place's top.
     pub(super) fn back(&mut self, now: u64) -> Vec<Effect> {
-        self.back_doing(now, true)
+        self.back_from(0.0, now)
     }
 
-    /// The same, with no page sliding: a page shrunk away by a finger's
-    /// back swipe is already gone by the time the page below is done
-    /// showing, so nothing slides.
-    pub(super) fn back_silent(&mut self, now: u64) -> Vec<Effect> {
-        self.back_doing(now, false)
-    }
-
-    fn back_doing(&mut self, now: u64, slide: bool) -> Vec<Effect> {
+    /// The same, for a page a finger already slid `from` of the way off
+    /// the screen: it goes on from there.
+    pub(super) fn back_from(&mut self, from: f32, now: u64) -> Vec<Effect> {
         let (l, mut fx) = (self.state.lang, Vec::new());
         if self.stack.len() <= 1 {
             return fx;
@@ -245,10 +246,8 @@ impl App {
                 Install::Idle | Install::Ending => {}
             }
         }
-        if !morph && slide {
-            self.leave(true);
-        } else if !morph {
-            self.end_turn();
+        if !morph {
+            self.leave_from(true, from);
         }
         self.stack.pop();
         self.state.confirm = 0.0;

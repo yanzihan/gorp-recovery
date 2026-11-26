@@ -379,7 +379,10 @@ impl App {
             row: self.row_press.map_or(0.0, |p| p.level(now)),
             pressing: self.pressing(),
         };
-        let edge = self.edge_pose(now);
+        let edge = self.edge_going(now);
+        if edge.is_none() {
+            self.edge_under = None;
+        }
         match (slide, edge) {
             (Some((at, shift, dim)), _) => {
                 // The page shown is drawn on its own canvas, once for as
@@ -407,10 +410,10 @@ impl App {
                     self.layer = Some((view, page));
                 }
             }
-            (None, Some(EdgePose::Slide(at))) => {
+            (None, Some(at)) => {
                 // A finger in from an edge drags the page shown off to the
-                // right, the page it goes back to following behind it with
-                // the quarter shift and dim the slide gives it.
+                // right, the page it goes back to under it: softened and
+                // dimmed as the stock leaves it, and shifted a little.
                 let still = self.frame.as_ref().is_some_and(|fr| fr.hero.is_none());
                 let page = match self.layer.take() {
                     Some((shown, c)) if still && shown == view => c,
@@ -423,30 +426,14 @@ impl App {
                 let w = self.w as f32;
                 let p = (at / w).clamp(0.0, 1.0);
                 let shift = (BEHIND_SHIFT * w * (1.0 - p)).round() as i32;
-                let under = &self.backdrop.as_ref().expect("the page below is known").1;
-                out.slide(&page, under, at.round() as i32, shift, BEHIND_DIM, self.corners);
-                self.layer = Some((view, page));
-            }
-            (None, Some(EdgePose::Away { s, alpha })) => {
-                // Gone back: the page below has the screen, dimmed as the
-                // slide leaves it, and the page that showed shrinks away
-                // over it to nothing.
-                let m = &t.m;
-                let (w, h) = (self.w as f32, self.h as f32);
-                let (dw, dh) = (w * s, h * s);
-                let (x, y) = (((w - dw) / 2.0).round() as i32, ((h - dh) / 2.0).round() as i32);
-                let radius = m.dp(EDGE_CORNER_DP);
-                self.layer = None;
-                let mut under = Canvas::new(out.w, out.h);
-                self.paint_page(&mut under, &t, Some((f, info)), &view);
-                out.put_dimmed(&under, 0, BEHIND_DIM);
-                if self.edge_page.is_none() {
-                    let mut art = Canvas::new(out.w, out.h);
-                    self.paint_page(&mut art, &t, Some((f, info)), &view);
-                    self.edge_page = Some(art);
+                if self.edge_under.is_none() {
+                    let mut under = self.backdrop.as_ref().expect("the page below is known").1.clone();
+                    under.frost((t.m.dp(EDGE_BLUR_DP).round() as u32).max(1));
+                    self.edge_under = Some(under);
                 }
-                let art = self.edge_page.as_ref().expect("the page shown is kept");
-                out.shrink_put(art, x, y, s, radius, alpha);
+                let under = self.edge_under.as_ref().expect("the page below is kept");
+                out.slide(&page, under, at.round() as i32, shift, BEHIND_DIM, t.m.dp(EDGE_CORNER_DP));
+                self.layer = Some((view, page));
             }
             (None, None) => {
                 self.layer = None;
@@ -710,7 +697,7 @@ impl App {
         let turn = self.turn.as_mut()?;
         let (slide, back) = if turn.back { (BACK_SLIDE, true) } else { (OPEN_SLIDE, false) };
         let start = *turn.start.get_or_insert(now);
-        let (p, done) = slide.at(start, now);
+        let (p, done) = if back { slide.at_from(turn.from, start, now) } else { slide.at(start, now) };
         if done {
             self.backdrop = self.turn.take().map(|t| (t.left_screen, t.left));
             return None;
@@ -728,11 +715,11 @@ impl App {
     }
 
     /// Where the page shown stands as a finger swipes back from an edge at
-    /// `now`: slid with the finger over the page it goes back to, or, let
-    /// go past the threshold, shrinking away to nothing as the stock's
-    /// does. Nothing under a finger when the page below has not shown, or
-    /// is not the one below it.
-    fn edge_pose(&mut self, now: u64) -> Option<EdgePose> {
+    /// `now`: how far from the left edge it stands, in pixels — with the
+    /// finger, or easing home after a lift short of going back. Nothing
+    /// under a finger when the page below has not shown, or is not the one
+    /// below it.
+    fn edge_going(&mut self, now: u64) -> Option<f32> {
         if let Drag::Edge { start, from_left, x, .. } = self.drag {
             let travel = if from_left { x - start } else { start - x };
             if travel <= 0.0 {
@@ -743,27 +730,14 @@ impl App {
             if *screen != parent {
                 return None;
             }
-            return Some(EdgePose::Slide(travel));
-        }
-        if let Some((start, from)) = self.edge_out {
-            let t = (now.saturating_sub(start) as f32 / EDGE_OUT_MS as f32).min(1.0);
-            if t >= 1.0 {
-                self.edge_out = None;
-                self.edge_page = None;
-                return None;
-            }
-            // Gone back, the page shrinks away to nothing, holding its ink
-            // until its last third as the stock's does.
-            let keep = 1.0 - t * t;
-            let alpha = ((1.0 - t) / 0.3).clamp(0.0, 1.0);
-            return Some(EdgePose::Away { s: from.clamp(0.2, 1.0) * keep, alpha });
+            return Some(travel);
         }
         let (at, done) = self.edge_back?.at(now);
         if done {
             self.edge_back = None;
             return None;
         }
-        (at > 0.0).then_some(EdgePose::Slide(at))
+        (at > 0.0).then_some(at)
     }
 
     /// Whether the cursor of the text field on `screen` shows at `now`: it

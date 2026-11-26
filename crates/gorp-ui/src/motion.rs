@@ -44,9 +44,18 @@ impl Slide {
     /// How far along the slide set off at `start` `now` is: 0 → 1, and
     /// whether it is over.
     pub fn at(&self, start: u64, now: u64) -> (f32, bool) {
-        let ms = now.saturating_sub(start);
-        let u = (ms as f32 / self.ms as f32).min(1.0);
-        (bezier(self.curve, u), ms >= self.ms)
+        self.at_from(0.0, start, now)
+    }
+
+    /// The same slide set going `from` of the way along — where a finger
+    /// let a page go — the rest of it played out in the share of the time
+    /// that is left: 0 → 1 still, and the same curve from that point on.
+    pub fn at_from(&self, from: f32, start: u64, now: u64) -> (f32, bool) {
+        let from = from.clamp(0.0, 1.0);
+        let span = self.ms as f32 * (1.0 - from);
+        let ms = now.saturating_sub(start) as f32;
+        let u = (ms / span.max(1.0)).min(1.0);
+        (from + (1.0 - from) * bezier(self.curve, u), ms >= span)
     }
 }
 
