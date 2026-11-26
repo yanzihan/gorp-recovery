@@ -529,27 +529,25 @@ pub fn back_cue_depth(t: &Theme, travel: f32) -> f32 {
 }
 
 /// The chip the stock shows while a finger swipes back from a screen edge:
-/// a pale round disc just in from the edge at `cy`, holding a grey `<` —
-/// `>` from the right edge, the way the page goes. It swells and comes up
-/// `shown` of the way — the finger's own progress — and goes again as the
-/// finger comes back.
-pub fn edge_chip(c: &mut Canvas, t: &Theme, from_left: bool, cy: f32, shown: f32) {
-    const DISC: Rgba = Rgba::rgb(255, 255, 255).with_alpha(48);
-    const ARROW: Rgba = Rgba::rgb(92, 92, 92);
+/// a disc of the page's own colour around (`cx`, `cy`, the finger's own),
+/// holding a grey `<` — always the way back, whichever edge was swiped —
+/// and swelling from nothing to `shown` of a full one as the finger comes
+/// in, then going again as it goes back. Where it meets the screen's edge
+/// it is cut by it.
+pub fn edge_chip(c: &mut Canvas, t: &Theme, cx: f32, cy: f32, shown: f32) {
+    const ARROW: Rgba = Rgba::rgb(134, 134, 134);
     let m = &t.m;
     let shown = shown.clamp(0.0, 1.0);
     if shown <= 0.0 {
         return;
     }
-    let swell = 0.55 + 0.45 * shown;
-    let r = m.dp(22.0) * swell;
-    let cx = if from_left { m.dp(30.0) } else { m.w as f32 - m.dp(30.0) };
-    c.fill_circle(cx, cy, r, DISC.with_alpha((48.0 * shown) as u8));
-    let (w, h, sw) = (m.dp(5.5) * swell, m.dp(11.0) * swell, m.dp(1.9) * swell);
-    let (tip, end) = (if from_left { cx - w / 2.0 } else { cx + w / 2.0 }, if from_left { cx + w / 2.0 } else { cx - w / 2.0 });
+    let swell = 0.62 + 0.38 * shown;
+    c.fill_circle(cx, cy, m.dp(24.0) * swell, t.pal.bg.with_alpha((255.0 * shown) as u8));
+    // The `<`, `9 dp` across and `17 dp` tall, its arms `3 dp` thick.
+    let (w, h, sw) = (m.dp(9.0) * swell, m.dp(16.7) * swell, m.dp(2.8) * swell);
     let ink = ARROW.with_alpha((255.0 * shown) as u8);
-    c.line(tip, cy, end, cy - h / 2.0 + sw / 2.0, sw, ink);
-    c.line(tip, cy, end, cy + h / 2.0 - sw / 2.0, sw, ink);
+    c.line(cx - w / 2.0, cy, cx + w / 2.0, cy - h / 2.0, sw, ink);
+    c.line(cx - w / 2.0, cy, cx + w / 2.0, cy + h / 2.0, sw, ink);
 }
 
 /// The back cue swelling from a screen edge while a finger swipes in from

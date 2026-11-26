@@ -454,10 +454,11 @@ impl App {
             widgets::toast(out, &t, f, text);
         }
         if let Drag::Edge { start, from_left, x, cy, .. } = self.drag {
-            // The chip swells with the finger, and goes as it comes back.
+            // The chip rides the finger, swelling with it and going again
+            // as it comes back.
             let travel = if from_left { x - start } else { start - x };
             let shown = (travel / t.m.dp(BACK_SWIPE_DP)).clamp(0.0, 1.0);
-            widgets::edge_chip(out, &t, from_left, cy, shown);
+            widgets::edge_chip(out, &t, x, cy, shown);
         }
     }
 

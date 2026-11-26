@@ -745,10 +745,12 @@ mod tests {
                 assert!((got as i32 - want as i32).abs() <= 2, "column {x} of row {y}: {got}, not {want} (front {at}, behind {shift})");
             }
         }
-        // The chip sits just in from the edge at the finger's height.
+        // The chip rides the finger: its `<` stands at the finger's own
+        // height and just left of where it has come to.
         let m = app.theme().m;
         let cy = 1600.0 - m.dp(CUE_LIFT_DP);
-        assert!(grey_at(&mid, m.dp(30.0) - m.dp(2.75), cy) < 150, "the chip's arrow shows by the edge");
+        let cx = 10.0 + W as f32 * 0.45;
+        assert!(grey_at(&mid, cx - m.dp(4.5), cy) < 200, "the chip's arrow shows by the finger");
     }
 
     #[test]
