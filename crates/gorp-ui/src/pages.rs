@@ -33,6 +33,8 @@ const PURPLE: Rgba = Rgba::rgb(0x68, 0x68, 0xa3);
 const SLATE: Rgba = Rgba::rgb(0x8c, 0x9d, 0xb0);
 const ORANGE: Rgba = Rgba::rgb(0xfd, 0xbe, 0x4e);
 const RED: Rgba = Rgba::rgb(0xe5, 0x48, 0x4d);
+/// The stock Settings' own colour for its security and privacy tile.
+const VIOLET: Rgba = Rgba::rgb(0x71, 0x5a, 0xff);
 
 /// What every page draws from: style, typefaces, the device readings, and
 /// what the pages hold, from the choices made on them to where the data
@@ -254,7 +256,7 @@ pub fn home(cx: &Ctx) -> Frame {
         Row::new(l.pick(["备份", "備份", "Backup"])).icon(BLUE, Icon::Backup),
         Row::new(l.pick(["恢复", "還原", "Restore"])).icon(PURPLE, Icon::Restore),
         Row::new(l.pick(["挂载", "掛載", "Mount"])).icon(SLATE, Icon::Mount),
-        Row::new(l.pick(DECRYPT)).icon(BLUE, Icon::Lock).trail(Trail::Value(fmt::data(l, &cx.state.data))),
+        Row::new(l.pick(DECRYPT)).icon(VIOLET, Icon::Security).trail(Trail::Value(fmt::data(l, &cx.state.data))),
     ]);
     out.extend(hits(&tools.rows, &[
         Action::Open(Screen::Install),
