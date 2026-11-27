@@ -970,6 +970,17 @@ const PILL_ABOVE_DP: f32 = 10.0;
 const PILL_BELOW_DP: f32 = 26.0;
 const PILL_SHARE: f32 = 0.674;
 
+/// The largest size, from `px` down to `floor`, at which `text` in `face`
+/// fits across `room`.
+fn fit_px(face: &crate::font::Face, text: &str, px: f32, room: f32, floor: f32) -> f32 {
+    let probe = Canvas::new(1, 1);
+    let mut px = px;
+    while px > floor && probe.text_width(face, text, px) > room {
+        px = (px - 0.25).max(floor);
+    }
+    px
+}
+
 /// The home page's search pill as One UI 9 keeps it at the foot of its
 /// settings: the strip the page draws at its foot, and the pill's place in
 /// it, which answers a tap.
@@ -995,8 +1006,11 @@ pub fn search_pill(t: &Theme, f: &Fonts, hint: &str) -> (Canvas, Rect) {
     // in its own 24 dp box, 16 dp in from the pill's left.
     let icon = m.dp(24.0);
     icons::fill_path_even_odd(&mut c, SEARCH_MAGNIFIER, (72.0, 72.0), r.x + m.dp(16.0), cy - icon / 2.0, icon, icon, t.pal.search_icon, 1.0);
-    // What it searches under, at the stock's 17 dp and weight, 46 dp in.
-    c.text_vc(&f.page, hint, r.x + m.dp(46.0), cy, m.dp(17.0), t.pal.search_hint, None);
+    // What it searches under, at the stock's 17 dp and weight, 46 dp in —
+    // brought down when the language needs more room than the pill has,
+    // so the whole line stays inside it.
+    let px = fit_px(&f.page, hint, m.dp(17.0), r.w - m.dp(46.0) - m.dp(16.0), m.dp(11.0));
+    c.text_vc(&f.page, hint, r.x + m.dp(46.0), cy, px, t.pal.search_hint, None);
     (c, r)
 }
 
@@ -1227,7 +1241,8 @@ fn draw_search_field(
         c.fill_round_rect(at.x, at.y, at.w, at.h, m.dp(CARET_RADIUS_DP), t.pal.accent);
     }
     if text.is_empty() {
-        c.text_vc(&f.heading, placeholder, tx, cy, px, t.pal.placeholder, None);
+        let pp = fit_px(&f.heading, placeholder, px, room, m.dp(11.0));
+        c.text_vc(&f.heading, placeholder, tx, cy, pp, t.pal.placeholder, None);
     } else {
         c.text_vc(&f.heading, shown, tx, cy, px, t.pal.text, None);
     }
