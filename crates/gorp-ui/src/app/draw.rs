@@ -49,19 +49,28 @@ impl App {
     /// temperature.
     pub fn bar<'a>(&self, clock: &'a str, info: &DeviceInfo) -> Bar<'a> {
         let battery = info.battery.as_ref();
+        let wlan = self.wlan_mark();
+        let joined = wlan.is_some();
         Bar {
             clock,
             carrier: None,
             // The bolt stands inside the pill while the charger charges, and
             // goes once the battery is full, as One UI 9 keeps it.
             battery: battery.map(|b| (b.level, (b.charge == gorp_info::Charge::Charging).then_some(if b.quick { Bolt::Quick } else { Bolt::Charging }))),
-            wlan: self.wlan_mark(),
+            wlan,
             data: match self.state.data {
+                _ if !self.state.status_lock => None,
                 Data::Erased => None,
                 Data::Open => Some(true),
                 Data::Closed | Data::Opening | Data::Failed(_) | Data::Locked { .. } => Some(false),
             },
-            temp: battery.and_then(|b| b.temp),
+            temp: if self.state.status_temp { battery.and_then(|b| b.temp) } else { None },
+            speed: self.state.status_speed,
+            temp_f: self.state.temp_fahrenheit,
+            sim: self.state.sim_mobile,
+            // With the WLAN joined the bar makes up no mobile data: its 5G
+            // goes, as its switch greys.
+            five_g: self.state.sim_5g && !joined,
         }
     }
 
@@ -292,7 +301,7 @@ impl App {
         }
         let since = self.charging.as_ref().map_or(now, |c| c.since);
         let dither = self.dither.get_or_insert_with(|| glow::Dither::new(out.w as usize, out.h as usize));
-        let art = self.charge_art.as_ref().expect("drawn above");
+        let art = self.charge_art.as_mut().expect("drawn above");
         if level >= 1.0 {
             charge::draw(out, art, &t.m, battery.level, now.saturating_sub(since), dither);
         } else {
@@ -468,8 +477,11 @@ impl App {
         }
 
         widgets::status_bar(out, &t, f, &self.bar(clock, info), t.pal.status);
-        if let Some((text, _)) = &self.toast {
-            widgets::toast(out, &t, f, text);
+        if let Some((text, _, soft)) = &self.toast {
+            match soft {
+                true => widgets::toast_soft(out, &t, f, text),
+                false => widgets::toast(out, &t, f, text),
+            }
         }
         if let Drag::Edge { start, from_left, x, cy, .. } = self.drag {
             // The chip swells with the finger and goes again as it comes
@@ -839,8 +851,11 @@ impl App {
         draw_faded(out, cross, 0.0, 0.0, t.pal.text, shown, blur);
         self.morph = Some(morph);
         widgets::status_bar(out, &t, f, &self.bar(clock, info), t.pal.status);
-        if let Some((text, _)) = &self.toast {
-            widgets::toast(out, &t, f, text);
+        if let Some((text, _, soft)) = &self.toast {
+            match soft {
+                true => widgets::toast_soft(out, &t, f, text),
+                false => widgets::toast(out, &t, f, text),
+            }
         }
     }
 
@@ -896,7 +911,19 @@ impl App {
     }
 
     pub(super) fn say(&mut self, text: &str, now: u64) {
-        self.toast = Some((text.to_string(), now + TOAST_MS));
+        self.toast = Some((text.to_string(), now + TOAST_MS, false));
+        self.dirty = true;
+    }
+
+    /// Show the user a message the page shows through, as the build
+    /// number's answer is.
+    pub fn report_soft(&mut self, text: &str, now: u64) {
+        self.say_soft(text, now);
+    }
+
+    /// [`App::say`] with the page showing through the message.
+    pub(super) fn say_soft(&mut self, text: &str, now: u64) {
+        self.toast = Some((text.to_string(), now + TOAST_MS, true));
         self.dirty = true;
     }
 }
@@ -966,6 +993,11 @@ mod tests {
             Screen::GorpUpdate,
             Screen::License,
             Screen::FontLicense,
+            Screen::AboutGorp,
+            Screen::Status,
+            Screen::StatusBar,
+            Screen::TempUnit,
+            Screen::Egg,
             Screen::Fastboot,
             Screen::Erase,
             Screen::CantStart,

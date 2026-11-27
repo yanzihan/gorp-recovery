@@ -56,6 +56,10 @@ impl App {
                 return self.arrive_at(s);
             }
             Action::OpenData => return self.open_data(),
+            Action::TempUnit(fahrenheit) => {
+                self.state.temp_fahrenheit = fahrenheit;
+                self.refresh();
+            }
             Action::LockPanel => {
                 // The panel goes dark at once, and what lights it again is
                 // the lock screen.
@@ -92,6 +96,11 @@ impl App {
                 let on = match switch {
                     Switch::Vibrate => &mut self.state.vibrate,
                     Switch::FileTransfer => &mut self.state.file_transfer,
+                    Switch::Speed => &mut self.state.status_speed,
+                    Switch::Temp => &mut self.state.status_temp,
+                    Switch::Lock => &mut self.state.status_lock,
+                    Switch::Mobile => &mut self.state.sim_mobile,
+                    Switch::FiveG => &mut self.state.sim_5g,
                     Switch::Compress => &mut self.state.compress,
                     Switch::Verify => &mut self.state.verify,
                     Switch::Signature => &mut self.state.check_signature,
@@ -276,6 +285,34 @@ impl App {
             Action::TimeZone(k) => {
                 self.state.time_zone = k;
                 self.refresh();
+            }
+            // The stock keeps an easter egg behind the Android version; five
+            // taps in a row, each within a second of the last, open it.
+            Action::AndroidTap => {
+                let (count, last) = self.state.android_taps;
+                let count = if now.saturating_sub(last) <= 1000 { count.saturating_add(1) } else { 1 };
+                self.state.android_taps = (count, now);
+                if count >= 5 {
+                    self.state.android_taps = (0, now);
+                    self.open(Screen::Egg);
+                    return self.arrive_at(Screen::Egg);
+                }
+            }
+            // The build number asks for developer options, as the system's
+            // does; a recovery has none, and says so.
+            Action::BuildTap => {
+                let (count, last) = self.state.build_taps;
+                let count = if now.saturating_sub(last) <= 1000 { count.saturating_add(1) } else { 1 };
+                self.state.build_taps = (count, now);
+                if count >= 7 {
+                    self.state.build_taps = (0, now);
+                    let said = l.pick([
+                        "这是一个恢复模式，没有开发者选项！",
+                        "這是一個復原模式，沒有開發人員選項！",
+                        "This is a recovery; it has no Developer options!",
+                    ]);
+                    self.say_soft(said, now);
+                }
             }
             Action::Wallpaper(k) => {
                 self.state.wallpaper = k.min(crate::wallpaper::COUNT as u8 - 1);
@@ -799,6 +836,31 @@ impl App {
 mod tests {
     use super::*;
     use crate::app::testing::*;
+
+    #[test]
+    fn five_android_taps_open_the_easter_egg() {
+        let f = fonts();
+        let i = DeviceInfo { android: Some("17".into()), ..info() };
+        let mut app = App::new(Screen::Specs, W, H, PPD);
+        for _ in 0..5 {
+            tap(&mut app, &f, &i, Action::AndroidTap);
+        }
+        assert_eq!(app.screen(), Screen::Egg, "the fifth tap opens it");
+    }
+
+    #[test]
+    fn seven_build_taps_answer_with_a_toast() {
+        let f = fonts();
+        let i = DeviceInfo { android: Some("17".into()), build: Some("S9480ZHU5BZJA".into()), ..info() };
+        let mut app = App::new(Screen::Specs, W, H, PPD);
+        for _ in 0..6 {
+            tap(&mut app, &f, &i, Action::BuildTap);
+        }
+        assert!(app.toast.is_none(), "six is not enough");
+        tap(&mut app, &f, &i, Action::BuildTap);
+        assert!(app.toast.is_some(), "the seventh answers");
+        assert_eq!(app.screen(), Screen::Specs, "and the page stays");
+    }
 
     #[test]
     fn search_finds_by_pinyin_typed_on_its_own_keyboard() {

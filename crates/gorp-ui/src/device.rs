@@ -56,3 +56,32 @@ fn read(path: &Path) -> anyhow::Result<Option<Canvas>> {
     }
     Ok(Some(canvas))
 }
+
+/// Draw `picture` into the box at (`x`, `y`) `w` by `h` across, each pixel
+/// the average of the ones it covers and laid with its own see-through, so
+/// what the picture leaves clear shows the card beneath it.
+pub fn draw(c: &mut Canvas, picture: &Canvas, x: f32, y: f32, w: f32, h: f32) {
+    let (tw, th) = (w.round().max(1.0) as u32, h.round().max(1.0) as u32);
+    let (pw, ph) = (picture.w.max(1), picture.h.max(1));
+    for ty in 0..th {
+        let (sy0, sy1) = (ty * ph / th, ((ty + 1) * ph / th).max(ty * ph / th + 1).min(ph));
+        for tx in 0..tw {
+            let (sx0, sx1) = (tx * pw / tw, ((tx + 1) * pw / tw).max(tx * pw / tw + 1).min(pw));
+            let (mut acc, mut n) = ([0u32; 4], 0u32);
+            for sy in sy0..sy1 {
+                for sx in sx0..sx1 {
+                    let at = ((sy * pw + sx) * 4) as usize;
+                    for k in 0..4 {
+                        acc[k] += picture.data[at + k] as u32;
+                    }
+                    n += 1;
+                }
+            }
+            if n == 0 {
+                continue;
+            }
+            let a = |k: usize| (acc[k] / n) as u8;
+            c.blend(x as i32 + tx as i32, y as i32 + ty as i32, crate::color::Rgba { r: a(0), g: a(1), b: a(2), a: a(3) }, 1.0);
+        }
+    }
+}

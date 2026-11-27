@@ -31,6 +31,10 @@ pub(super) fn info() -> DeviceInfo {
         firmware: None,
         locale: None,
         security_patch: None,
+        baseband: None,
+        build: None,
+        se_state: None,
+        carrier: None,
         kernel: "5.15.178".into(),
         storage: Storage { total: 496_550_785_024, free: None },
         battery: None,
@@ -108,7 +112,7 @@ pub(super) fn opened(screen: Screen, f: &Fonts, i: &DeviceInfo) -> App {
 pub(super) fn battery_at(level: u8, charge: Charge) -> gorp_info::Battery {
     let plugged = charge != Charge::Discharging;
     let sources = if plugged { vec!["usb".to_string()] } else { Vec::new() };
-    gorp_info::Battery { level, charge, temp: Some(352), health: None, cycles: None, design: None, full: None, voltage: None, quick: false, plugged, sources }
+    gorp_info::Battery { level, charge, temp: Some(352), health: None, cycles: None, design: None, full: None, voltage: None, milli_watts: None, quick: false, plugged, sources }
 }
 
 /// The grey of the screen's pixel at (`x`, `y`).

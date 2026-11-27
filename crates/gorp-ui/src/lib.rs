@@ -1,6 +1,7 @@
 pub mod app;
 pub mod canvas;
 pub mod charge;
+pub mod mobile_icon;
 pub mod color;
 pub mod device;
 pub mod editor;

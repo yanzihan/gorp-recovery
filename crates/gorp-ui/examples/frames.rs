@@ -351,11 +351,16 @@ fn info() -> DeviceInfo {
         firmware: None,
         locale: None,
         security_patch: None,
+        baseband: None,
+        build: None,
+        se_state: None,
+        carrier: None,
         kernel: "5.15.178".into(),
         storage: Storage { total: 496_550_785_024, free: None },
         // A battery with a temperature and an A/B phone, as the status bar
         // shows them on every frame.
         battery: Some(Battery {
+            milli_watts: None,
             level: 64,
             charge: Charge::Charging,
             temp: Some(352),

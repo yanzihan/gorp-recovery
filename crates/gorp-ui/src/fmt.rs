@@ -1150,6 +1150,7 @@ mod tests {
     #[test]
     fn battery_lines() {
         let b = Battery {
+            milli_watts: None,
             level: 100,
             charge: Charge::Full,
             temp: Some(338),

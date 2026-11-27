@@ -142,6 +142,8 @@ pub enum Screen {
     WallpaperPick,
     /// What the phone's battery says of itself.
     Battery,
+    /// The terms the recovery is licensed under, in full.
+    LicenseText,
     /// Setting the date by hand, and the time.
     SetDate,
     SetTime,
@@ -154,6 +156,19 @@ pub enum Screen {
     License,
     /// The interface typeface and the terms it is used under.
     FontLicense,
+    /// What GORP is, where it came from and what it does.
+    AboutGorp,
+    /// The status bar's own settings: whether the bar shows the network
+    /// speed, and what it makes up.
+    StatusBar,
+    /// The temperature's unit.
+    TempUnit,
+    /// What the phone says of itself: its boot, its data partition and its
+    /// storage; and the way to the logs.
+    Status,
+    /// The easter egg behind the software page's Android version, as the
+    /// stock keeps one behind its own.
+    Egg,
     /// The phone's own fastbootd serving the computer's fastboot, and where
     /// to go from it. Its only page, worked with the keys: the partitions
     /// the touchscreen runs from are left out while fastbootd rewrites
@@ -225,6 +240,14 @@ pub enum Action {
     Toggle(Switch),
     /// Wear the picture at this index on the lock screen.
     Wallpaper(u8),
+    /// The software page's Android version, tapped: enough taps open the
+    /// easter egg.
+    AndroidTap,
+    /// The software page's build number, tapped: enough taps earn an
+    /// answer of the recovery's own.
+    BuildTap,
+    /// The temperature in Fahrenheit rather than Celsius.
+    TempUnit(bool),
 
     /// Set one part of the date and the time by hand: the year, the month,
     /// the day, the hour or the minute.
@@ -1123,7 +1146,9 @@ pub struct App {
     unsaved_warned: Option<u64>,
     /// The About page field's dither, made for the screen once.
     dither: Option<glow::Dither>,
-    toast: Option<(String, u64)>,
+    /// The message shown over the page, until when, and whether the page
+    /// shows through it.
+    toast: Option<(String, u64, bool)>,
     drag: Drag,
     tracker: Tracker,
     /// The page gliding on after a flick.
@@ -1224,9 +1249,11 @@ pub struct App {
 
 impl App {
     pub fn new(start: Screen, w: u32, h: u32, px_per_dp: f32) -> Self {
+        // The About page opens with its name raised, centred over it.
+        let top = if start == Screen::About { -HEAD_DP * px_per_dp } else { 0.0 };
         App {
             state: State::default(),
-            stack: vec![(start, 0.0, Focus::Unset)],
+            stack: vec![(start, top, Focus::Unset)],
             frame: None,
             spots: None,
             // The touchscreen may run from the partitions fastboot leaves

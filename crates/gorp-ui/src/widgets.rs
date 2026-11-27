@@ -9,6 +9,12 @@ use crate::sprite::Sprite;
 use crate::theme::{BatteryInk, Theme};
 use crate::wlan_icon;
 
+/// Text GORP sets itself, where no One UI 9 page is its measure: a toast,
+/// the terminal's lines and the keyboard's captions.
+const TOAST_PX_DP: f32 = 14.0;
+const MONO_PX_DP: f32 = 14.0;
+const KEY_PX_DP: f32 = 14.0;
+
 /// Where a drawn card ends and where each of its rows lies, for hit testing.
 pub struct Block {
     pub bottom: f32,
@@ -215,6 +221,16 @@ pub struct Bar<'a> {
     /// The battery's temperature, in tenths of a degree Celsius, which the
     /// bar gives to the tenth.
     pub temp: Option<i32>,
+    /// The bar shows how fast data goes over the network joined, left of its
+    /// mark, when the settings ask it to.
+    pub speed: bool,
+    /// The bar shows the battery's temperature in Fahrenheit rather than
+    /// Celsius.
+    pub temp_f: bool,
+    /// The bar makes up a mobile network, its bars and its 5G: a recovery
+    /// has no radio, so they are only ever the settings' own.
+    pub sim: bool,
+    pub five_g: bool,
 }
 
 /// The bolt inside the battery while the cable is in, as the stock bar
@@ -285,18 +301,96 @@ pub fn status_bar_in(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba,
     // given a wider gap on both sides.
     let lock_gap = m.dp(LOCK_GAP_DP);
     let mut left = right;
-    if let Some(w) = &bar.wlan {
-        // Every mark stands its gap off the ink of the one right of it.
-        left = wlan_mark(c, t, w, right - gap, cy, ink);
+    // Nothing is drawn left of this: the panel's camera stands at the top
+    // of the screen's middle, and the marks stop short of it however many
+    // the settings turn on.
+    let clear = m.w as f32 / 2.0 + m.dp(CAMERA_CLEAR_DP);
+    // The marks stand right to left as the settings' pages name them: the
+    // battery, the mobile network the settings make up (its bars, then its
+    // 5G), the WLAN's mark, then how fast data goes over it.
+    if bar.sim && left > clear {
+        left = crate::mobile_icon::bars(c, t, left - gap, cy, ink);
     }
-    if let Some(open) = bar.data {
+    if bar.five_g && left > clear {
+        left = crate::mobile_icon::five_g(c, t, left - gap, cy, ink);
+    }
+    if let Some(w) = &bar.wlan
+        && left > clear
+    {
+        left = wlan_mark(c, t, w, left - gap, cy, ink);
+        if bar.speed && left > clear {
+            left = speed(c, t, f, w, (left - gap, clear), cy, ink);
+        }
+    }
+    if let Some(open) = bar.data
+        && left > clear
+    {
         let room = if bar.wlan.is_some() { lock_gap } else { gap };
         left = lock_mark(c, t, open, left - room, cy, ink);
     }
-    if let Some(tenths) = bar.temp {
+    if let Some(tenths) = bar.temp
+        && left > clear
+    {
         let room = if bar.data.is_some() { lock_gap } else { gap };
-        speed(c, t, f, &fmt::degrees(tenths), "°C", left - room, cy, ink);
+        temp_text(c, t, f, (tenths, bar.temp_f), (left - room, clear), cy, ink);
     }
+}
+
+// How fast data goes, as the stock status bar writes it, in dp: the size
+// of its figures and of their unit, and their baselines from the bar's
+// middle.
+const SPEED_PX_DP: f32 = 6.9;
+const SPEED_UNIT_PX_DP: f32 = 6.23;
+const SPEED_BASES_DP: (f32, f32) = (-2.03, 5.97);
+
+/// Figures over their unit, as the stock bar tells how fast data goes over
+/// the network joined: the two lines centred on one another and ending at
+/// `right`. Returns where they start.
+fn speed(c: &mut Canvas, t: &Theme, f: &Fonts, w: &WlanMark, room: (f32, f32), cy: f32, ink: Rgba) -> f32 {
+    let (right, clear) = room;
+    let m = &t.m;
+    let (figures, unit) = (w.speed.as_str(), w.unit);
+    let (px, unit_px) = (m.dp(SPEED_PX_DP), m.dp(SPEED_UNIT_PX_DP));
+    // Each line placed by its ink, the room between marks being the room
+    // between their ink.
+    let (a, b) = (f.speed.ink_span(figures, px), f.speed.ink_span(unit, unit_px));
+    let wide = (a.1 - a.0).max(b.1 - b.0);
+    if right - wide < clear {
+        return right;
+    }
+    let mid = right - wide / 2.0;
+    c.text(&f.speed, figures, mid - (a.0 + a.1) / 2.0, cy + m.dp(SPEED_BASES_DP.0), px, ink, None);
+    c.text(&f.speed, unit, mid - (b.0 + b.1) / 2.0, cy + m.dp(SPEED_BASES_DP.1), unit_px, ink, None);
+    right - wide
+}
+
+/// The size the battery's temperature is set in.
+const TEMP_PX_DP: f32 = 10.5;
+
+/// How far right of the screen's middle the top camera stands, with room
+/// kept before it: nothing of the bar is drawn nearer the middle than its
+/// right edge does.
+const CAMERA_CLEAR_DP: f32 = 25.0;
+
+/// The battery's temperature, its figures and unit on one line, left of
+/// `right` and on the bar's middle `cy`: Celsius, or Fahrenheit when the
+/// settings ask. Gives the ink's left edge.
+fn temp_text(c: &mut Canvas, t: &Theme, f: &Fonts, temp: (i32, bool), room: (f32, f32), cy: f32, ink: Rgba) -> f32 {
+    let m = &t.m;
+    let (tenths, fahrenheit) = temp;
+    let (right, clear) = room;
+    let px = m.dp(TEMP_PX_DP);
+    let text = if fahrenheit {
+        format!("{:.1} °F", tenths as f64 * 0.18 + 32.0)
+    } else {
+        format!("{} °C", fmt::degrees(tenths))
+    };
+    let w = c.text_width(&f.value, &text, px);
+    if right - w < clear {
+        return right;
+    }
+    c.text_vc(&f.value, &text, right - w, cy, px, ink, None);
+    right - w
 }
 
 // The network's mark in the status bar, as One UI 9 draws it: the mark's
@@ -380,7 +474,7 @@ const BOLT_ASPECT: f32 = 0.71;
 
 /// The stock bar's bolt of `kind`, `height` pixels tall, as its own canvas
 /// in `ink`, and how wide it stands: its drawing, held tight.
-fn bolt(_kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
+pub(crate) fn bolt(_kind: Bolt, height: f32, ink: Rgba) -> (Canvas, f32) {
     let (start, pieces) = BOLT;
     let k = height;
     let (w, h) = ((BOLT_ASPECT * k).ceil() as u32, height.ceil() as u32);
@@ -434,30 +528,6 @@ fn lock_mark(c: &mut Canvas, t: &Theme, open: bool, right: f32, cy: f32, ink: Rg
     let corner = right - size * LOCK_INK.1 / 28.0;
     icons::glyph(c, if open { Icon::Unlock } else { Icon::Lock }, corner + size / 2.0, cy, size, ink);
     corner + size * LOCK_INK.0 / 28.0
-}
-
-// How fast data goes, as the stock status bar writes it, in dp: the size
-// of its figures and of their unit, and their baselines from the bar's
-// middle.
-const SPEED_PX_DP: f32 = 6.9;
-const SPEED_UNIT_PX_DP: f32 = 6.23;
-const SPEED_BASES_DP: (f32, f32) = (-2.03, 5.97);
-
-/// Figures over their unit, as the stock bar tells how fast data goes: the
-/// two lines centred on one another and ending at `right`. Returns where
-/// they start.
-#[allow(clippy::too_many_arguments)]
-fn speed(c: &mut Canvas, t: &Theme, f: &Fonts, figures: &str, unit: &str, right: f32, cy: f32, ink: Rgba) -> f32 {
-    let m = &t.m;
-    let (px, unit_px) = (m.dp(SPEED_PX_DP), m.dp(SPEED_UNIT_PX_DP));
-    // Each line placed by its ink, the room between marks being the room
-    // between their ink.
-    let (a, b) = (f.speed.ink_span(figures, px), f.speed.ink_span(unit, unit_px));
-    let wide = (a.1 - a.0).max(b.1 - b.0);
-    let mid = right - wide / 2.0;
-    c.text(&f.speed, figures, mid - (a.0 + a.1) / 2.0, cy + m.dp(SPEED_BASES_DP.0), px, ink, None);
-    c.text(&f.speed, unit, mid - (b.0 + b.1) / 2.0, cy + m.dp(SPEED_BASES_DP.1), unit_px, ink, None);
-    right - wide
 }
 
 /// The battery ending at `right`, centred on `cy`, as its own canvas, where
@@ -841,12 +911,21 @@ fn chip(t: &Theme, (cx, cy, r): (f32, f32, f32)) -> (Canvas, i32, i32) {
 
 /// A short message in a dark capsule above the bottom edge.
 pub fn toast(c: &mut Canvas, t: &Theme, f: &Fonts, text: &str) {
+    toast_in(c, t, f, text, 235);
+}
+
+/// A toast the page shows through: black, but barely there.
+pub fn toast_soft(c: &mut Canvas, t: &Theme, f: &Fonts, text: &str) {
+    toast_in(c, t, f, text, 150);
+}
+
+fn toast_in(c: &mut Canvas, t: &Theme, f: &Fonts, text: &str, alpha: u8) {
     let m = &t.m;
-    let px = m.sub_px;
+    let px = m.dp(TOAST_PX_DP);
     let w = c.text_width(&f.heading, text, px) + m.dp(40.0);
     let h = m.dp(44.0);
     let (x, y) = ((m.w as f32 - w) / 2.0, m.h as f32 - m.dp(120.0));
-    c.fill_round_rect(x, y, w, h, h / 2.0, Rgba::rgb(30, 30, 30).with_alpha(235));
+    c.fill_round_rect(x, y, w, h, h / 2.0, Rgba::rgb(30, 30, 30).with_alpha(alpha));
     c.text_center(&f.heading, text, m.w as f32 / 2.0, y + h / 2.0, px, Rgba::rgb(255, 255, 255));
 }
 
@@ -1223,10 +1302,10 @@ pub fn footnote_in(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, text: &str, ink
     let m = &t.m;
     let x = m.title_x + m.dp(0.9);
     let max_w = m.w as f32 - x - m.title_x;
-    let lines = wrap(c, &f.value, text, m.sub_px, max_w);
+    let lines = wrap(c, &f.body, text, m.note_px, max_w);
     let mut top = y + m.dp(10.0);
     for line in &lines {
-        c.text_top(&f.value, line, x, top, m.sub_px, ink, None);
+        c.text_top(&f.body, line, x, top, m.note_px, ink, None);
         top += m.sub_pitch;
     }
     top
@@ -1244,9 +1323,9 @@ pub fn paragraph(c: &mut Canvas, t: &Theme, f: &Fonts, y: f32, text: &str) -> f3
         if k > 0 {
             top += m.dp(12.0);
         }
-        let lines: Vec<String> = para.lines().flat_map(|l| wrap(c, &f.body, l, m.sub_px, max_w)).collect();
+        let lines: Vec<String> = para.lines().flat_map(|l| wrap(c, &f.body, l, m.note_px, max_w)).collect();
         for line in &lines {
-            c.text_top(&f.body, line, x, top, m.sub_px, t.pal.info, None);
+            c.text_top(&f.body, line, x, top, m.note_px, t.pal.info, None);
             top += m.sub_pitch;
         }
     }
@@ -1358,11 +1437,14 @@ pub struct Row<'a> {
     pub sub_tint: Option<Rgba>,
     pub trail: Trail<'a>,
     pub tint: Option<Rgba>,
+    /// The row cannot be worked just now: its words stand faint and its
+    /// switch grey.
+    pub off: bool,
 }
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Row { icon: None, fan: None, title, tag: None, sub: None, sub_px: None, sub_tint: None, trail: Trail::None, tint: None }
+        Row { icon: None, fan: None, title, tag: None, sub: None, sub_px: None, sub_tint: None, trail: Trail::None, tint: None, off: false }
     }
     pub fn icon(mut self, color: Rgba, icon: Icon) -> Self {
         self.icon = Some((color, icon));
@@ -1393,6 +1475,11 @@ impl<'a> Row<'a> {
     }
     pub fn trail(mut self, trail: Trail<'a>) -> Self {
         self.trail = trail;
+        self
+    }
+    /// A row that cannot be worked just now: faint words, a grey switch.
+    pub fn off(mut self) -> Self {
+        self.off = true;
         self
     }
     pub fn tint(mut self, color: Rgba) -> Self {
@@ -1431,7 +1518,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
     };
     let text_max = card_w - text_x - trail_w;
     let sub_px = r.sub_px.unwrap_or(m.sub_px);
-    let sub_lines = r.sub.map(|s| wrap(c, &f.body, s, sub_px, text_max)).unwrap_or_default();
+    let sub_lines = r.sub.map(|s| wrap(c, &f.sub, s, sub_px, text_max)).unwrap_or_default();
     let h = if sub_lines.is_empty() {
         if r.fan.is_some() {
             m.dp(FAN_ROW_H)
@@ -1440,7 +1527,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         }
     } else {
         let (tt, tb) = f.heading.ink(m.row_title_px);
-        let (st, sb) = f.body.ink(sub_px);
+        let (st, sb) = f.sub.ink(sub_px);
         let block = (tb - tt) + m.sub_gap + (sub_lines.len() as f32 - 1.0) * m.sub_pitch + (sb - st);
         (block + m.row_pad_v * 2.0).max(m.row_h)
     };
@@ -1459,7 +1546,7 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
         wlan_fan(c, card_x + m.dp(FAN_CX), cy, m.dp(FAN_R), level, tone.text, tone.faint);
     }
     let tx = card_x + lay.text_x;
-    let color = r.tint.unwrap_or(tone.text);
+    let color = if r.off { tone.faint } else { r.tint.unwrap_or(tone.text) };
     // A tag takes its room from the title's.
     let tag_w = r.tag.map_or(0.0, |tag| c.text_width(&f.body, tag, m.dp(TAG_PX)) + m.dp(TAG_PAD * 2.0 + TAG_GAP));
     let title_room = (lay.text_max - tag_w).max(0.0);
@@ -1470,13 +1557,13 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
         cy
     } else {
         let sub_px = r.sub_px.unwrap_or(m.sub_px);
-        let (st, sb) = f.body.ink(sub_px);
+        let (st, sb) = f.sub.ink(sub_px);
         let block = (tb - tt) + m.sub_gap + (lay.sub_lines.len() as f32 - 1.0) * m.sub_pitch + (sb - st);
         let ink_top = cy - block / 2.0;
         c.text_top(&f.heading, r.title, tx, ink_top, m.row_title_px, color, title_max);
         let mut st_top = ink_top + (tb - tt) + m.sub_gap;
         for line in &lay.sub_lines {
-            c.text_top(&f.body, line, tx, st_top, sub_px, r.sub_tint.unwrap_or(tone.sub), None);
+            c.text_top(&f.sub, line, tx, st_top, sub_px, r.sub_tint.unwrap_or(tone.sub), None);
             st_top += m.sub_pitch;
         }
         ink_top + (tb - tt) / 2.0
@@ -1501,7 +1588,10 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
             let w = c.text_width(&f.value, s, m.sub_px);
             c.text_vc(&f.value, s, right - m.inner - w, cy, m.sub_px, tone.value, None);
         }
-        Trail::Switch(on) => switch(c, t, right - m.inner, cy, on),
+        Trail::Switch(on) => match r.off {
+            true => switch_dim(c, t, right - m.inner, cy, on),
+            false => switch(c, t, right - m.inner, cy, on),
+        },
         Trail::Split(on) => {
             switch(c, t, right - m.inner, cy, on);
             let x = right - m.inner - m.switch_w - m.dp(SPLIT_LINE_GAP);
@@ -1758,6 +1848,17 @@ pub fn switch(c: &mut Canvas, t: &Theme, right: f32, cy: f32, on: bool) {
     let (w, h, k) = (m.switch_w, m.switch_h, m.knob);
     let x = right - w;
     c.fill_round_rect(x, cy - h / 2.0, w, h, h / 2.0, if on { t.pal.accent } else { t.pal.switch_off });
+    let kx = if on { right - h / 2.0 } else { x + h / 2.0 };
+    c.fill_circle(kx, cy, k / 2.0, Rgba::rgb(255, 255, 255));
+}
+
+/// The switch of a row that cannot be worked: its track the pages' own
+/// grey, wherever its knob stands.
+fn switch_dim(c: &mut Canvas, t: &Theme, right: f32, cy: f32, on: bool) {
+    let m = &t.m;
+    let (w, h, k) = (m.switch_w, m.switch_h, m.knob);
+    let x = right - w;
+    c.fill_round_rect(x, cy - h / 2.0, w, h, h / 2.0, t.pal.track);
     let kx = if on { right - h / 2.0 } else { x + h / 2.0 };
     c.fill_circle(kx, cy, k / 2.0, Rgba::rgb(255, 255, 255));
 }
@@ -2373,23 +2474,23 @@ pub fn spec_grid(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, items: &[Spec])
     let (card_x, right) = (m.margin, m.w as f32 - m.margin);
     let cols = [card_x + m.inner, card_x + (right - card_x) * 0.507];
     let widths = [cols[1] - cols[0] - m.inner, right - m.inner - cols[1]];
-    let (value_px, pitch) = (m.dp(16.0), m.dp(21.5));
-    let (to_label, to_value) = (m.dp(30.8), m.dp(23.0));
+    let (value_px, pitch) = (m.dp(14.5), m.dp(19.5));
+    let (to_label, to_value) = (m.dp(28.0), m.dp(19.0));
     let cells: Vec<Vec<String>> = items
         .iter()
         .enumerate()
         .map(|(i, s)| s.value.split('\n').flat_map(|l| wrap(c, &f.heading, l, value_px, widths[i % 2])).collect())
         .collect();
     let mut centres = Vec::new();
-    let mut cy = top + m.dp(38.2);
+    let mut cy = top + m.dp(33.0);
     let mut last = cy;
     for pair in cells.chunks(2) {
         centres.push(cy);
         let lines = pair.iter().map(Vec::len).max().unwrap_or(1).max(1);
         last = cy + to_label + to_value + pitch * (lines - 1) as f32;
-        cy = last + m.dp(28.3);
+        cy = last + m.dp(24.0);
     }
-    let bottom = last + m.dp(19.7);
+    let bottom = last + m.dp(17.0);
     c.fill_round_rect(card_x, top, right - card_x, bottom - top, m.card_radius, t.pal.card);
     for (i, (s, lines)) in items.iter().zip(&cells).enumerate() {
         let (x, icy) = (cols[i % 2], centres[i / 2]);
@@ -2448,7 +2549,7 @@ const OUTPUT_FOOT_DP: f32 = 20.0;
 fn output_line<'f>(c: &Canvas, t: &Theme, f: &'f Fonts, line: &str) -> (&'f Face, Vec<String>) {
     let m = &t.m;
     let face = if line.chars().all(|ch| f.mono.has(ch)) { &f.mono } else { &f.body };
-    let parts = wrap(c, face, line, m.sub_px, m.w as f32 - 2.0 * (m.margin + m.inner));
+    let parts = wrap(c, face, line, m.dp(MONO_PX_DP), m.w as f32 - 2.0 * (m.margin + m.inner));
     (face, if parts.is_empty() { vec![String::new()] } else { parts })
 }
 
@@ -2458,7 +2559,7 @@ fn output_line<'f>(c: &Canvas, t: &Theme, f: &'f Fonts, line: &str) -> (&'f Face
 fn output_layout(t: &Theme, f: &Fonts) -> (f32, f32, f32) {
     let m = &t.m;
     let pitch = m.dp(OUTPUT_PITCH_DP);
-    let (ink_top, ink_bottom) = f.body.ink(m.sub_px);
+    let (ink_top, ink_bottom) = f.body.ink(m.dp(MONO_PX_DP));
     let base = (pitch - ink_top - ink_bottom) / 2.0;
     (base, m.dp(OUTPUT_TOP_DP) - (base + ink_top), m.dp(OUTPUT_FOOT_DP) - (pitch - base))
 }
@@ -2496,7 +2597,7 @@ pub fn output_row(c: &mut Canvas, t: &Theme, f: &Fonts, lines: &[String], i: usi
     let (face, parts) = output_line(c, t, f, &lines[i]);
     let first = base + if i == 0 { above } else { 0.0 };
     for (k, part) in parts.iter().enumerate() {
-        c.text(face, part, m.margin + m.inner, first + pitch * k as f32, m.sub_px, t.pal.info, None);
+        c.text(face, part, m.margin + m.inner, first + pitch * k as f32, m.dp(MONO_PX_DP), t.pal.info, None);
     }
 }
 
@@ -2741,11 +2842,11 @@ pub fn keyboard(c: &mut Canvas, t: &Theme, f: &Fonts, l: Lang, top: f32, layer: 
                 let label = if layer == Layer::Shifted { ch.to_ascii_uppercase() } else { ch };
                 c.text_center(&f.heading, &label.to_string(), cx, cy, glyph_px, ink);
             }
-            Cap::Space => c.text_center(&f.body, l.pick(["空格", "空格", "Space"]), cx, cy, m.sub_px, ink),
-            Cap::Enter => c.text_center(&f.heading, enter, cx, cy, m.sub_px, Rgba::rgb(255, 255, 255)),
-            Cap::Show(Layer::Digits) => c.text_center(&f.heading, "123", cx, cy, m.sub_px, ink),
-            Cap::Show(Layer::Symbols) => c.text_center(&f.heading, "#+=", cx, cy, m.sub_px, ink),
-            Cap::Show(_) => c.text_center(&f.heading, "abc", cx, cy, m.sub_px, ink),
+            Cap::Space => c.text_center(&f.body, l.pick(["空格", "空格", "Space"]), cx, cy, m.dp(KEY_PX_DP), ink),
+            Cap::Enter => c.text_center(&f.heading, enter, cx, cy, m.dp(KEY_PX_DP), Rgba::rgb(255, 255, 255)),
+            Cap::Show(Layer::Digits) => c.text_center(&f.heading, "123", cx, cy, m.dp(KEY_PX_DP), ink),
+            Cap::Show(Layer::Symbols) => c.text_center(&f.heading, "#+=", cx, cy, m.dp(KEY_PX_DP), ink),
+            Cap::Show(_) => c.text_center(&f.heading, "abc", cx, cy, m.dp(KEY_PX_DP), ink),
             Cap::Shift => {
                 // An upward arrow, solid while the next letter is a capital.
                 let s = m.dp(9.0);

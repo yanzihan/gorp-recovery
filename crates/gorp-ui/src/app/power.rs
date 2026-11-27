@@ -540,7 +540,7 @@ mod tests {
     }
 
     #[test]
-    fn the_charging_screen_shows_the_level_over_a_tide_of_light() {
+    fn the_charging_screen_shows_the_stock_bar_at_the_foot() {
         let (f, i) = (fonts(), DeviceInfo { battery: Some(battery_at(64, Charge::Charging)), ..info() });
         let mut app = App::new(Screen::Home, W, H, PPD);
         app.tick(0);
@@ -554,8 +554,16 @@ mod tests {
             [c.data[k], c.data[k + 1], c.data[k + 2]]
         };
         assert_eq!(px(0, 0), [0, 0, 0], "on black");
+        // The capsule stands as high as the stock keeps it, its fill lit
+        // by the gradient that drifts inside it.
+        let (w, h) = (W as f32, H as f32);
+        let pw = (w * 0.55).round();
+        let ph = (pw * 224.0 / 848.0).round();
+        let (left, top) = ((w - pw) / 2.0, h * (1.0 - 0.145) - ph);
+        let bar = px((left + pw * 0.25) as u32, (top + ph / 2.0) as u32);
+        assert!(bar[1] > 120 && bar[1] > bar[0] && bar[1] >= bar[2], "the bar's fill is lit green: {bar:?}");
         let foot = px(W / 2, H - 4);
-        assert!(foot[2] > 40 && foot[2] > foot[0] * 4 && foot[2] > foot[1] * 2, "the tide's light at the foot is blue: {foot:?}");
+        assert_eq!(foot, [0, 0, 0], "and the foot below it is black");
     }
 
     #[test]
