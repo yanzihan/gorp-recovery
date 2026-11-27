@@ -426,7 +426,7 @@ mod tests {
     #[test]
     fn every_unfinished_entry_now_opens_its_page() {
         let (f, i) = (fonts(), info());
-        let routes: [(Screen, Screen); 13] = [
+        let routes: [(Screen, Screen); 14] = [
             (Screen::Home, Screen::Search),
             (Screen::Home, Screen::Backup),
             (Screen::Home, Screen::Restore),
@@ -437,7 +437,8 @@ mod tests {
             (Screen::Settings, Screen::Language),
             (Screen::Settings, Screen::DateTime),
             (Screen::DateTime, Screen::TimeZone),
-            (Screen::About, Screen::Logs),
+            (Screen::About, Screen::Specs),
+            (Screen::About, Screen::Battery),
             (Screen::Specs, Screen::License),
             (Screen::Specs, Screen::FontLicense),
         ];

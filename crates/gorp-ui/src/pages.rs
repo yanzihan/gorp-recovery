@@ -1,6 +1,6 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, Field, FileKind, FileOp, FileTask,
-    Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Place, Rows, Screen, GorpCheck, GorpEnd,
+    Folder, Frame, FsAction, FsChoice, FsRow, Hit, Install, JobEnd, Keys, Place, Rows, Screen, GorpCheck, GorpEnd,
     GorpJob, GorpStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe, ADDABLE, BACKUP_PARTS,
     DATA_ERASED, DATA_PARTITION, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE, USB_DRIVE_WANTED, WIPES, installs,
 };

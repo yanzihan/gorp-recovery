@@ -477,17 +477,14 @@ mod tests {
     }
 
     #[test]
-    fn the_about_page_brings_the_bar_once_its_content_slides_under_it() {
+    fn the_about_page_is_short_enough_to_stand_whole() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::About, W, H, PPD);
         app.frame(&f, &i);
-        let t = app.theme();
-        assert!(!app.bar.on, "the large title stands over the page");
-        // The page has no field of colour under it any more: its bar comes
-        // up as any page's does.
-        let under = (app.frame(&f, &i).content_top - widgets::bar_bottom(&t) - t.m.dp(20.0)).max(0.0);
-        scroll_to(&mut app, &f, under + 6.0, 0);
-        assert!(app.bar.on, "scrolled under the bar, it is up");
+        // The picture's card and the one card of pages under it fit on the
+        // screen: there is nothing to scroll, and no bar over them.
+        assert_eq!(app.max_scroll(), 0.0);
+        assert!(!app.bar.on);
     }
 
     #[test]
