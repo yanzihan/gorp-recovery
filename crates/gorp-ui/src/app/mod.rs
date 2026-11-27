@@ -140,6 +140,8 @@ pub enum Screen {
     Wallpaper,
     /// The five pictures the package carries, to choose one.
     WallpaperPick,
+    /// What the phone's battery says of itself.
+    Battery,
     /// Setting the date by hand, and the time.
     SetDate,
     SetTime,

@@ -88,6 +88,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Filesystems => filesystems(cx),
         Screen::Filesystem => filesystem(cx),
         Screen::PartWork => part_work(cx),
+        Screen::Battery => battery(cx),
         Screen::Wallpaper => wallpaper(cx),
         Screen::WallpaperPick => wallpaper_pick(cx),
         Screen::Language => language(cx),
@@ -490,56 +491,56 @@ pub fn about(cx: &Ctx) -> Frame {
     let mut y = top;
     // The phone's own names and serial, where the stock's page opens.
     y = about_device(&mut c, t, f, y, i, l);
-    // Then the recovery's name, on the page itself.
-    y = about_name(&mut c, t, f, y + m.dp(30.0));
 
-    let storage = fmt::storage_used(&i.storage).unwrap_or_else(|| fmt::capacity(i.storage.total));
-    let mut facts = vec![
-        Fact { title: l.pick(MODEL), value: i.model.clone() },
-        Fact { title: l.pick(["存储空间", "儲存空間", "Storage"]), value: storage },
-    ];
-    if let Some(v) = &i.os_version {
-        facts.push(Fact { title: l.pick(OS_VERSION), value: v.clone() });
-    }
-    if let Some(r) = &i.android {
-        facts.push(Fact { title: l.pick(ANDROID_VERSION), value: r.clone() });
-    }
-    if let Some(v) = &i.firmware {
-        facts.push(Fact { title: l.pick(FIRMWARE), value: v.clone() });
-    }
-    let summary = widgets::facts(&mut c, t, f, y + m.card_gap, &facts, &tone);
-    out.push(Hit { rect: summary.rows[1], action: Action::Open(Screen::Specs) });
-
-    // The recovery itself, its maker, and this port's maintainer, in the
-    // card between the phone's own facts and its machine's.
-    let credit = widgets::facts(
+    let pages = widgets::list_toned(
         &mut c,
         t,
         f,
-        summary.bottom + m.card_gap,
-        &[
-            Fact { title: l.pick(GORP_VERSION), value: VERSION.to_string() },
-            Fact { title: l.pick(GORP_AUTHOR), value: AUTHOR.to_string() },
-            Fact { title: l.pick(MAINTAINER), value: "YanJiaMian".to_string() },
-        ],
+        y + m.card_gap,
+        &[Row::new(l.pick(PARAMS)), Row::new(l.pick(LICENSE)), Row::new(l.pick(BATTERY_INFO))],
         &tone,
     );
+    out.extend(hits(&pages.rows, &[Action::Open(Screen::Specs), Action::Open(Screen::License), Action::Open(Screen::Battery)]));
+    Frame::new(t, fit(c, t, pages.bottom), out, l.pick(ABOUT), top)
+}
 
-    let processor = soc(l, i).map_or_else(|| fmt::cpu(l, &i.cpu), str::to_string);
-    let mut specs = vec![(l.pick(PROCESSOR), processor), (l.pick(RAM), fmt::ram(i.ram_kib))];
-    if let Some(design) = i.battery.as_ref().and_then(|b| b.design) {
-        specs.push((l.pick(BATTERY_CAPACITY), fmt::mah(design)));
+const BATTERY_INFO: Text = ["电池信息", "電池資訊", "Battery"];
+const PARAMS: Text = ["参数信息", "參數資訊", "Parameters"];
+
+/// What the phone's battery says of itself.
+pub fn battery(cx: &Ctx) -> Frame {
+    let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let tone = Tone::page(t);
+    let top = m.content_top;
+    let mut facts = Vec::new();
+    if let Some(b) = &i.battery {
+        facts.push(Fact { title: l.pick(["电量", "電量", "Level"]), value: format!("{}%", b.level) });
+        let state = match b.charge {
+            gorp_info::Charge::Charging => l.pick(["充电中", "充電中", "Charging"]),
+            gorp_info::Charge::Full => l.pick(["已充满", "已充滿", "Full"]),
+            _ => l.pick(["使用中", "使用中", "In use"]),
+        };
+        facts.push(Fact { title: l.pick(["状态", "狀態", "Status"]), value: state.to_string() });
+        if let Some(temp) = b.temp {
+            facts.push(Fact { title: l.pick(["温度", "溫度", "Temperature"]), value: fmt::degrees(temp) + "°C" });
+        }
+        if let Some(health) = &b.health {
+            facts.push(Fact { title: l.pick(["健康度", "健康度", "Health"]), value: health.clone() });
+        }
+        if let Some(cycles) = b.cycles {
+            facts.push(Fact { title: l.pick(["循环次数", "循環次數", "Cycles"]), value: cycles.to_string() });
+        }
+        if let Some(design) = b.design {
+            facts.push(Fact { title: l.pick(["设计容量", "設計容量", "Design capacity"]), value: fmt::mah(design) });
+        }
+        if let Some(full) = b.full {
+            facts.push(Fact { title: l.pick(["实际容量", "實際容量", "Full capacity"]), value: fmt::mah(full) });
+        }
     }
-    if let Some(d) = i.screen {
-        specs.push((l.pick(SCREEN_SIZE), fmt::inches(d)));
-    }
-    if let Some(p) = i.panel {
-        specs.push((l.pick(RESOLUTION), fmt::panel(p)));
-    }
-    let y = widgets::spec_card(&mut c, t, f, credit.bottom + m.card_gap, &fmt::model_lines(&i.model), &specs, &tone);
-    let links = widgets::list_toned(&mut c, t, f, y + m.card_gap, &[Row::new(l.pick(SPECS)), Row::new(l.pick(LOGS))], &tone);
-    out.extend(hits(&links.rows, &[Action::Open(Screen::Specs), Action::Open(Screen::Logs)]));
-    Frame::new(t, fit(c, t, links.bottom), out, l.pick(ABOUT), top)
+    let card = widgets::facts(&mut c, t, f, top, &facts, &tone);
+    Frame::new(t, fit(c, t, card.bottom), Vec::new(), l.pick(BATTERY_INFO), top)
 }
 
 /// The card the stock's own page opens with: the name the phone is sold by,
