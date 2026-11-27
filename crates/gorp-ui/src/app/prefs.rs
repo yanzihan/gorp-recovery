@@ -16,6 +16,15 @@ pub enum Switch {
     Vibrate,
     /// Offer internal storage to a computer over USB.
     FileTransfer,
+    /// Show how fast data goes over the network joined, in the status bar.
+    Speed,
+    /// Show the battery's temperature in the status bar.
+    Temp,
+    /// Show the data partition's lock in the status bar.
+    Lock,
+    /// Make up a mobile network in the status bar: the bars, and the 5G.
+    Mobile,
+    FiveG,
     /// Compress a backup.
     Compress,
     /// Read a backup back once it is written.

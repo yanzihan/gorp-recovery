@@ -35,9 +35,25 @@ pub struct State {
     /// The time is taken from the network when it can be, as One UI's
     /// automatic date and time does, rather than left as the phone keeps it.
     pub auto_time: bool,
+    /// The status bar shows how fast data goes over the network joined.
+    pub status_speed: bool,
+    /// The status bar shows the battery's temperature.
+    pub status_temp: bool,
+    /// The temperature in Fahrenheit rather than Celsius.
+    pub temp_fahrenheit: bool,
+    /// The status bar shows the data partition's lock.
+    pub status_lock: bool,
+    /// The status bar makes up a mobile network, its bars and its 5G.
+    pub sim_mobile: bool,
+    pub sim_5g: bool,
     /// The lock screen's picture, counted from nothing, as the package
     /// carries them.
     pub wallpaper: u8,
+    /// How many times the software page's Android version was tapped in a
+    /// row, and when it was last: enough taps open the easter egg.
+    pub android_taps: (u8, u64),
+    /// The same for the build number, which answers with a toast.
+    pub build_taps: (u8, u64),
     /// The torch is lit.
     pub torch: bool,
     /// The time of day as the clock shows it now, put in by the shell
@@ -195,7 +211,15 @@ impl Default for State {
             time_zone: 0,
             hour24: true,
             auto_time: true,
+            status_speed: false,
+            status_temp: true,
+            temp_fahrenheit: false,
+            status_lock: true,
+            sim_mobile: false,
+            sim_5g: false,
             wallpaper: 0,
+            android_taps: (0, 0),
+            build_taps: (0, 0),
             torch: false,
             now: String::new(),
             date: String::new(),

@@ -58,6 +58,17 @@ pub struct Settings {
     pub vibration: f32,
     /// A computer connected over USB is offered internal storage.
     pub file_transfer: bool,
+    /// The status bar shows how fast data goes over the network joined.
+    pub status_speed: bool,
+    /// The status bar shows the battery's temperature.
+    pub status_temp: bool,
+    /// The temperature in Fahrenheit rather than Celsius.
+    pub temp_fahrenheit: bool,
+    /// The status bar shows the data partition's lock.
+    pub status_lock: bool,
+    /// The status bar makes up a mobile network, its bars and its 5G.
+    pub sim_mobile: bool,
+    pub sim_5g: bool,
     pub install: Install,
     pub backup: Backup,
     pub logs: Logs,
@@ -199,6 +210,12 @@ impl Settings {
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
+            status_speed: state.status_speed,
+            status_temp: state.status_temp,
+            temp_fahrenheit: state.temp_fahrenheit,
+            status_lock: state.status_lock,
+            sim_mobile: state.sim_mobile,
+            sim_5g: state.sim_5g,
             install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
             backup: Backup {
                 parts: names(&state.backup, &PARTS),
@@ -268,6 +285,12 @@ impl Settings {
             state.vibration = self.vibration;
         }
         state.file_transfer = self.file_transfer;
+        state.status_speed = self.status_speed;
+        state.status_temp = self.status_temp;
+        state.temp_fahrenheit = self.temp_fahrenheit;
+        state.status_lock = self.status_lock;
+        state.sim_mobile = self.sim_mobile;
+        state.sim_5g = self.sim_5g;
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
         state.backup = picked(&self.backup.parts, &PARTS);
