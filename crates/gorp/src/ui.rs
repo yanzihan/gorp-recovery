@@ -1460,10 +1460,12 @@ impl<'a> Pages<'a> {
         self.app.state.clock_parts = gorp_ui::fmt::civil(unix, zone);
         let time = clock(zone, self.app.state.hour24)?;
         if time != self.shown_clock {
-            self.shown_clock = time.clone();
+            self.shown_clock = time;
             // The pages that tell the time as it stands are drawn again,
-            // and so is the bar's clock.
-            self.app.state.now = time;
+            // and so is the bar's clock. A page names the half of the day
+            // where the twelve-hour clock is in use; the bar's own clock
+            // has no room for it.
+            self.app.state.now = gorp_ui::fmt::clock_said(lang, unix, zone, self.app.state.hour24);
             self.app.refresh();
         }
         let day = gorp_ui::fmt::date(lang, unix_now()?, zone);

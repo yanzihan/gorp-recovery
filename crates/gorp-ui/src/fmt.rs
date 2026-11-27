@@ -581,6 +581,29 @@ pub fn clock(unix: i64, zone: usize, hour24: bool) -> String {
     format!("{hour}:{:02}", t.minute())
 }
 
+/// The time of day as a page tells it, the half of the day named where the
+/// twelve-hour clock is in use: `下午 3:07`, `凌晨 1:20`, and in English
+/// `3:07 PM`. Over the day's whole 24 hours it is [`clock`]'s `15:07`.
+pub fn clock_said(l: Lang, unix: i64, zone: usize, hour24: bool) -> String {
+    let t = local(unix, zone);
+    if hour24 {
+        return format!("{:02}:{:02}", t.hour(), t.minute());
+    }
+    let time = clock(unix, zone, false);
+    if matches!(l, Lang::En) {
+        return format!("{time} {}", if t.hour() < 12 { "AM" } else { "PM" });
+    }
+    // The day in four: the small hours, the morning, the afternoon and the
+    // evening, as the phone's own Chinese tells them.
+    let said = match t.hour() {
+        0..=5 => l.pick(["凌晨", "凌晨", "AM"]),
+        6..=11 => l.pick(["上午", "上午", "AM"]),
+        12..=17 => l.pick(["下午", "下午", "PM"]),
+        _ => l.pick(["晚上", "晚上", "PM"]),
+    };
+    format!("{said} {time}")
+}
+
 /// A Unix time in the zone at `zone` in [`TIME_ZONES`], to the second, as
 /// the name of what is saved then, which sorts by it: `20261021-133000`.
 pub fn stamp(unix: i64, zone: usize) -> String {
@@ -1218,6 +1241,22 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn the_page_names_the_half_of_the_day_where_the_twelve_hour_clock_is_kept() {
+        // 2026-11-27 07:52 UTC: 15:52 in China, 07:52 there.
+        let (china, utc) = (zone("Asia/Shanghai"), zone("UTC"));
+        assert_eq!(clock_said(Lang::Hans, 1_795_765_920, china, true), "15:52", "the day's whole 24 names no half");
+        assert_eq!(clock_said(Lang::Hans, 1_795_765_920, china, false), "下午 3:52");
+        assert_eq!(clock_said(Lang::Hant, 1_795_765_920, utc, false), "上午 7:52");
+        assert_eq!(clock_said(Lang::En, 1_795_765_920, china, false), "3:52 PM");
+        assert_eq!(clock_said(Lang::En, 1_795_765_920, utc, false), "7:52 AM");
+        // The small hours, the evening, and noon's own half.
+        assert_eq!(clock_said(Lang::Hans, 1_795_765_920 - 6 * 3600, utc, false), "凌晨 1:52");
+        assert_eq!(clock_said(Lang::Hans, 1_795_765_920 + 11 * 3600, utc, false), "晚上 6:52");
+        assert_eq!(clock_said(Lang::Hans, 1_795_765_920 + 5 * 3600, utc, false), "下午 12:52", "noon is past twelve");
+        assert_eq!(clock_said(Lang::Hans, 1_795_765_920 - 2 * 3600, utc, false), "凌晨 5:52");
+    }
 
     #[test]
     fn the_civil_parts_are_the_date_and_time_the_zone_keeps() {
