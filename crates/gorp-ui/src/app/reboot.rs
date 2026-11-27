@@ -16,11 +16,11 @@ pub enum Target {
 
 /// The ways the page offers, in its order. Samsung's phones run no
 /// fastbootd and keep EDL to the factory, so neither is offered: a target
-/// that does nothing is worse than no target at all. Nor is the bootloader:
-/// the reboot reason it takes from the kernel leads this phone into the
-/// updating download screen, which answers neither Odin nor a key, and
-/// Odin's own mode is reached by the keys alone.
-pub const TARGETS: [Target; 3] = [Target::System, Target::Recovery, Target::PowerOff];
+/// that does nothing is worse than no target at all. The bootloader is
+/// offered under Samsung's own name for it, "download", which lands in
+/// Odin's mode; the cable has to be put back in once it has, as the port
+/// left over from the recovery is not taken up again.
+pub const TARGETS: [Target; 4] = [Target::System, Target::Recovery, Target::Bootloader, Target::PowerOff];
 
 /// Where the fastboot page goes, in the order it lists them: the volume
 /// keys move between them and the power key takes one.
@@ -105,15 +105,13 @@ mod tests {
 
     #[test]
     fn the_page_offers_the_ways_a_samsung_phone_can_go() {
-        // No fastbootd, no EDL, and no bootloader: Samsung's phones take
-        // neither the first two, and the third leads them to the updating
-        // download screen rather than Odin's.
-        assert_eq!(TARGETS, [Target::System, Target::Recovery, Target::PowerOff]);
+        // No fastbootd and no EDL: Samsung's phones have neither.
+        assert_eq!(TARGETS, [Target::System, Target::Recovery, Target::Bootloader, Target::PowerOff]);
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Reboot, W, H, PPD);
-        tap(&mut app, &f, &i, Action::RebootTarget(1));
-        assert_eq!(app.state.reboot, 1);
-        assert_eq!(swipe(&mut app, &f, &i, Confirm::Reboot), vec![Effect::Reboot(Target::Recovery)]);
+        tap(&mut app, &f, &i, Action::RebootTarget(2));
+        assert_eq!(app.state.reboot, 2);
+        assert_eq!(swipe(&mut app, &f, &i, Confirm::Reboot), vec![Effect::Reboot(Target::Bootloader)]);
     }
 
     #[test]
@@ -126,7 +124,8 @@ mod tests {
         };
         assert!(!danger(&mut app, 0), "the system comes up as the phone's own");
         assert!(danger(&mut app, 1), "the recovery is where a phone that will not start is worked on");
-        assert!(!danger(&mut app, 2), "and a powered-off phone is at rest");
+        assert!(danger(&mut app, 2), "and Odin's mode is where the phone is written from a computer");
+        assert!(!danger(&mut app, 3), "a powered-off phone is at rest");
     }
 
     #[test]

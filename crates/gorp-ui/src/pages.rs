@@ -145,17 +145,18 @@ pub const SEARCH_HINT: Text = ["搜索功能与分区", "搜尋功能與分割�
 
 /// The ways out the page lists, each with what it is where its name alone
 /// may not say it.
-const REBOOT_TARGETS: [(Text, Option<Text>); 3] = [
+const REBOOT_TARGETS: [(Text, Option<Text>); 4] = [
     (["系统", "系統", "System"], None),
     (["恢复模式", "復原模式", "Recovery"], None),
+    (["下载模式（Odin）", "下載模式（Odin）", "Download mode (Odin)"], None),
     (["关机", "關機", "Power off"], None),
 ];
 
-/// How Odin's own mode is reached, which no page can ask for.
+/// What to know about the cable once Odin's mode is up.
 const ODIN_NOTE: Text = [
-    "进入 Odin（下载）模式：关机后同时按住 音量上 + 音量下，再插 USB，按音量上确认。",
-    "進入 Odin（下載）模式：關機後同時按住 音量上 + 音量下，再插 USB，按音量上確認。",
-    "For Odin's download mode: power the phone off, hold Volume Up and Volume Down, plug in USB, then press Volume Up.",
+    "进入下载模式后，如果电脑认不到设备，把 USB 线拔掉重插一次即可。",
+    "進入下載模式後，如果電腦認不到裝置，把 USB 線拔掉重插一次即可。",
+    "Once in download mode, unplug the USB cable and plug it back in if the computer does not see the phone.",
 ];
 
 /// What pages are called both on the rows that open them and in their own
