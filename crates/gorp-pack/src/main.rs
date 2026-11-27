@@ -131,7 +131,18 @@ enum Cmd {
 
 /// The day this package is built, `2026-11-27`, as the About page tells it.
 fn built_on() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let secs0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    // The day the machine's own clock shows, so a build made at 7 in the
+    // morning in UTC+8 is dated that morning, not the evening before.
+    #[cfg(unix)]
+    {
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let t = secs0 as libc::time_t;
+        if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
+        }
+    }
+    let secs = secs0;
     let days = secs.div_euclid(86_400);
     // Days since the epoch to a civil date, as the Gregorian calendar counts.
     let z = days + 719_468;

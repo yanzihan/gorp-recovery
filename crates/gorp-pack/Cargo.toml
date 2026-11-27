@@ -22,6 +22,8 @@ gorp-bootimg = { path = "../gorp-bootimg" }
 gorp-config = { path = "../gorp-config" }
 gorp-programs = { path = "../gorp-programs" }
 tempfile = "3.27.0"
+# The local date the image is built on, as the machine's clock shows it.
+libc = "0.2.177"
 # Takes the stock recovery partition out of a full update package on its
 # server, reading only what that partition takes, and reads the other
 # partitions where they lie in it.

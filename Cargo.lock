@@ -1213,6 +1213,7 @@ dependencies = [
  "gorp-config",
  "gorp-programs",
  "hex",
+ "libc",
  "rust-fs-core",
  "rust-fs-erofs",
  "serde_json",
