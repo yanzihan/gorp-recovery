@@ -164,6 +164,9 @@ pub struct Metrics {
     pub after_search: f32,
     pub row_title_px: f32,
     pub sub_px: f32,
+    /// Explanatory text set below a card, a step larger than a row's
+    /// subtitle, as One UI 9 sets it.
+    pub note_px: f32,
     pub sub_gap: f32,
     pub sub_pitch: f32,
     pub label_px: f32,
@@ -247,13 +250,13 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         section_block: dp(45.67),
         section_label_top: dp(23.0),
         row_h: dp(52.0),
-        row_pad_v: dp(17.0),
+        row_pad_v: dp(16.2),
         inner: dp(16.0),
         icon_inset: dp(17.67),
         icon: dp(26.0),
         icon_gap: dp(15.33),
         title_px: dp(32.0),
-        title_x: dp(28.6),
+        title_x: dp(19.0),
         title_top: dp(117.7),
         pull_title_cy: dp(151.2),
         // The stock display page's own title row: the `<` ink 30.3..39.3 dp
@@ -274,9 +277,12 @@ fn metrics(w: u32, h: u32, px_per_dp: f32) -> Metrics {
         search_text_inset: dp(43.7),
         after_search: dp(12.7),
         row_title_px: dp(16.9),
-        sub_px: dp(14.0),
-        sub_gap: dp(17.0),
-        sub_pitch: dp(18.7),
+        // Fitted on the Flip4's own pages: a row's grey subtitle stands at
+        // 11.1 to 11.7 dp, and the note below a card at 13.1.
+        sub_px: dp(11.7),
+        note_px: dp(13.1),
+        sub_gap: dp(9.3),
+        sub_pitch: dp(24.7),
         label_px: dp(13.2),
         account_title_px: dp(20.8),
         account_row_h: dp(85.0),

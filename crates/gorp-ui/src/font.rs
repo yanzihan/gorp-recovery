@@ -210,6 +210,9 @@ pub struct Weights {
     pub heading: f32,
     pub label: f32,
     pub body: f32,
+    /// A row's grey subtitle, set a touch heavier than running text so it
+    /// stays crisp at its smaller size, as the Flip4's pages have it.
+    pub sub: f32,
     pub value: f32,
     pub badge: f32,
     pub status: f32,
@@ -226,8 +229,11 @@ pub const STOCK_WEIGHTS: Weights = Weights {
     title: 322.0,
     heading: 365.0,
     label: 370.0,
-    body: 315.0,
-    value: 320.0,
+    // Fitted on the Flip4's One UI 9 pages: body text 360, a row's
+    // subtitle 380, values 390.
+    body: 360.0,
+    sub: 380.0,
+    value: 390.0,
     badge: 505.0,
     status: 485.0,
     strong: 545.0,
@@ -248,6 +254,8 @@ pub struct Fonts {
     pub label: Face,
     /// Subtitles, placeholders and explanatory text.
     pub body: Face,
+    /// A row's grey subtitle.
+    pub sub: Face,
     /// Trailing values.
     pub value: Face,
     pub badge: Face,
@@ -337,6 +345,7 @@ impl Fonts {
             heading: face(w.heading)?,
             label: face(w.label)?,
             body: face(w.body)?,
+            sub: face(w.sub)?,
             value: face(w.value)?,
             badge: face(w.badge)?,
             status: face(w.status)?,
