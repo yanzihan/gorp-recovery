@@ -14,7 +14,10 @@ impl App {
     }
 
     pub(super) fn push(&mut self, screen: Screen) {
-        self.stack.push((screen, 0.0, Focus::Unset));
+        // The About page opens with its name raised, centred over it, as
+        // the stock's own page does.
+        let top = if screen == Screen::About { -HEAD_DP * self.px_per_dp } else { 0.0 };
+        self.stack.push((screen, top, Focus::Unset));
         self.settle_page();
         self.refresh();
     }
@@ -426,7 +429,7 @@ mod tests {
     #[test]
     fn every_unfinished_entry_now_opens_its_page() {
         let (f, i) = (fonts(), info());
-        let routes: [(Screen, Screen); 14] = [
+        let routes: [(Screen, Screen); 19] = [
             (Screen::Home, Screen::Search),
             (Screen::Home, Screen::Backup),
             (Screen::Home, Screen::Restore),
@@ -436,11 +439,16 @@ mod tests {
             (Screen::Advanced, Screen::Logs),
             (Screen::Settings, Screen::Language),
             (Screen::Settings, Screen::DateTime),
+            (Screen::Settings, Screen::StatusBar),
+            (Screen::StatusBar, Screen::TempUnit),
             (Screen::DateTime, Screen::TimeZone),
             (Screen::About, Screen::Specs),
             (Screen::About, Screen::Battery),
-            (Screen::Specs, Screen::License),
-            (Screen::Specs, Screen::FontLicense),
+            (Screen::About, Screen::Status),
+            (Screen::Status, Screen::Logs),
+            (Screen::About, Screen::License),
+            (Screen::License, Screen::FontLicense),
+            (Screen::License, Screen::AboutGorp),
         ];
         for (from, to) in routes {
             let mut app = App::new(from, W, H, PPD);

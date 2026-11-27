@@ -60,6 +60,8 @@ pub const ENTRIES: &[Entry] = &[
     entry(["振动强度", "震動強度", "Vibration intensity"], SETTINGS, Screen::Settings, &["zhendongqiangdu", "zdqd", "qiangdu", "qd", "intensity", "strength"]),
     entry(["触摸振动", "觸控震動", "Touch vibration"], SETTINGS, Screen::Settings, &["chumozhendong", "cmzd", "zhendong", "vibrate", "haptic"]),
     entry(["文件传输", "檔案傳輸", "File transfer"], SETTINGS, Screen::Settings, &["wenjianchuanshu", "wjcs", "chuanshu", "mtp", "usb"]),
+    entry(["状态栏", "狀態列", "Status bar"], SETTINGS, Screen::StatusBar, &["zhuangtailan", "ztl", "statusbar", "wangsu", "speed"]),
+    entry(["温度单位", "溫度單位", "Temperature unit"], SETTINGS, Screen::TempUnit, &["wendudanwei", "wdw", "sheshi", "huashi", "celsius", "fahrenheit"]),
     entry(["语言", "語言", "Language"], SETTINGS, Screen::Language, &["yuyan", "yy", "language", "fanti", "jianti", "english"]),
     entry(["时区", "時區", "Time zone"], SETTINGS, Screen::TimeZone, &["shiqu", "sq", "timezone"]),
     entry(["重启", "重新啟動", "Reboot"], HOME, Screen::Reboot, &["chongqi", "cq", "reboot", "fastboot", "bootloader", "edl", "guanji"]),
@@ -71,22 +73,34 @@ pub const ENTRIES: &[Entry] = &[
         &["gorpgengxin", "gorpgx", "gorp", "shengji", "xiazai", "update", "upgrade", "release", "github"],
     ),
     entry(
-        ["全部参数与信息", "全部規格與資訊", "All specs"],
+        ["状态信息", "狀態資訊", "Status information"],
+        ["设置 > 关于手机", "設定 > 關於手機", "Settings > About phone"],
+        Screen::Status,
+        &["zhuangtaixinxi", "ztxx", "status", "yanzhengqidong", "verified"],
+    ),
+    entry(
+        ["软件信息", "軟體資訊", "Software information"],
         ["设置 > 关于手机", "設定 > 關於手機", "Settings > About phone"],
         Screen::Specs,
-        &["quanbucanshuyuxinxi", "qbcsyxx", "canshu", "specs"],
+        &["ruanjianxinxi", "rjxx", "software", "canshu", "specs"],
     ),
     entry(
         ["开源许可", "開放原始碼授權", "Open source licenses"],
-        ["设置 > 关于手机 > 全部参数与信息", "設定 > 關於手機 > 全部規格與資訊", "Settings > About phone > All specs"],
+        ["设置 > 关于手机 > 开源许可", "設定 > 關於手機 > 開放原始碼授權", "Settings > About phone > Open source licenses"],
         Screen::License,
         &["kaiyuanxuke", "kyxk", "license", "gpl"],
     ),
     entry(
         ["界面字体", "介面字型", "UI fonts"],
-        ["设置 > 关于手机 > 全部参数与信息", "設定 > 關於手機 > 全部規格與資訊", "Settings > About phone > All specs"],
+        ["设置 > 关于手机 > 开源许可", "設定 > 關於手機 > 開放原始碼授權", "Settings > About phone > Open source licenses"],
         Screen::FontLicense,
         &["jiemianziti", "jmzt", "ziti", "font", "misans", "kirkmono", "dengkuan"],
+    ),
+    entry(
+        ["关于GORP", "關於GORP", "About GORP"],
+        ["设置 > 关于手机 > 开源许可", "設定 > 關於手機 > 開放原始碼授權", "Settings > About phone > Open source licenses"],
+        Screen::AboutGorp,
+        &["guanyugorp", "gygorp", "gorp", "jieshao", "about"],
     ),
     partition("boot", INSTALL, Screen::Install),
     partition("init_boot", INSTALL, Screen::Install),
@@ -179,16 +193,16 @@ mod tests {
 
     #[test]
     fn gorp_is_updated_from_its_own_page() {
-        assert_eq!(titles("gorp"), ["GORP 更新"]);
+        assert_eq!(titles("gorp"), ["GORP 更新", "关于GORP"]);
         assert_eq!(titles("gengxin"), ["GORP 更新"]);
-        assert!(find_on("gorp", Lang::Hans, |s| s != Screen::GorpUpdate).is_empty());
+        assert!(find_on("gorp", Lang::Hans, |s| s != Screen::GorpUpdate && s != Screen::AboutGorp).is_empty());
     }
 
     #[test]
     fn a_title_is_found_in_the_language_the_pages_speak() {
         let english = |query| find(query, Lang::En).iter().map(|e| e.title[2]).collect::<Vec<_>>();
         assert_eq!(english("brightness"), ["Screen brightness"]);
-        assert_eq!(english("about"), ["About phone"]);
+        assert_eq!(english("about"), ["About phone", "About GORP"]);
         assert_eq!(english("wi-fi"), ["Wi-Fi"]);
         let traditional = find("設定", Lang::Hant);
         assert_eq!(traditional.first().map(|e| e.title[1]), Some("設定"));

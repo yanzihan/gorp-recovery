@@ -17,7 +17,7 @@ use crate::term::{self, Term};
 use crate::theme::Theme;
 use crate::tr;
 use crate::icons::{self, Icon};
-use crate::widgets::{self, Caption, Detail, Fact, Outline, Row, Spec, Tone, Trail};
+use crate::widgets::{self, Caption, Detail, Outline, Row, Spec, Tone, Trail};
 use gorp_info::{DeviceInfo, VERSION};
 use gorp_install::{Outcome, Reflash, Refusal, Stage};
 use gorp_net::download::Progress;
@@ -89,6 +89,7 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Filesystem => filesystem(cx),
         Screen::PartWork => part_work(cx),
         Screen::Battery => battery(cx),
+        Screen::LicenseText => license_text(cx),
         Screen::Wallpaper => wallpaper(cx),
         Screen::WallpaperPick => wallpaper_pick(cx),
         Screen::Language => language(cx),
@@ -100,6 +101,11 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::GorpUpdate => gorp_update(cx),
         Screen::License => license(cx),
         Screen::FontLicense => font_license(cx),
+        Screen::AboutGorp => about_gorp(cx),
+        Screen::Status => status(cx),
+        Screen::StatusBar => status_bar(cx),
+        Screen::TempUnit => temp_unit(cx),
+        Screen::Egg => egg(cx),
         Screen::Fastboot => fastboot(cx),
         Screen::Erase => erase(cx),
         Screen::CantStart => cant_start(cx),
@@ -168,7 +174,6 @@ const ADVANCED: Text = ["高级功能", "進階功能", "Advanced features"];
 const SETTINGS: Text = ["设置", "設定", "Settings"];
 const REBOOT: Text = ["重启", "重新啟動", "Reboot"];
 const ABOUT: Text = ["关于手机", "關於手機", "About phone"];
-const SPECS: Text = ["全部参数与信息", "全部規格與資訊", "All specs"];
 const LOGS: Text = ["导出日志", "匯出記錄", "Export logs"];
 const SCREEN_TIMEOUT: Text = ["息屏时间", "螢幕自動關閉", "Screen timeout"];
 const GORP_UPDATE: Text = ["GORP 更新", "GORP 更新", "GORP update"];
@@ -186,6 +191,10 @@ const SET_TIME_ZONE: Text = ["选择时区", "選擇時區", "Select time zone"]
 const HOUR24: Text = ["使用 24 小时制", "使用 24 小時制", "Use 24-hour format"];
 const LICENSE: Text = ["开源许可", "開放原始碼授權", "Open source licenses"];
 const FONTS: Text = ["界面字体", "介面字型", "UI fonts"];
+/// The faces the pages are set in, as the row says them.
+const FACES: &str = "Inter + Noto Sans SC";
+/// The row the terms are opened from, under the page's own name.
+const LICENSE_ROW: Text = ["许可证", "授權條款", "Licence"];
 
 /// A canvas for a page `h` tall in the colour `bg`, holding the rows `cx`
 /// asks to be drawn.
@@ -352,7 +361,10 @@ pub fn settings(cx: &Ctx) -> Frame {
     y = widgets::section(&mut c, t, f, vibration.bottom, l.pick(["锁屏", "鎖屏", "Lock screen"]));
     let lock = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["锁屏壁纸", "鎖屏桌布", "Lock screen wallpaper"]))]);
     out.extend(hits(&lock.rows, &[Action::Open(Screen::Wallpaper)]));
-    y = widgets::section(&mut c, t, f, lock.bottom, l.pick(["通用", "一般", "General"]));
+    y = widgets::section(&mut c, t, f, lock.bottom, l.pick(STATUS_BAR));
+    let status = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(STATUS_BAR))]);
+    out.extend(hits(&status.rows, &[Action::Open(Screen::StatusBar)]));
+    y = widgets::section(&mut c, t, f, status.bottom, l.pick(["通用", "一般", "General"]));
     let general = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(LANGUAGE)).subtitle(l.named()).sub_tint(t.pal.sub_value),
         Row::new(l.pick(DATE_TIME)),
@@ -369,6 +381,75 @@ pub fn settings(cx: &Ctx) -> Frame {
     y = widgets::footnote(&mut c, t, f, usb.bottom, note);
     Frame::new(t, fit(c, t, y), out, l.pick(SETTINGS), top)
 }
+
+/// The status bar's own settings: what it shows, and what it makes up.
+pub fn status_bar(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let m = &t.m;
+    let rows = widgets::list(&mut c, t, f, top, &[
+        Row::new(l.pick(SHOW_SPEED)).trail(Trail::Switch(s.status_speed)),
+        Row::new(l.pick(SHOW_TEMP)).trail(Trail::Split(s.status_temp)),
+    ]);
+    // The temperature's switch at the row's end turns it on or off on its
+    // own; the rest of the row opens the unit, as the home page splits its
+    // WLAN's row.
+    out.extend(hits(&rows.rows, &[Action::Toggle(Switch::Speed), Action::Open(Screen::TempUnit)]));
+    let row = rows.rows[1];
+    let right = m.w as f32 - m.margin;
+    let reach = m.dp(6.0);
+    let zone = Rect::new(right - m.inner - m.switch_w - reach, row.y, m.switch_w + reach, row.h);
+    out.push(Hit { rect: zone, action: Action::Toggle(Switch::Temp) });
+    // The data partition's lock, on a card of its own.
+    let lock = widgets::list(&mut c, t, f, rows.bottom + m.card_gap, &[Row::new(l.pick(SHOW_LOCK)).trail(Trail::Switch(s.status_lock))]);
+    out.extend(hits(&lock.rows, &[Action::Toggle(Switch::Lock)]));
+    // The mobile network the bar makes up, last of all: on a card of its
+    // own, with what it says of itself under it. With the WLAN joined there
+    // is no mobile network to make up, so its 5G cannot be turned on.
+    let wifi = s.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Connected(_)));
+    let mut five_g = Row::new(l.pick(SIM_5G)).trail(Trail::Switch(s.sim_5g));
+    if wifi {
+        five_g = five_g.off();
+    }
+    let sim = widgets::list(&mut c, t, f, lock.bottom + m.card_gap, &[Row::new(l.pick(SIM_MOBILE)).trail(Trail::Switch(s.sim_mobile)), five_g]);
+    out.extend(hits(&sim.rows[..1], &[Action::Toggle(Switch::Mobile)]));
+    if !wifi {
+        out.push(Hit { rect: sim.rows[1], action: Action::Toggle(Switch::FiveG) });
+    }
+    let bottom = widgets::footnote(&mut c, t, f, sim.bottom, l.pick(SIM_NOTE));
+    Frame::new(t, fit(c, t, bottom), out, l.pick(STATUS_BAR), top)
+}
+
+/// The temperature's unit, chosen as the stock chooses a list's value.
+pub fn temp_unit(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let rows = widgets::list(&mut c, t, f, top, &[
+        Row::new(l.pick(CELSIUS)).trail(Trail::Check(!s.temp_fahrenheit)),
+        Row::new(l.pick(FAHRENHEIT)).trail(Trail::Check(s.temp_fahrenheit)),
+    ]);
+    out.extend(hits(&rows.rows, &[Action::TempUnit(false), Action::TempUnit(true)]));
+    Frame::new(t, fit(c, t, rows.bottom), out, l.pick(TEMP_UNIT), top)
+}
+
+const STATUS_BAR: Text = ["状态栏", "狀態列", "Status bar"];
+const SHOW_SPEED: Text = ["显示实时网速", "顯示即時網速", "Show real-time network speed"];
+const SHOW_TEMP: Text = ["显示电池温度", "顯示電池溫度", "Show battery temperature"];
+const SIM_MOBILE: Text = ["模拟移动网络", "模擬行動網路", "Simulate mobile network"];
+const SIM_5G: Text = ["模拟5G数据", "模擬5G數據", "Simulate 5G data"];
+const SIM_NOTE: Text = [
+    "只是模拟移动网络数据，没有实际功能和效果",
+    "只是模擬行動網路資料，沒有實際功能和效果",
+    "Only a made-up mobile network: it does nothing real.",
+];
+const SHOW_LOCK: Text = ["显示解密图标", "顯示解密圖示", "Show the decryption mark"];
+const TEMP_UNIT: Text = ["温度单位", "溫度單位", "Temperature unit"];
+const CELSIUS: Text = ["摄氏度（°C）", "攝氏度（°C）", "Celsius (°C)"];
+const FAHRENHEIT: Text = ["华氏度（°F）", "華氏度（°F）", "Fahrenheit (°F)"];
 
 /// What the settings page says beside its GORP update entry: an update
 /// under way, or a newer release found.
@@ -490,54 +571,24 @@ pub fn about(cx: &Ctx) -> Frame {
         t,
         f,
         y + m.card_gap,
-        &[Row::new(l.pick(PARAMS)), Row::new(l.pick(LICENSE)), Row::new(l.pick(LOGS)), Row::new(l.pick(BATTERY_INFO))],
+        &[
+            Row::new(l.pick(STATUS_INFO)),
+            Row::new(l.pick(LICENSE)),
+            Row::new(l.pick(SOFTWARE_INFO)),
+            Row::new(l.pick(BATTERY_INFO)),
+        ],
         &tone,
     );
     out.extend(hits(
         &pages.rows,
-        &[Action::Open(Screen::Specs), Action::Open(Screen::License), Action::Open(Screen::Logs), Action::Open(Screen::Battery)],
+        &[Action::Open(Screen::Status), Action::Open(Screen::License), Action::Open(Screen::Specs), Action::Open(Screen::Battery)],
     ));
     Frame::new(t, fit(c, t, pages.bottom), out, l.pick(ABOUT), top)
 }
 
 const BATTERY_INFO: Text = ["电池信息", "電池資訊", "Battery"];
-const PARAMS: Text = ["参数信息", "參數資訊", "Parameters"];
-
-/// What the phone's battery says of itself.
-pub fn battery(cx: &Ctx) -> Frame {
-    let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
-    let m = &t.m;
-    let mut c = long_page(cx);
-    let tone = Tone::page(t);
-    let top = m.content_top;
-    let mut facts = Vec::new();
-    if let Some(b) = &i.battery {
-        facts.push(Fact { title: l.pick(["电量", "電量", "Level"]), value: format!("{}%", b.level) });
-        let state = match b.charge {
-            gorp_info::Charge::Charging => l.pick(["充电中", "充電中", "Charging"]),
-            gorp_info::Charge::Full => l.pick(["已充满", "已充滿", "Full"]),
-            _ => l.pick(["使用中", "使用中", "In use"]),
-        };
-        facts.push(Fact { title: l.pick(["状态", "狀態", "Status"]), value: state.to_string() });
-        if let Some(temp) = b.temp {
-            facts.push(Fact { title: l.pick(["温度", "溫度", "Temperature"]), value: fmt::degrees(temp) + "°C" });
-        }
-        if let Some(health) = &b.health {
-            facts.push(Fact { title: l.pick(["健康度", "健康度", "Health"]), value: health.clone() });
-        }
-        if let Some(cycles) = b.cycles {
-            facts.push(Fact { title: l.pick(["循环次数", "循環次數", "Cycles"]), value: cycles.to_string() });
-        }
-        if let Some(design) = b.design {
-            facts.push(Fact { title: l.pick(["设计容量", "設計容量", "Design capacity"]), value: fmt::mah(design) });
-        }
-        if let Some(full) = b.full {
-            facts.push(Fact { title: l.pick(["实际容量", "實際容量", "Full capacity"]), value: fmt::mah(full) });
-        }
-    }
-    let card = widgets::facts(&mut c, t, f, top, &facts, &tone);
-    Frame::new(t, fit(c, t, card.bottom), Vec::new(), l.pick(BATTERY_INFO), top)
-}
+const STATUS_INFO: Text = ["状态信息", "狀態資訊", "Status information"];
+const SOFTWARE_INFO: Text = ["软件信息", "軟體資訊", "Software information"];
 
 /// The card the stock's own page opens with: the name the phone is sold by,
 /// then what its settings call it — the product and the model's own name —
@@ -551,9 +602,12 @@ fn about_device(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, i: &DeviceInfo, 
     // The phone's picture stands at the card's left where the package
     // carries one, the words beside it, as the stock's page has them.
     let picture = crate::device::picture();
-    let label_x = x + if picture.is_some() { m.dp(110.3) } else { edge };
+    let label_x = x + if picture.is_some() { m.dp(116.0) } else { edge };
     let value_x = label_x + m.dp(94.0);
-    let mut rows = vec![(l.pick(PRODUCT), i.model.clone())];
+    // The name under the picture leaves out the mark every model carries:
+    // what the settings call the phone is its own name, as the stock's page
+    // gives it.
+    let mut rows = vec![(l.pick(PRODUCT), i.model.strip_prefix("Galaxy ").unwrap_or(&i.model).to_string())];
     if let Some(v) = &i.product_model {
         rows.push((l.pick(MODEL_NAME), v.clone()));
     }
@@ -561,7 +615,7 @@ fn about_device(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, i: &DeviceInfo, 
         rows.push((l.pick(SERIAL), v.clone()));
     }
     // The recovery's own, in the section the stock gives the phone's SIM.
-    let mut about = vec![(l.pick(GORP_VERSION), VERSION.to_string()), (l.pick(MAINTAINER), "YanJiaMian".to_string())];
+    let mut about = vec![(l.pick(GORP_VERSION), VERSION.to_string()), (l.pick(MAINTAINER), MAINTAINER_NAME.to_string())];
     if let Some(v) = &i.built {
         about.push((l.pick(BUILT_ON), v.clone()));
     }
@@ -574,10 +628,13 @@ fn about_device(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, i: &DeviceInfo, 
     if let Some(picture) = picture {
         // Its own size, its left at the stock's 29 dp into the card and its
         // top level with the title.
-        let (pw, ph) = (m.dp(60.7).round() as u32, m.dp(67.7).round() as u32);
-        let mut art = Canvas::new(pw, ph);
-        art.blit_scaled(picture, pw, ph);
-        c.lay(&art, (x + m.dp(29.3)).round() as i32, (title_top + m.dp(2.0)).round() as i32, 1.0);
+        // Its own shape kept: as big as the box allows, in the middle of it.
+        let (bw, bh) = (m.dp(74.0), m.dp(82.0));
+        let (pw, ph) = (picture.w as f32, picture.h as f32);
+        let k = (bw / pw).min(bh / ph);
+        let (w, h) = (pw * k, ph * k);
+        let (dx, dy) = (x + m.dp(27.0) + (bw - w) / 2.0, title_top - m.dp(2.0) + (bh - h) / 2.0);
+        crate::device::draw(c, picture, dx, dy, w, h);
     }
     c.text_top(&f.page, &i.model, label_x, title_top, title_px, t.pal.text, Some(wide - (label_x - x) - edge));
     let mut y = title_top + title_h + m.dp(12.0);
@@ -617,6 +674,101 @@ fn about_device(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, i: &DeviceInfo, 
     top + tall
 }
 
+/// What the phone's battery says of itself, as the stock's own page tells
+/// it: each reading a row with what it is, and the capacity's note below.
+pub fn battery(cx: &Ctx) -> Frame {
+    let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
+    let m = &t.m;
+    let mut c = long_page(cx);
+    let tone = Tone::page(t);
+    let top = m.content_top;
+    let mut rows: Vec<Row> = Vec::new();
+    let (mut level, mut cycles_said, mut temp_said, mut health_said, mut typical, mut rated) =
+        (String::new(), String::new(), String::new(), String::new(), String::new(), String::new());
+    let _ = (&level, &cycles_said, &temp_said, &health_said, &typical, &rated);
+    if let Some(b) = &i.battery {
+        let state = match b.charge {
+            gorp_info::Charge::Charging => l.pick(["充电中", "充電中", "Charging"]),
+            gorp_info::Charge::Full => l.pick(["已充满电", "已充滿電", "Fully charged"]),
+            _ => l.pick(["使用中", "使用中", "In use"]),
+        };
+        rows.push(Row::new(l.pick(BATTERY_STATE)).subtitle(state));
+        level = format!("{}%", b.level);
+        rows.push(Row::new(l.pick(BATTERY_LEVEL)).subtitle(&level));
+        if let Some(cycles) = b.cycles {
+            cycles_said = cycles.to_string();
+            rows.push(Row::new(l.pick(BATTERY_CYCLES)).subtitle(&cycles_said));
+        }
+        if let Some(temp) = b.temp {
+            temp_said = format!("{} °C", fmt::degrees(temp));
+            rows.push(Row::new(l.pick(BATTERY_TEMP)).subtitle(&temp_said));
+        }
+        if let Some(health) = &b.health {
+            health_said = match l {
+                Lang::En => health.clone(),
+                Lang::Hant => match health.as_str() {
+                    "Good" => "良好".into(),
+                    "Overheat" => "過熱".into(),
+                    "Dead" => "已損壞".into(),
+                    "Over voltage" => "電壓過高".into(),
+                    "Cold" => "過冷".into(),
+                    "Unspecified failure" => "未知故障".into(),
+                    _ => "未知".into(),
+                },
+                Lang::Hans => match health.as_str() {
+                    "Good" => "良好".into(),
+                    "Overheat" => "过热".into(),
+                    "Dead" => "已损坏".into(),
+                    "Over voltage" => "电压过高".into(),
+                    "Cold" => "过冷".into(),
+                    "Unspecified failure" => "未知故障".into(),
+                    _ => "未知".into(),
+                },
+            };
+            rows.push(Row::new(l.pick(BATTERY_HEALTH)).subtitle(&health_said));
+        }
+        if let Some(design) = b.design {
+            typical = format!("{}（{}）", fmt::mah(design), l.pick(["典型值", "典型值", "typical"]));
+            rows.push(Row::new(l.pick(BATTERY_CAPACITY)).subtitle(&typical));
+        }
+        if let Some(full) = b.full {
+            rated = fmt::mah(full);
+            rows.push(Row::new(l.pick(["额定容量", "額定容量", "Rated capacity"])).subtitle(&rated));
+        }
+    }
+    let card = widgets::list_toned(&mut c, t, f, top, &rows, &tone);
+    // The note the stock's page keeps under the card.
+    let note = match i.battery.as_ref() {
+        Some(b) => format!(
+            "{} {}",
+            l.pick([
+                "标称容量已在第三方实验室条件下进行测试。标称容量根据 IEC 61960 标准考虑到测试电池样品之间的偏差后得出的估计平均容量。",
+                "標稱容量已在第三方實驗室條件下進行測試。標稱容量根據 IEC 61960 標準考慮到測試電池樣品之間的偏差後得出的估計平均容量。",
+                "The typical capacity has been tested under third-party laboratory conditions. The typical capacity is the estimated average capacity considering the deviation among battery samples tested under the IEC 61960 standard.",
+            ]),
+            match (l, b.full) {
+                (Lang::En, Some(full)) => format!("The rated capacity is {}. Actual battery life may vary depending on network environment, usage patterns and other factors.", fmt::mah(full)),
+                (Lang::En, None) => "Actual battery life may vary depending on network environment, usage patterns and other factors.".to_string(),
+                (_, Some(full)) => format!("额定容量为 {}。实际电池使用时间可能根据网络环境、使用模式和其他因素而不同。", fmt::mah(full)),
+                (_, None) => "实际电池使用时间可能根据网络环境、使用模式和其他因素而不同。".to_string(),
+            }
+        ),
+        None => l.pick([
+            "实际电池使用时间可能根据网络环境、使用模式和其他因素而不同。",
+            "實際電池使用時間可能根據網路環境、使用模式和其他因素而不同。",
+            "Actual battery life may vary depending on network environment, usage patterns and other factors.",
+        ]).to_string(),
+    };
+    let bottom = widgets::footnote(&mut c, t, f, card.bottom + m.dp(16.0), &note);
+    Frame::new(t, fit(c, t, bottom), Vec::new(), l.pick(BATTERY_INFO), top)
+}
+
+const BATTERY_STATE: Text = ["电池状态", "電池狀態", "Battery status"];
+const BATTERY_LEVEL: Text = ["电量", "電量", "Charge"];
+const BATTERY_CYCLES: Text = ["电池循环次数", "電池循環次數", "Charge cycles"];
+const BATTERY_TEMP: Text = ["温度", "溫度", "Temperature"];
+const BATTERY_HEALTH: Text = ["健康度", "健康度", "Health"];
+
 const GORP_INFO: Text = ["GORP信息", "GORP資訊", "GORP info"];
 const BUILT_ON: Text = ["更新日期", "更新日期", "Built on"];
 
@@ -635,6 +787,9 @@ const RESOLUTION: Text = ["分辨率", "解析度", "Resolution"];
 const OS_VERSION: Text = ["OS 版本", "OS 版本", "OS version"];
 const GORP_VERSION: Text = ["GORP 版本", "GORP 版本", "GORP version"];
 const MAINTAINER: Text = ["GORP 维护者", "GORP 維護者", "GORP maintainer"];
+
+/// The name GORP's pages sign with.
+const MAINTAINER_NAME: &str = "YanJiaMian";
 const ANDROID_VERSION: Text = ["Android 版本", "Android 版本", "Android version"];
 const DATA_PART: Text = ["data 分区", "data 分割區", "data partition"];
 
@@ -651,13 +806,9 @@ pub fn specs(cx: &Ctx) -> Frame {
     let gap = t.m.card_gap;
     let mut c = long_page(cx);
     let mut out = Vec::new();
-    // This page leaves more room under the title than the settings pages.
-    let top = t.m.dp(188.0);
+    let top = t.m.content_top;
 
     let mut grid = vec![Spec { icon: Outline::Phone, label: l.pick(MODEL), value: fmt::model_lines(&i.model) }];
-    if let Some(design) = i.battery.as_ref().and_then(|b| b.design) {
-        grid.push(Spec { icon: Outline::Battery, label: l.pick(BATTERY_CAPACITY), value: fmt::mah(design) });
-    }
     let cpu = match soc(l, i) {
         Some(soc) => format!("{soc}\n{}", fmt::cpu(l, &i.cpu)),
         None => fmt::cpu(l, &i.cpu),
@@ -672,59 +823,110 @@ pub fn specs(cx: &Ctx) -> Frame {
     }
     grid.push(Spec { icon: Outline::Storage, label: l.pick(["存储容量", "儲存容量", "Storage capacity"]), value: fmt::capacity(i.storage.total) });
     grid.push(Spec { icon: Outline::Tag, label: l.pick(["设备代号", "裝置代號", "Codename"]), value: i.codename.clone() });
-    let mut y = widgets::spec_grid(&mut c, t, f, top, &grid);
+    let y = widgets::spec_grid(&mut c, t, f, top, &grid);
 
+    // The stock keeps one card under the grid, and every line of the
+    // software the phone runs in it, a rule between the lines.
+    let mut soft: Vec<(Text, String)> = Vec::new();
+    let (mut android_at, mut build_at) = (None, None);
     if let Some(v) = &i.os_version {
-        y = widgets::info_card(&mut c, t, f, y + gap, &[(l.pick(OS_VERSION), v.clone())]);
+        soft.push((OS_VERSION, v.clone()));
     }
     if let Some(r) = &i.android {
-        y = widgets::info_card(&mut c, t, f, y + gap, &[(l.pick(ANDROID_VERSION), fmt::android(l, r, i.security_patch.as_ref()))]);
+        android_at = Some(soft.len());
+        soft.push((ANDROID_VERSION, r.clone()));
     }
-    y = widgets::info_card(&mut c, t, f, y + gap, &[
-        (l.pick(["Recovery 版本", "Recovery 版本", "Recovery version"]), format!("GORP {VERSION}")),
-        (l.pick(["内核版本", "核心版本", "Kernel version"]), i.kernel.clone()),
-    ]);
-
-    let mut boot = Vec::new();
+    soft.push((["GORP-Recovery 版本", "GORP-Recovery 版本", "GORP-Recovery version"], VERSION.to_string()));
+    if let Some(v) = &i.baseband {
+        soft.push((["基带版本", "基帶版本", "Baseband version"], v.clone()));
+    }
+    soft.push((["内核版本", "核心版本", "Kernel version"], i.kernel.clone()));
+    if let Some(v) = &i.build {
+        build_at = Some(soft.len());
+        soft.push((["编译编号", "編譯編號", "Build number"], v.clone()));
+    }
     if let Some(unlocked) = i.boot.unlocked {
         let state = if unlocked { ["已解锁", "已解鎖", "Unlocked"] } else { ["已锁定", "已鎖定", "Locked"] };
-        boot.push(("Bootloader", l.pick(state).to_string()));
+        soft.push((["Bootloader", "Bootloader", "Bootloader"], l.pick(state).to_string()));
     }
+    if let Some(v) = &i.se_state {
+        soft.push((["Android 的 SE 状态", "Android 的 SE 狀態", "Android SE status"], v.clone()));
+    }
+    if let Some(v) = &i.carrier {
+        soft.push((["运营商软件版本", "電信業者軟體版本", "Carrier software version"], v.clone()));
+    }
+    if let Some(p) = &i.security_patch {
+        soft.push((["安全补丁级别", "安全性修補等級", "Security patch level"], fmt::patch(l, p)));
+    }
+    let rows: Vec<Row> = soft.iter().map(|(title, value)| Row::new(l.pick(*title)).subtitle(value)).collect();
+    let block = widgets::list_toned(&mut c, t, f, y + gap, &rows, &Tone::page(t));
+    // The Android version carries the stock's easter egg, tapped quickly;
+    // the build number answers for the developer options it has none of.
+    if let Some(at) = android_at {
+        out.push(Hit { rect: block.rows[at], action: Action::AndroidTap });
+    }
+    if let Some(at) = build_at {
+        out.push(Hit { rect: block.rows[at], action: Action::BuildTap });
+    }
+    Frame::new(t, fit(c, t, block.bottom), out, l.pick(SOFTWARE_INFO), top)
+}
+
+/// What the phone says of itself, on one card: whether its boot is
+/// verified, where the data partition stands and how much room the storage
+/// has; then, on a card of its own, the way to the logs.
+pub fn status(cx: &Ctx) -> Frame {
+    let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let tone = Tone::page(t);
+    let top = t.m.content_top;
+    let mut facts: Vec<(Text, String)> = Vec::new();
     if let Some(v) = &i.boot.verified {
-        boot.push((l.pick(["验证启动", "驗證開機", "Verified boot"]), fmt::verified(l, v)));
+        facts.push((["验证启动", "驗證開機", "Verified boot"], fmt::verified(l, v)));
     }
-    boot.push((l.pick(DATA_PART), fmt::data(l, &cx.state.data).to_string()));
-    y = widgets::info_card(&mut c, t, f, y + gap, &boot);
-
-    if let Some(b) = &i.battery {
-        let mut rows = vec![(l.pick(["电量", "電量", "Level"]), fmt::level(l, b))];
-        if let Some(v) = b.temp {
-            rows.push((l.pick(["温度", "溫度", "Temperature"]), fmt::celsius(v)));
-        }
-        if let Some(v) = fmt::wear(l, b) {
-            rows.push((l.pick(["健康", "健康狀態", "Health"]), v));
-        }
-        if let Some(v) = b.cycles {
-            rows.push((l.pick(["充电循环", "充電循環", "Charge cycles"]), tr!(l, "{v} 次", "{v} 次", "{v}")));
-        }
-        if let Some(v) = b.voltage {
-            rows.push((l.pick(["电压", "電壓", "Voltage"]), fmt::volts(v)));
-        }
-        y = widgets::info_card(&mut c, t, f, y + gap, &rows);
-    }
-
+    facts.push((DATA_PART, fmt::data(l, &cx.state.data).to_string()));
     let total = fmt::capacity(i.storage.total);
     let storage = match i.storage.free.map(fmt::gb) {
         Some(free) => tr!(l, "可用存储 {free} / 总存储 {total}", "可用空間 {free} / 總容量 {total}", "{free} free of {total}"),
         None => tr!(l, "总存储 {total} · data 分区未挂载", "總容量 {total} · data 分割區未掛載", "{total} in all · data partition not mounted"),
     };
-    y = widgets::info_card(&mut c, t, f, y + gap, &[(l.pick(["机身存储", "內建儲存空間", "Internal storage"]), storage)]);
-    let links = widgets::list(&mut c, t, f, y + gap, &[
-        Row::new(l.pick(LICENSE)).trail(Trail::Value("GPL-3.0")),
-        Row::new(l.pick(FONTS)).trail(Trail::Value("Noto Sans SC")),
-    ]);
-    out.extend(hits(&links.rows, &[Action::Open(Screen::License), Action::Open(Screen::FontLicense)]));
-    Frame::new(t, fit(c, t, links.bottom), out, l.pick(SPECS), top)
+    facts.push((["机身存储", "內建儲存空間", "Internal storage"], storage));
+    let rows: Vec<Row> = facts.iter().map(|(title, value)| Row::new(l.pick(*title)).subtitle(value)).collect();
+    let y = widgets::list_toned(&mut c, t, f, top, &rows, &tone).bottom;
+    let logs = widgets::list_toned(&mut c, t, f, y + t.m.card_gap, &[Row::new(l.pick(LOGS))], &tone);
+    out.extend(hits(&logs.rows, &[Action::Open(Screen::Logs)]));
+    Frame::new(t, fit(c, t, logs.bottom), out, l.pick(STATUS_INFO), top)
+}
+
+/// The easter egg the software page keeps behind its Android version, as
+/// the system's own settings keep one: the robot over the version the
+/// phone runs. A touch anywhere goes back.
+pub fn egg(cx: &Ctx) -> Frame {
+    let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
+    let mut c = page(cx);
+    let m = &t.m;
+    let (x, cy) = (m.w as f32 / 2.0, m.h as f32 * 0.38);
+    let green = Rgba::rgb(0x3d, 0xdc, 0x84);
+    let r = m.dp(64.0);
+    // The head, a dome whose lower half is left to the page.
+    c.fill_circle(x, cy, r, green);
+    c.fill_rect(x - r - m.dp(1.0), cy, 2.0 * (r + m.dp(1.0)), r + m.dp(1.0), t.pal.bg);
+    // The eyes, and the antennae standing out of the dome.
+    c.fill_circle(x - r * 0.36, cy - r * 0.30, r * 0.105, t.pal.bg);
+    c.fill_circle(x + r * 0.36, cy - r * 0.30, r * 0.105, t.pal.bg);
+    let stroke = m.dp(4.6);
+    for side in [-1.0f32, 1.0] {
+        c.line(x + side * r * 0.52, cy - r * 0.70, x + side * r * 0.82, cy - r * 1.02, stroke, green);
+        c.fill_circle(x + side * r * 0.86, cy - r * 1.06, r * 0.075, green);
+    }
+    let version = match &i.android {
+        Some(v) => format!("Android {v}"),
+        None => "Android".to_string(),
+    };
+    c.text_center(&f.page, &version, x, cy + r * 1.55, m.dp(30.0), t.pal.text);
+    c.text_center(&f.body, l.pick(["轻触返回", "輕觸返回", "Tap to go back"]), x, cy + r * 2.30, m.dp(13.0), t.pal.subtitle);
+    let out = vec![Hit { rect: Rect::new(0.0, 0.0, m.w as f32, m.h as f32), action: Action::Back }];
+    Frame { header: false, ..Frame::new(t, c, out, "", 0.0) }
 }
 
 /// The data partition and its users' own files. The page opens the
@@ -3245,22 +3447,42 @@ pub fn logs(cx: &Ctx) -> Frame {
 
 /// GORP's licence, in Chinese, ahead of the words the licence gives for
 /// a program's notice; English reads those words alone.
-const LICENSE_NOTICE: [&str; 2] = [
-    "GORP 是自由软件：你可以依据自由软件基金会发布的 GNU 通用公共许可证第 3 版，或（由你选择）任何更新的版本，重新发布和修改它。\n\n\
-发布 GORP 是希望它有用，但不附带任何担保，也不担保其适销性或适用于特定用途。详见 GNU 通用公共许可证。",
-    "GORP 是自由軟體：你可以依據自由軟體基金會發布的 GNU 通用公眾授權條款第 3 版，或（由你選擇）任何更新的版本，重新發布和修改它。\n\n\
-發布 GORP 是希望它有用，但不附帶任何擔保，也不擔保其適銷性或適用於特定用途。詳見 GNU 通用公眾授權條款。",
-];
-
-const LICENSE_ORIGINAL: &str = "Skyward\nCopyright (C) 2026 Kirk Lin\n\n\
-This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\n\
-This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.\n\n\
-You should have received a copy of the GNU General Public License along with this program. If not, see <https://www.gnu.org/licenses/>.";
-
 const LICENSE_TERMS: Text = ["许可证", "授權條款", "License"];
 
 /// GORP's own licence.
 pub fn license(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let top = t.m.content_top;
+    let tone = Tone::page(t);
+    let terms = l.pick([
+        "GNU 通用公共许可证第 3 版或更新的版本（GPL-3.0-or-later）",
+        "GNU 通用公眾授權條款第 3 版或更新的版本（GPL-3.0-or-later）",
+        "GNU General Public License, version 3 or later (GPL-3.0-or-later)",
+    ]);
+    let rows = widgets::list_toned(
+        &mut c,
+        t,
+        f,
+        top,
+        &[
+            Row::new(l.pick(LICENSE_ROW)).subtitle(terms),
+            Row::new(l.pick(FONTS)).subtitle(FACES),
+            Row::new(l.pick(ABOUT_GORP_ROW)).subtitle("Galaxy OneUI Recovery Project"),
+        ],
+        &tone,
+    );
+    out.extend(hits(
+        &rows.rows,
+        &[Action::Open(Screen::LicenseText), Action::Open(Screen::FontLicense), Action::Open(Screen::AboutGorp)],
+    ));
+    Frame::new(t, fit(c, t, rows.bottom), out, l.pick(LICENSE), top)
+}
+
+/// What GORP is, what it was made from and what it does, in the words the
+/// introduction page carries.
+pub fn about_gorp(cx: &Ctx) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     let mut c = long_page(cx);
     let top = t.m.content_top;
@@ -3269,18 +3491,89 @@ pub fn license(cx: &Ctx) -> Frame {
         "GNU 通用公眾授權條款第 3 版或更新的版本（GPL-3.0-or-later）",
         "GNU General Public License, version 3 or later (GPL-3.0-or-later)",
     ]);
-    let y = widgets::info_card(&mut c, t, f, top, &[(l.pick(LICENSE_TERMS), terms.to_string())]);
+    let y = widgets::info_card(&mut c, t, f, top, &[
+        (l.pick(["名称", "名稱", "Name"]), "GORP".into()),
+        (
+            l.pick(["全称", "全名", "Full name"]),
+            l.pick([
+                "Galaxy OneUI Recovery Project\n（Galaxy One UI 恢复模式计划）",
+                "Galaxy OneUI Recovery Project\n（Galaxy One UI 復原模式計畫）",
+                "Galaxy OneUI Recovery Project",
+            ])
+            .into(),
+        ),
+        (l.pick(["开发者", "開發者", "Developer"]), MAINTAINER_NAME.into()),
+        (l.pick(["源代码", "原始碼", "Source"]), "github.com/yanzihan/gorp-recovery".into()),
+        (l.pick(LICENSE_TERMS), terms.to_string()),
+    ]);
+    let bottom = widgets::paragraph(&mut c, t, f, y, l.pick(GORP_INTRO));
+    Frame::new(t, fit(c, t, bottom), Vec::new(), l.pick(ABOUT_GORP_ROW), top)
+}
+
+const ABOUT_GORP_ROW: Text = ["关于GORP", "關於GORP", "About GORP"];
+
+/// The introduction, in four paragraphs: what GORP is, where it comes
+/// from, what it does, and the terms and the risk it comes with.
+const GORP_INTRO: Text = [GORP_INTRO_HANS, GORP_INTRO_HANT, GORP_INTRO_EN];
+
+const GORP_INTRO_HANS: &str = "\
+GORP 是 Galaxy OneUI Recovery Project 的缩写，意为「Galaxy One UI 恢复模式计划」。它是一个为三星 Galaxy 手机编写的开源恢复模式（Recovery），也是这套恢复模式自己的名字。与大多数建立在 TWRP 主题之上的第三方恢复模式不同，GORP 的界面完全由程序自己绘制：页面、卡片、开关、滑条、日历与时间滚轮、锁屏、状态栏，全部按照 One UI 9 的实测尺寸、颜色与动效做出，因此看起来与手机里的系统设置几乎没有分别。
+
+GORP 基于 Kirk Lin 的 Skyward 项目改写而来。Skyward 是一个用 Rust 从头编写的安卓恢复模式，面向小米与 Redmi 手机（如 Xiaomi 13 Ultra、Xiaomi 17 Ultra、REDMI K60 Pro），以 GNU 通用公共许可证第 3 版或更新版本（GPL-3.0-or-later）发布，支持双系统、解密、安装与在线更新、备份恢复、MTP、adb 与 fastbootd。GORP 沿用的正是这套恢复模式骨架——解密（FBE）、安装 ZIP 与镜像、OTA 与在线更新、备份与恢复、文件管理、终端、WLAN 连接——把机型支持整个换成三星 Galaxy 的 A-only 机型，摘掉了双系统和小米相关的部分，并把整套界面按 One UI 9 重做，按 Galaxy S21 Ultra（p3q）、Galaxy Z Flip4（b4q）与 Galaxy S20+（y2q）逐项适配。目前只做这三款；后续会继续适配更多三星骁龙（Snapdragon）机型。
+
+在功能上，GORP 可以解密并挂载已加密的 userdata，直接用电脑推入的镜像刷写 boot、recovery、dtbo、super 内的逻辑分区与整包 super；可以安装第三方 ROM 的 OTA 包，也可以在写入前备份分区；可以浏览、复制、移动、删除手机与 U 盘上的文件，运行 shell 命令，连接 WLAN 下载更新，并在「关于手机」里检查与安装 GORP 自己的新版本。所有页面都支持触摸与实体按键两种操作。
+
+GORP 是自由软件：你可以按照 GPL-3.0-or-later 的条款使用、修改和再发布它，但它不提供任何担保。它是个人开发的项目，与三星电子没有任何关系；刷写固件与恢复模式有使手机无法开机的风险，请确认自己了解每一步在做什么，并自行承担后果。";
+
+const GORP_INTRO_HANT: &str = "\
+GORP 是 Galaxy OneUI Recovery Project 的縮寫，意為「Galaxy One UI 復原模式計畫」。它是一個為三星 Galaxy 手機撰寫的開放原始碼復原模式（Recovery），也是這套復原模式自己的名字。與大多數建立在 TWRP 主題之上的第三方復原模式不同，GORP 的介面完全由程式自己繪製：頁面、卡片、開關、滑桿、日曆與時間滾輪、鎖定螢幕、狀態列，全部按照 One UI 9 的實測尺寸、顏色與動效做出，因此看起來與手機裡的系統設定幾乎沒有分別。
+
+GORP 基於 Kirk Lin 的 Skyward 專案改寫而來。Skyward 是一個用 Rust 從頭撰寫的 Android 復原模式，面向小米與 Redmi 手機（如 Xiaomi 13 Ultra、Xiaomi 17 Ultra、REDMI K60 Pro），以 GNU 通用公眾授權條款第 3 版或更新版本（GPL-3.0-or-later）發佈，支援雙系統、解密、安裝與線上更新、備份還原、MTP、adb 與 fastbootd。GORP 沿用的正是這套復原模式骨架——解密（FBE）、安裝 ZIP 與映像檔、OTA 與線上更新、備份與還原、檔案管理、終端機、WLAN 連線——把機型支援整個換成三星 Galaxy 的 A-only 機型，移除雙系統與小米相關的部分，並把整套介面按 One UI 9 重做，按 Galaxy S21 Ultra（p3q）、Galaxy Z Flip4（b4q）與 Galaxy S20+（y2q）逐項調整。目前只做這三款；後續會繼續支援更多三星驍龍（Snapdragon）機型。
+
+在功能上，GORP 可以解密並掛載已加密的 userdata，直接用電腦推入的映像檔刷寫 boot、recovery、dtbo、super 內的邏輯分割區與整包 super；可以安裝第三方 ROM 的 OTA 包，也可以在寫入前備份分割區；可以瀏覽、複製、移動、刪除手機與 U 盤上的檔案，執行 shell 指令，連線 WLAN 下載更新，並在「關於手機」裡檢查與安裝 GORP 自己的新版本。所有頁面都支援觸控與實體按鍵兩種操作。
+
+GORP 是自由軟體：你可以按照 GPL-3.0-or-later 的條款使用、修改和再散布它，但它不提供任何擔保。它是個人開發的專案，與三星電子沒有任何關係；刷寫韌體與復原模式有使手機無法開機的風險，請確認自己了解每一步在做什麼，並自行承擔後果。";
+
+const GORP_INTRO_EN: &str = "\
+GORP stands for Galaxy OneUI Recovery Project. It is an open-source recovery for Samsung Galaxy phones, and the name this recovery goes by. Unlike most third-party recoveries, which are built on TWRP themes, GORP draws its whole interface itself: pages, cards, switches, sliders, the calendar and time wheels, the lock screen and the status bar are all laid out at the sizes, colours and motions measured from One UI 9, so that they look almost the same as the phone's own Settings.
+
+GORP is a rewrite of Kirk Lin's Skyward, an Android recovery written from scratch in Rust for Xiaomi and Redmi phones — the Xiaomi 13 Ultra, the Xiaomi 17 Ultra and the REDMI K60 Pro among them — and released under the GNU General Public License, version 3 or later, with dual boot, decryption, installing and online updates, backup and restore, MTP, adb and fastbootd. GORP takes that recovery backbone — decryption (FBE), installing ZIPs and images, OTA and online updates, backup and restore, file management, the terminal, WLAN — retargets it to Samsung Galaxy A-only models, leaves out dual boot and the Xiaomi parts, and lays the whole interface out again after One UI 9, model by model, for the Galaxy S21 Ultra (p3q), the Galaxy Z Flip4 (b4q) and the Galaxy S20+ (y2q). Those three are what GORP covers today; more Samsung Snapdragon models are to follow.
+
+In use, GORP can decrypt and mount an encrypted userdata, and flash boot, recovery, dtbo, the logical partitions inside super or a whole super image straight from one pushed over the cable. It installs third-party OTA packages, can back a partition up before it is written, browses, copies, moves and deletes files on the phone and on a USB drive, runs shell commands, joins WLAN networks to download updates, and checks for and installs GORP's own new releases from About phone. Every page works by touch and by the hardware keys alike.
+
+GORP is free software: you may use, change and pass it on under the terms of the GPL-3.0-or-later, and it comes with no warranty. It is an individual project with no connection to Samsung Electronics; flashing firmware and recoveries can leave a phone unable to start, so make sure you understand each step and accept the risk.";
+
+/// The terms the recovery is licensed under, in full.
+pub fn license_text(cx: &Ctx) -> Frame {
+    let (t, f, l) = (cx.t, cx.f, cx.state.lang);
+    let mut c = long_page(cx);
+    let top = t.m.content_top;
     let bottom = match l {
-        Lang::Hans | Lang::Hant => {
+        Lang::En => widgets::paragraph(&mut c, t, f, top, LICENSE_ORIGINAL),
+        _ => {
             let notice = if l == Lang::Hans { LICENSE_NOTICE[0] } else { LICENSE_NOTICE[1] };
-            let y = widgets::paragraph(&mut c, t, f, y + t.m.dp(4.0), notice);
-            let y = widgets::section(&mut c, t, f, y, "原文");
-            widgets::paragraph(&mut c, t, f, y - t.m.dp(16.0), LICENSE_ORIGINAL)
+            let y = widgets::paragraph(&mut c, t, f, top, notice);
+            widgets::paragraph(&mut c, t, f, y + t.m.dp(12.0), LICENSE_ORIGINAL)
         }
-        Lang::En => widgets::paragraph(&mut c, t, f, y + t.m.dp(4.0), LICENSE_ORIGINAL),
     };
     Frame::new(t, fit(c, t, bottom), Vec::new(), l.pick(LICENSE), top)
 }
+
+const LICENSE_NOTICE: [&str; 2] = [
+    "本恢复模式按 GNU 通用公共许可证第 3 版或更新版本发布，源代码在 github.com/yanzihan/gorp-recovery。",
+    "本復原模式按 GNU 通用公眾授權條款第 3 版或更新版本發佈，原始碼在 github.com/yanzihan/gorp-recovery。",
+];
+
+const LICENSE_ORIGINAL: &str = "Skyward\nCopyright (C) 2026 Kirk Lin\n\n\
+This program is free software: you can redistribute it and/or modify it under\n\
+the terms of the GNU General Public License as published by the Free Software\n\
+Foundation, either version 3 of the License, or (at your option) any later\n\
+version.\n\n\
+This program is distributed in the hope that it will be useful, but WITHOUT ANY\n\
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A\n\
+PARTICULAR PURPOSE.  See the GNU General Public License for more details.\n\n\
+You should have received a copy of the GNU General Public License along with\n\
+this program.  If not, see <https://www.gnu.org/licenses/>.\n";
 
 /// The UI typefaces' licences, which name the copyright holders on their
 /// first lines; the image carries the same files beside the fonts.
