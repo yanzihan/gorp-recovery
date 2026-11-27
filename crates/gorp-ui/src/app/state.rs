@@ -38,11 +38,15 @@ pub struct State {
     /// The lock screen's picture, counted from nothing, as the package
     /// carries them.
     pub wallpaper: u8,
+    /// The torch is lit.
+    pub torch: bool,
     /// The time of day as the clock shows it now, put in by the shell
     /// whenever it changes, for the page that shows it live.
     pub now: String,
     /// The day as the pages tell it, put in by the shell as it changes.
     pub date: String,
+    /// The day as the lock screen tells it, `11月27日周五`.
+    pub lock_date: String,
     /// The calendar and clock as the date and time pages set them, put in
     /// by the shell as the clock changes.
     pub clock_parts: (i32, i8, i8, i8, i8),
@@ -192,8 +196,10 @@ impl Default for State {
             hour24: true,
             auto_time: true,
             wallpaper: 0,
+            torch: false,
             now: String::new(),
             date: String::new(),
+            lock_date: String::new(),
             clock_parts: (2026, 1, 1, 0, 0),
             vibrate: true,
             vibration: SLIDER_START,

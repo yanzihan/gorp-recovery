@@ -814,6 +814,23 @@ fn set_clock(unix: i64) -> Result<()> {
     Ok(())
 }
 
+/// The paths the phone's torch is lit through, the first that is there: the
+/// LED class Samsung's phones give it, in the order they name them.
+const TORCHES: [&str; 4] = [
+    "/sys/class/leds/led:torch_0/brightness",
+    "/sys/class/leds/torch-sec1/brightness",
+    "/sys/class/leds/led:flash_0/brightness",
+    "/sys/class/camera/flash/rear_flash",
+];
+
+/// Light the torch, full strength, or put it out.
+fn torch(on: bool) -> Result<()> {
+    let path = TORCHES.iter().find(|p| Path::new(p).exists()).context("the phone names no torch")?;
+    std::fs::write(path, if on { "255" } else { "0" }).with_context(|| format!("write to {path}"))?;
+    gorp_sys::kmsg(&format!("the torch is {}", if on { "on" } else { "off" }))?;
+    Ok(())
+}
+
 /// The time of day for the status bar, in the zone the settings chose,
 /// over twenty-four hours or over twelve as the settings say.
 fn clock(zone: usize, hour24: bool) -> Result<String> {
@@ -1471,6 +1488,8 @@ impl<'a> Pages<'a> {
         let day = gorp_ui::fmt::date(lang, unix_now()?, zone);
         if day != self.shown_date {
             self.shown_date = day.clone();
+            // The lock screen names the day and its weekday, not the year.
+            self.app.state.lock_date = gorp_ui::fmt::lock_date(lang, unix, zone);
             self.app.state.date = day.clone();
             self.app.set_today(day);
             self.app.refresh();
@@ -2239,6 +2258,11 @@ impl Pages<'_> {
             }
             Effect::Dismiss => self.done_with_request()?,
             Effect::FactoryReset => self.reset_asked(now)?,
+            Effect::Torch(on) => {
+                torch(on)?;
+                self.app.state.torch = on;
+                self.app.refresh();
+            }
             Effect::Wipe(chosen) => self.wipe(chosen, now)?,
             Effect::Install => self.installer.as_ref().context("no installer holds an update")?.install(),
             Effect::SyncTime => self.sync_time()?,

@@ -3,8 +3,43 @@
 //! over the page.
 
 use super::*;
+use crate::icons::{self, Icon};
+
+/// The lock screen's ink over the picture it wears: white.
+const LOCK_INK: Rgba = Rgba::rgb(255, 255, 255);
+/// The circles its shortcuts stand in: black over the picture, halfway to
+/// see-through, as the stock's circles are.
+const LOCK_SHORTCUT_INK: Rgba = Rgba::rgb(0, 0, 0).with_alpha(96);
 
 impl App {
+    /// The lock screen's own measures: the day's and the time's middles,
+    /// the words saying what sliding does, and the shortcuts' circles, all
+    /// fractions of the panel's height and width, and sizes in dp — taken
+    /// off the Flip4's own lock screen at three pixels to the dp.
+    const LOCK_DATE_CY: f32 = 0.156;
+    const LOCK_CLOCK_CY: f32 = 0.2220;
+    const LOCK_SWIPE_CY: f32 = 0.877;
+    const LOCK_SHORTCUT_CY: f32 = 0.9333;
+    const LOCK_SHORTCUT_LEFT: f32 = 0.1213;
+    const LOCK_SHORTCUT_RIGHT: f32 = 0.8778;
+    const LOCK_DATE_PX_DP: f32 = 19.0;
+    const LOCK_CLOCK_PX_DP: f32 = 97.0;
+    const LOCK_SWIPE_PX_DP: f32 = 13.2;
+    const LOCK_SHORTCUT_DP: f32 = 40.0;
+    const LOCK_SHORTCUT_ICON_DP: f32 = 28.0;
+
+    /// The circle `which` shortcut stands in, on the panel of `t`, lifted by
+    /// a finger sliding the lock screen away.
+    pub fn lock_shortcut_rect(&self, t: &Theme, which: LockShortcut) -> Rect {
+        let (w, h) = (t.m.w as f32, t.m.h as f32);
+        let across = match which {
+            LockShortcut::Screenshot => Self::LOCK_SHORTCUT_LEFT,
+            LockShortcut::Torch => Self::LOCK_SHORTCUT_RIGHT,
+        };
+        let r = t.m.dp(Self::LOCK_SHORTCUT_DP);
+        Rect::new(w * across - r / 2.0, h * Self::LOCK_SHORTCUT_CY - h * self.lock_slide - r / 2.0, r, r)
+    }
+
     /// What the status bar shows, its clock reading `clock`: the battery,
     /// the network joined, the data partition's lock, and the battery's
     /// temperature.
@@ -12,6 +47,7 @@ impl App {
         let battery = info.battery.as_ref();
         Bar {
             clock,
+            carrier: None,
             // The bolt stands inside the pill while the charger charges, and
             // goes once the battery is full, as One UI 9 keeps it.
             battery: battery.map(|b| (b.level, (b.charge == gorp_info::Charge::Charging).then_some(if b.quick { Bolt::Quick } else { Bolt::Charging }))),
@@ -186,8 +222,7 @@ impl App {
         // A panel lit by a key or a tap shows the lock screen over what the
         // page showed, kept small and soft behind it.
         if self.locked {
-            let day = self.today.clone();
-            self.compose_glass(out, f, info, clock, &day);
+            self.compose_glass(out, f, info, clock);
         }
         // The charging screen goes over both: a cable going in on a dark
         // panel lights it over the lock screen, which stays once it is gone.
@@ -201,7 +236,7 @@ impl App {
     /// pixel in `LOCK_STEP` of each way kept, softened three times over and
     /// stretched back behind a veil, with the day, the time and the bar on
     /// it. That picture is made once while the lock stands.
-    fn compose_glass(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, date: &str) {
+    fn compose_glass(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str) {
         let (w, h) = (out.w, out.h);
         if self.glass.is_none() {
             let t = self.theme();
@@ -228,43 +263,38 @@ impl App {
         {
             out.data.copy_from_slice(&sheet.data);
         }
-        self.draw_lock(out, f, info, clock, date);
+        self.draw_lock(out, f, info, clock);
     }
 
-    /// The day, the time, the battery and the bar, over whatever the panel
-    /// shows beneath them: the shell frosted that itself and lays this on.
-    pub fn draw_lock(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str, date: &str) {
+    /// The lock screen: the picture the settings chose, the bar with
+    /// GORP's own name where the stock names the phone's carrier, the day
+    /// and the time as the stock lock screen sets them, what sliding opens
+    /// it, and the two shortcuts either side of the foot.
+    pub fn draw_lock(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str) {
         let (t, lang) = (self.theme(), self.state.lang);
         let (w, h) = (out.w as f32, out.h as f32);
-        let line = h * 0.200;
-        let Ok(clock_face) = f.face(300.0) else { return };
-        let Ok(text_face) = f.face(400.0) else { return };
-        // The day, the time, and what the battery holds, all centred.
-        out.text_center(&text_face, date, w / 2.0, h * 0.130, h * 0.020, t.pal.text);
-        out.text_center(&clock_face, clock, w / 2.0, line, h * 0.082, t.pal.text);
-        if let Some(b) = &info.battery {
-            let percent = format!("{}%", b.level);
-            out.text_center(&text_face, &percent, w / 2.0, h * 0.268, h * 0.018, t.pal.subtitle);
+        // The picture the lock screen wears fills the panel, as the stock's
+        // wallpaper does.
+        crate::wallpaper::draw(self.state.wallpaper as usize, out, Rect::new(0.0, 0.0, w, h), 0.0);
+        // The bar over it: GORP's name on the left, its marks on the right.
+        let mut bar = self.bar(clock, info);
+        bar.carrier = Some(lang.pick(["GORP恢复模式", "GORP恢復模式", "GORP Recovery"]));
+        widgets::status_bar(out, &t, f, &bar, LOCK_INK);
+        // The day and the time, the stock's own sizes at the stock's own
+        // heights, and what sliding does under them.
+        let lift = h * self.lock_slide;
+        let (date_cy, clock_cy) = (h * Self::LOCK_DATE_CY - lift, h * Self::LOCK_CLOCK_CY - lift);
+        out.text_center(&f.page, &self.state.lock_date, w / 2.0, date_cy, t.m.dp(Self::LOCK_DATE_PX_DP), LOCK_INK);
+        out.text_center(&f.page, clock, w / 2.0, clock_cy, t.m.dp(Self::LOCK_CLOCK_PX_DP), LOCK_INK);
+        out.text_center(&f.label, lang.pick(["滑动来打开", "滑動來開啟", "Swipe to open"]), w / 2.0, h * Self::LOCK_SWIPE_CY - lift, t.m.dp(Self::LOCK_SWIPE_PX_DP), LOCK_INK.with_alpha(230));
+        // The two shortcuts, as frosted circles either side of the foot: a
+        // screenshot on the left, the torch on the right, both of them for
+        // the recovery rather than the stock's phone and camera.
+        for (icon, which) in [(Icon::Screenshot, LockShortcut::Screenshot), (Icon::Torch, LockShortcut::Torch)] {
+            let rect = self.lock_shortcut_rect(&t, which);
+            out.fill_circle(rect.centre().0, rect.centre().1, rect.w / 2.0, LOCK_SHORTCUT_INK);
+            icons::glyph(out, icon, rect.centre().0, rect.centre().1, t.m.dp(Self::LOCK_SHORTCUT_ICON_DP), LOCK_INK);
         }
-        // The bar the finger slides: a circle with an arrow at its left,
-        // and what sliding does beside it.
-        let bar_h = h * 0.062;
-        let bar_w = w * 0.80;
-        let (bar_x, bar_y) = ((w - bar_w) / 2.0, h - bar_h * 2.4);
-        out.fill_round_rect(bar_x, bar_y, bar_w, bar_h, bar_h / 2.0, t.pal.card);
-        // The knob follows the finger along the bar, from one end of it to
-        // the other.
-        let inset = bar_h * 0.55;
-        let travel = bar_w - inset * 2.0;
-        let (knob_cx, knob_cy) = (bar_x + inset + travel * self.lock_slide, bar_y + bar_h / 2.0);
-        out.fill_circle(knob_cx, knob_cy, bar_h * 0.40, t.pal.accent);
-        out.text_center(&text_face, "→", knob_cx, knob_cy, bar_h * 0.36, t.pal.card);
-        let hint = match lang {
-            crate::lang::Lang::Hans => "滑动解锁",
-            crate::lang::Lang::Hant => "滑動解鎖",
-            crate::lang::Lang::En => "Slide to unlock",
-        };
-        out.text_center(&text_face, hint, w / 2.0 + bar_h * 0.4, knob_cy, h * 0.019, t.pal.accent);
     }
 
     /// The charging screen, `level` of the way over the page drawn on `out`.

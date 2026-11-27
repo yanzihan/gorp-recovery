@@ -40,14 +40,24 @@ impl App {
         // finger lets it go unlocked.
         if self.locked {
             match ev {
-                Touch::Down(x, _) => {
-                    self.lock_from = Some(x);
-                    self.lock_slide = 0.0;
+                Touch::Down(x, y) => {
+                    let t = self.theme();
+                    // A finger on either of the shortcuts asks for it, and
+                    // asks for nothing else.
+                    self.lock_shortcut = [LockShortcut::Screenshot, LockShortcut::Torch]
+                        .into_iter()
+                        .find(|&which| self.lock_shortcut_rect(&t, which).contains(x, y));
+                    self.lock_from = Some(y);
+                    self.lock_slide = if self.lock_shortcut.is_some() { 0.0 } else { self.lock_slide };
                 }
-                Touch::Move(x, _) => {
-                    if let Some(from) = self.lock_from {
-                        let span = self.w as f32 * 0.55;
-                        let slide = ((x - from) / span).clamp(0.0, 1.0);
+                Touch::Move(_, y) => {
+                    if self.lock_shortcut.is_none()
+                        && let Some(from) = self.lock_from
+                    {
+                        // The panel slides up out of the way, as the stock's
+                        // does, and opens past most of the way.
+                        let span = self.h as f32 * 0.22;
+                        let slide = ((from - y) / span).clamp(0.0, 1.0);
                         if (slide - self.lock_slide).abs() > 0.001 {
                             self.lock_slide = slide;
                             self.dirty = true;
@@ -55,12 +65,24 @@ impl App {
                     }
                 }
                 Touch::Up => {
-                    // The bar unlocks only all the way across, and taps the
-                    // motor as it does; a tap that did not slide leaves the
-                    // lock screen where it stands.
+                    let shortcut = self.lock_shortcut.take();
+                    // Let go, the panel opens where it was slid far enough;
+                    // a tap that did not slide leaves the lock where it is.
                     let took = self.lock_slide >= 0.97;
-                    self.lock_from = None;
+                    let (from, slide) = (self.lock_from.take(), self.lock_slide);
                     self.lock_slide = 0.0;
+                    if let Some(which) = shortcut {
+                        return match which {
+                            LockShortcut::Screenshot => vec![Effect::Haptic, Effect::Screenshot { storage: false }],
+                            LockShortcut::Torch => {
+                                // The button's own state turns with it, so
+                                // the next press puts it out.
+                                self.state.torch = !self.state.torch;
+                                vec![Effect::Haptic, Effect::Torch(self.state.torch)]
+                            }
+                        };
+                    }
+                    let _ = (from, slide);
                     if took {
                         self.unlock_panel(now);
                         return vec![Effect::Haptic];

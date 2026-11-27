@@ -524,6 +524,20 @@ pub fn date(l: Lang, unix: i64, zone: usize) -> String {
     day(l, d.year().into(), d.month().into(), d.day().into())
 }
 
+/// The day as the lock screen tells it: `11月27日周五`, and in English
+/// `Friday, November 27`.
+pub fn lock_date(l: Lang, unix: i64, zone: usize) -> String {
+    let d = local(unix, zone);
+    let (month, day) = (d.month(), d.day());
+    let name = MONTHS[(month - 1) as usize];
+    let week = d.weekday().to_monday_zero_offset() as usize;
+    match l {
+        Lang::En => format!("{}, {name} {day}", ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][week]),
+        Lang::Hant => format!("{month}月{day}日{}", ["週一", "週二", "週三", "週四", "週五", "週六", "週日"][week]),
+        Lang::Hans => format!("{month}月{day}日{}", ["周一", "周二", "周三", "周四", "周五", "周六", "周日"][week]),
+    }
+}
+
 /// When a list entry last changed, as the stock file manager tells it
 /// against `now`, when the folder was read: the time for today, month and
 /// day for a file from this year, and the whole date for a folder from this
@@ -1241,6 +1255,16 @@ mod tests {
         );
     }
 
+
+
+    #[test]
+    fn the_lock_screen_names_the_day_and_the_weekday() {
+        // 2026-11-27, a Friday, in China.
+        let china = zone("Asia/Shanghai");
+        assert_eq!(lock_date(Lang::Hans, 1_795_765_920, china), "11月27日周五");
+        assert_eq!(lock_date(Lang::Hant, 1_795_765_920, china), "11月27日週五");
+        assert_eq!(lock_date(Lang::En, 1_795_765_920, china), "Friday, November 27");
+    }
 
     #[test]
     fn the_page_names_the_half_of_the_day_where_the_twelve_hour_clock_is_kept() {

@@ -377,14 +377,35 @@ mod tests {
         assert!(app.locked(), "the power key lights the panel behind the lock screen");
         tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 700);
         assert!(app.locked(), "a tap leaves the lock screen where it stands");
-        // The bar unlocks only slid all the way across, with a tap of the
+        // The panel unlocks only slid far enough up, with a tap of the
         // motor as it does.
-        app.touch(Touch::Down(40.0, H as f32 - 100.0), &f, 800);
-        app.touch(Touch::Move(40.0 + W as f32 * 0.6, H as f32 - 100.0), &f, 830);
-        assert_eq!(app.touch(Touch::Up, &f, 860), vec![Effect::Haptic], "the bar taps the motor as it unlocks");
+        app.touch(Touch::Down(W as f32 / 2.0, H as f32 * 0.5), &f, 800);
+        app.touch(Touch::Move(W as f32 / 2.0, H as f32 * 0.5 - H as f32 * 0.25), &f, 830);
+        assert_eq!(app.touch(Touch::Up, &f, 860), vec![Effect::Haptic], "the lock taps the motor as it unlocks");
         assert!(!app.locked());
         tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 1000);
         assert_eq!(app.screen(), Screen::Settings, "a tap on the lit panel does");
+    }
+
+
+    #[test]
+    fn the_locks_shortcuts_answer_without_opening_it() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        press(&mut app, Key::Power, 0);
+        press(&mut app, Key::Power, 500);
+        assert!(app.locked());
+        let t = app.theme();
+        let torch = app.lock_shortcut_rect(&t, LockShortcut::Torch).centre();
+        assert!(app.touch(Touch::Down(torch.0, torch.1), &f, 700).is_empty(), "a finger on the torch says nothing yet");
+        assert_eq!(app.touch(Touch::Up, &f, 720), vec![Effect::Haptic, Effect::Torch(true)], "it taps the motor and lights the torch");
+        assert!(app.locked(), "the lock stays");
+        assert!(app.touch(Touch::Down(torch.0, torch.1), &f, 800).is_empty());
+        assert_eq!(app.touch(Touch::Up, &f, 820), vec![Effect::Haptic, Effect::Torch(false)], "a second press puts it out");
+        let shot = app.lock_shortcut_rect(&t, LockShortcut::Screenshot).centre();
+        assert!(app.touch(Touch::Down(shot.0, shot.1), &f, 900).is_empty());
+        assert_eq!(app.touch(Touch::Up, &f, 920), vec![Effect::Haptic, Effect::Screenshot { storage: false }]);
+        assert!(app.locked(), "and the lock stays through that too");
     }
 
     #[test]

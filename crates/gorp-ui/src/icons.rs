@@ -91,10 +91,33 @@ pub enum Icon {
     /// A shield, as One UI 9's security and privacy draw it:
     /// `ic_device_protection_shield`, 18 dp.
     Security,
+    /// The torch as One UI 9's quick settings draw it: `ic_qs_flashlight`,
+    /// its own 24 dp box.
+    Torch,
+    /// A phone with two corner brackets on it, as One UI 9 draws a
+    /// screenshot: `ic_screenshot`, its own 24 dp box.
+    Screenshot,
 }
 
 /// The stock icons' box: every outline here is laid out in it.
 const BOX: f32 = 28.0;
+
+/// The torch, as the phone's own quick settings draw it: its bulb's button
+/// and the lamp's body, the body's lines cut out of it.
+const TORCH: &[Part] = &[
+    add(Shape::Fill("M12,14m-1.5,0a1.5,1.5 0,1 1,3 0a1.5,1.5 0,1 1,-3 0")),
+    add(Shape::Fill(
+        "M18,2H6v6l2,3v11h8V11l2,-3L18,2zM16,4l0,1H8V4H16zM14,10.4V20h-4v-9.61l-2,-3V7h8l0,0.39L14,10.4z",
+    )),
+];
+
+/// The screenshot, as the phone draws it: a phone's body with a bracket in
+/// two of its corners.
+const SCREENSHOT: &[Part] = &[
+    add(Shape::Fill("M17,1.01L7,1C5.9,1 5,1.9 5,3v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3C19,1.9 18.1,1.01 17,1.01zM17,21H7l0,-1h10V21zM17,18H7V6h10V18zM17,4H7V3h10V4z")),
+    add(Shape::Fill("M9.5,8.5l2.5,0l0,-1.5l-2.5,0l-1.5,0l0,1.5l0,2.5l1.5,0z")),
+    add(Shape::Fill("M12,17l2.5,0l1.5,0l0,-1.5l0,-2.5l-1.5,0l0,2.5l-2.5,0z")),
+];
 
 /// How much of the circle's box the glyph fills: One UI 9's settings
 /// glyphs stand a little over half of their circle across.
@@ -462,6 +485,8 @@ fn outline(icon: Icon) -> (&'static [Part], f32, f32) {
         Icon::Google => (GOOGLE, 18.0, 1.0),
         Icon::AboutPhone => (ABOUT_PHONE, 20.0, 1.0),
         Icon::Security => (SECURITY, 18.0, 1.0),
+        Icon::Torch => (TORCH, 24.0, 1.0),
+        Icon::Screenshot => (SCREENSHOT, 24.0, 1.0),
     }
 }
 

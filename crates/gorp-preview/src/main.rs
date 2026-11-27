@@ -183,6 +183,31 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
+        // The lock screen itself, drawn over nothing: the picture the
+        // settings chose, the bar, the day, the time and the shortcuts.
+        Some("--lock") => {
+            gorp_ui::wallpaper::open(root.join("resources/wallpapers"));
+            for (code, name) in [("p3q", "p3q"), ("b4q", "b4q")] {
+                let cfg = DeviceConfig::load(root.join(format!("devices/{code}.toml")))?;
+                let (w, h) = (cfg.display.width, cfg.display.height);
+                let ppd = cfg.display.density as f32 / 160.0;
+                let mut info = p3q(&cfg);
+                info.panel = Some((w, h));
+                if code == "b4q" {
+                    info.codename = "b4q".into();
+                }
+                let mut app = App::new(Screen::Home, w, h, ppd);
+                app.state.lang = lang;
+                app.state.wallpaper = 0;
+                app.state.lock_date = gorp_ui::fmt::lock_date(lang, 1_795_765_920, 0);
+                let mut c = Canvas::new(w, h);
+                app.draw_lock(&mut c, &fonts, &info, "08:21");
+                let path = out.join(format!("lock-{name}.png"));
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         // The lock screen's pictures: the page that shows the one worn and
         // the five to choose from, drawn for both phones.
         Some("--wallpapers") => {
@@ -285,6 +310,7 @@ fn main() -> Result<()> {
                     };
                     let mut row = Canvas::filled(w, strip, t.pal.bg);
                     let bar = Bar {
+                        carrier: None,
                         clock: "12:34",
                         battery: Some((100, Some(Bolt::Charging))),
                         wlan: Some(mark),
@@ -320,7 +346,7 @@ fn main() -> Result<()> {
                 let mut c = Canvas::filled(w, strip * states.len() as u32, t.pal.bg);
                 for (k, (level, bolt)) in states.iter().enumerate() {
                     let mut row = Canvas::filled(w, strip, t.pal.bg);
-                    let bar = Bar { clock: "12:34", battery: Some((level.parse()?, *bolt)), wlan: None, data: None, temp: None };
+                    let bar = Bar { clock: "12:34", carrier: None, battery: Some((level.parse()?, *bolt)), wlan: None, data: None, temp: None };
                     widgets::status_bar(&mut row, &t, &fonts, &bar, t.pal.status);
                     c.lay(&row, 0, (k as u32 * strip) as i32, 1.0);
                 }
@@ -1390,7 +1416,7 @@ fn battery_states(f: &Fonts, t: &Theme) -> Canvas {
     for (k, &battery) in states.iter().enumerate() {
         let mut bar = Canvas::new(t.m.w, row);
         bar.clear(t.pal.bg);
-        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, battery: Some(battery), wlan: None, data: None, temp: None }, t.pal.status);
+        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, carrier: None, battery: Some(battery), wlan: None, data: None, temp: None }, t.pal.status);
         sheet.put(&bar, (row as usize * k) as i32);
     }
     sheet

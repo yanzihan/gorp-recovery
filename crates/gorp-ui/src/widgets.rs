@@ -203,6 +203,9 @@ pub(crate) fn wrap(c: &Canvas, face: &Face, text: &str, px: f32, max_w: f32) -> 
 /// past it.
 pub struct Bar<'a> {
     pub clock: &'a str,
+    /// The network's name where the bar names it rather than the clock: the
+    /// lock screen stands on the phone's own carrier.
+    pub carrier: Option<&'a str>,
     pub battery: Option<(u8, Option<Bolt>)>,
     /// The network joined, while it has an address.
     pub wlan: Option<WlanMark>,
@@ -239,6 +242,9 @@ pub struct WlanMark {
 /// Below this level the battery fills red while the cable is out.
 pub const LOW_BATTERY: u8 = 20;
 
+/// The size the bar's carrier name is set in, as the stock bar sets it.
+const CARRIER_PX_DP: f32 = 13.5;
+
 /// Clock on the left; on the right the battery as the stock status bar draws
 /// it, and before it the network joined and how fast data goes over it, the
 /// data partition's lock, and the battery's temperature in figures over
@@ -248,7 +254,17 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     let m = &t.m;
     let cy = m.status_cy;
     // Digits carry no descender, so centre on half their height (≈0.72 em).
-    c.text(&f.status, bar.clock, m.status_x, cy + m.status_px * 0.36, m.status_px, ink, None);
+    match bar.carrier {
+        Some(name) => {
+            // The network's name stands where the clock does, at the size
+            // the stock bar names its carrier.
+            let px = m.dp(CARRIER_PX_DP);
+            c.text(&f.label, name, m.status_x, cy + px * 0.36, px, ink, None);
+        }
+        None => {
+            c.text(&f.status, bar.clock, m.status_x, cy + m.status_px * 0.36, m.status_px, ink, None);
+        }
+    }
     let mut right = m.w as f32 - m.status_right;
     if let Some((level, bolt_kind)) = bar.battery {
         let (art, ox, oy, bw) = battery(t, f, level, bolt_kind, right, cy - m.dp(BATTERY_LIFT_DP));

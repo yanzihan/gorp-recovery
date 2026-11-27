@@ -380,6 +380,16 @@ pub enum Key {
     Back,
 }
 
+/// The lock screen's two shortcuts, either of them a finger's worth
+/// without taking the lock away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockShortcut {
+    /// Save what the panel shows, as the power menu does.
+    Screenshot,
+    /// Light the phone's torch, or put it out.
+    Torch,
+}
+
 /// Where a screenshot went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shot {
@@ -401,6 +411,8 @@ pub enum Effect {
     SyncTime,
     /// Set the clock by hand to this Unix second.
     SetClock(i64),
+    /// Light the phone's torch, or put it out.
+    Torch(bool),
     /// The motor's two quick ticks as the power key turns the screen off,
     /// as strong as the phone's own system plays them whatever the
     /// vibration settings say.
@@ -1064,6 +1076,8 @@ pub struct App {
     /// to 1, and where the finger came down to slide it.
     lock_slide: f32,
     lock_from: Option<f32>,
+    /// The lock screen's shortcut a finger went down on, until it lifts.
+    lock_shortcut: Option<LockShortcut>,
     /// What the panel showed, frosted, kept while the lock screen stands.
     glass: Option<Canvas>,
     /// The page the panel showed last, one pixel in [`LOCK_STEP`] of each
@@ -1246,6 +1260,7 @@ impl App {
             today: String::new(),
             lock_slide: 0.0,
             lock_from: None,
+            lock_shortcut: None,
             glass: None,
             behind: None,
             frosted: None,
