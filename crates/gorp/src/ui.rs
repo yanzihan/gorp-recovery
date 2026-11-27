@@ -1062,8 +1062,6 @@ struct Pages<'a> {
     surface: KmsSurface,
     /// The frame last drawn.
     screen: Canvas,
-    /// The lock screen's picture was told of once already this time it stood.
-    lock_logged: bool,
     inputs: Inputs,
     started: Instant,
     /// Whether the wait for a touch panel to come up is over.
@@ -1204,6 +1202,12 @@ impl<'a> Pages<'a> {
             surface.settle()?;
         }
         eprintln!("display {}", surface.describe());
+        // The pages' own scheduling, where the phone's kernel keeps a knob
+        // for it: the recovery has no system around it to tune the drawing.
+        for w in &cfg.touch.tune {
+            fs::write(&w.path, &w.value).with_context(|| format!("write {} to {}", w.value, w.path))?;
+            gorp_sys::kmsg(&format!("wrote {} to {} for the pages' scheduling", w.value, w.path))?;
+        }
         let inputs = Inputs::open(w, h, cfg.touch.writes.clone())?;
         let started = Instant::now();
         let control = Control::open()?;
@@ -1294,7 +1298,6 @@ impl<'a> Pages<'a> {
             fonts,
             surface,
             screen,
-            lock_logged: false,
             inputs,
             started,
             touch_known: false,

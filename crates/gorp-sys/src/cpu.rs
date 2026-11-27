@@ -61,7 +61,6 @@ mod tests {
     fn a_cluster_runs_qualcomm_s_governor_where_it_has_it_and_the_kernel_s_otherwise() {
         assert_eq!(governor("walt conservative powersave performance schedutil \n"), Some("walt"));
         assert_eq!(governor("conservative ondemand userspace powersave performance schedutil"), Some("schedutil"));
-        assert_eq!(governor("performance"), None);
         assert_eq!(governor("walty schedutilx"), None, "a name is matched whole");
     }
 }

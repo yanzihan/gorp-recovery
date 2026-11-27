@@ -22,12 +22,25 @@ while :; do
 done
 OUT="$C/target/$BASE$TAG"
 
+# 锁屏壁纸五张随包走;关于手机的机型图 resources/devices/y2q.png 有就带上
+PACK=()
+for w in "$C/resources/wallpapers/"*.JPG; do
+  PACK+=(--add-file "$w=gorp/wallpapers/$(basename "$w")")
+done
+if [ -f "$C/resources/devices/y2q.png" ]; then
+  PACK+=(--add-file "$C/resources/devices/y2q.png=gorp/device.png")
+fi
+
+# work/y2q/recovery.img 是 y2q 的基底：Fox 基底的 ramdisk/dtbo/dtb + YanJiaMian
+# 定制内核(4.19.325-YanJiaMian+，取自 ArtisanROM 的 y2q 预编译 boot.img，gzip
+# 22.3MB)。和 p3q/b4q 的基底一样，它随 base-images release 下发，不进 git
+# (仓库里只有脚本；内核源码见 README 的 GPL 说明)。
 $C/target/release/gorp-pack recovery --stock $C/work/y2q/recovery.img \
   --binary $C/target/aarch64-linux-android/release/gorp \
   --config $C/devices/y2q.toml --font $C/resources/fonts/InterVF.ttf --font-cjk $C/resources/fonts/NotoSansSCVF.ttf \
   --font-license $C/resources/fonts/Inter-OFL.txt --font-cjk-license $C/resources/fonts/NotoSansSC-OFL.txt \
   --mono $C/resources/fonts/KirkMono-Regular.ttf --mono-license $C/resources/fonts/KirkMono-OFL.txt \
-  --third-party --no-mtp --partition-size "$PART" --out $C/work/y2q/base.img | tail -1
+  --third-party --no-mtp --partition-size "$PART" "${PACK[@]}" --out $C/work/y2q/base.img | tail -1
 
 # 去掉打包器按基底大小写的 footer,取它自己记录的镜像长度
 python3 - "$C/work/y2q/base.img" "$C/work/y2q/raw.img" <<'PY'

@@ -376,6 +376,13 @@ pub struct Touch {
     /// step of starting the controller.
     #[serde(default)]
     pub writes: Vec<Write>,
+    /// What is written as the pages start, each value to its file: how the
+    /// phone's own system tunes the scheduler for the pages it runs. On a
+    /// phone whose kernel keeps EAS's schedtune, `100` in
+    /// `/dev/stune/schedtune.boost` lifts the recovery's drawing above the
+    /// idle governors, the way the system lifts its own top app.
+    #[serde(default)]
+    pub tune: Vec<Write>,
 }
 
 /// Partitions as the phone itself mounts them.
@@ -742,7 +749,7 @@ mod tests {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/y2q.toml")).unwrap();
         assert_eq!(cfg.device.codename, "y2q");
         assert_eq!(cfg.device.recovery_size, Some(82_694_144), "the Fox base is smaller than the recovery partition");
-        assert_eq!(cfg.display.density, 375);
+        assert_eq!(cfg.display.density, 450, "the S20+'s own ro.sf.lcd_density");
         assert_eq!(cfg.display.diagonal, Some(6.7));
         assert_eq!(cfg.display.brightness, Some(0.5));
         let wlan = cfg.wlan.expect("the S20+'s WLAN is described");

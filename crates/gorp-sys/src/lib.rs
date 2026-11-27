@@ -435,7 +435,9 @@ mod tests {
             ("system", "reboot,"),
             ("recovery", "reboot,recovery"),
             ("fastboot", "reboot,fastboot"),
-            ("bootloader", "reboot,bootloader"),
+            // Samsung's bootloader asks for download mode this way; the
+            // plain word boots the system.
+            ("bootloader", "reboot,download"),
             ("edl", "reboot,edl"),
             ("off", "shutdown,"),
         ] {
