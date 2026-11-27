@@ -490,10 +490,13 @@ pub fn about(cx: &Ctx) -> Frame {
         t,
         f,
         y + m.card_gap,
-        &[Row::new(l.pick(PARAMS)), Row::new(l.pick(LICENSE)), Row::new(l.pick(BATTERY_INFO))],
+        &[Row::new(l.pick(PARAMS)), Row::new(l.pick(LICENSE)), Row::new(l.pick(LOGS)), Row::new(l.pick(BATTERY_INFO))],
         &tone,
     );
-    out.extend(hits(&pages.rows, &[Action::Open(Screen::Specs), Action::Open(Screen::License), Action::Open(Screen::Battery)]));
+    out.extend(hits(
+        &pages.rows,
+        &[Action::Open(Screen::Specs), Action::Open(Screen::License), Action::Open(Screen::Logs), Action::Open(Screen::Battery)],
+    ));
     Frame::new(t, fit(c, t, pages.bottom), out, l.pick(ABOUT), top)
 }
 
