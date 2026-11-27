@@ -29,7 +29,7 @@ pub fn picture() -> Option<&'static Canvas> {
 
 fn read(path: &Path) -> anyhow::Result<Option<Canvas>> {
     let Ok(data) = std::fs::read(path) else { return Ok(None) };
-    let mut decoder = png::Decoder::new(data.as_slice());
+    let decoder = png::Decoder::new(data.as_slice());
     let mut reader = decoder.read_info()?;
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf)?;

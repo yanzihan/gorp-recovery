@@ -472,13 +472,6 @@ pub fn mount(cx: &Ctx) -> Frame {
     Frame::new(t, fit(c, t, bottom), out, l.pick(["挂载", "掛載", "Mount"]), top)
 }
 
-/// Who made the recovery, as the About page names them under its version.
-const AUTHOR: &str = "© 2026 Kirk Lin";
-
-/// About this device, modelled on the stock「我的设备」: the wordmark, the
-/// version and its author over a moving colour field, and the summary,
-/// hardware and link cards scrolling over it. Only the cards are drawn
-/// here; the canvas is clear wherever the field shows.
 pub fn about(cx: &Ctx) -> Frame {
     let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
     let m = &t.m;
@@ -624,16 +617,7 @@ fn about_device(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, i: &DeviceInfo, 
 const GORP_INFO: Text = ["GORP信息", "GORP資訊", "GORP info"];
 const BUILT_ON: Text = ["更新日期", "更新日期", "Built on"];
 
-/// The recovery's name and its version, centred on the page.
-fn about_name(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32) -> f32 {
-    let m = &t.m;
-    let cx = m.w as f32 / 2.0;
-    // A whole-pixel em, as the typeface is drawn wrong at some fractional
-    // ones, where a letter can come out cut.
-    c.text_center(&f.display, "GORP", cx, top + m.dp(22.0), m.dp(37.8).round(), t.pal.text);
-    c.text_center(&f.label, &format!("v{VERSION}"), cx, top + m.dp(62.0), m.dp(14.0), t.pal.subtitle);
-    top + m.dp(78.0)
-}
+
 
 const PRODUCT: Text = ["设备名称", "裝置名稱", "Device name"];
 const MODEL_NAME: Text = ["型号名称", "型號名稱", "Model name"];
@@ -647,10 +631,8 @@ const SCREEN_SIZE: Text = ["屏幕尺寸", "螢幕尺寸", "Screen size"];
 const RESOLUTION: Text = ["分辨率", "解析度", "Resolution"];
 const OS_VERSION: Text = ["OS 版本", "OS 版本", "OS version"];
 const GORP_VERSION: Text = ["GORP 版本", "GORP 版本", "GORP version"];
-const GORP_AUTHOR: Text = ["GORP 作者", "GORP 作者", "GORP author"];
 const MAINTAINER: Text = ["GORP 维护者", "GORP 維護者", "GORP maintainer"];
 const ANDROID_VERSION: Text = ["Android 版本", "Android 版本", "Android version"];
-const FIRMWARE: Text = ["固件版本", "韌體版本", "Firmware version"];
 const DATA_PART: Text = ["data 分区", "data 分割區", "data partition"];
 
 /// The phone's processor by its marketing name in `l`, from the phone's
@@ -660,62 +642,6 @@ fn soc(l: Lang, i: &DeviceInfo) -> Option<&str> {
 }
 
 /// The About page's cards on `c`: what touching them does, where the
-/// first starts, and where the last ends.
-fn about_cards(cx: &Ctx, c: &mut Canvas) -> (Vec<Hit>, f32, f32) {
-    let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
-    let m = &t.m;
-    let tone = Tone::hero(t);
-    let mut out = Vec::new();
-
-    let storage = fmt::storage_used(&i.storage).unwrap_or_else(|| fmt::capacity(i.storage.total));
-    let mut facts = vec![
-        Fact { title: l.pick(MODEL), value: i.model.clone() },
-        Fact { title: l.pick(["存储空间", "儲存空間", "Storage"]), value: storage },
-    ];
-    if let Some(v) = &i.os_version {
-        facts.push(Fact { title: l.pick(OS_VERSION), value: v.clone() });
-    }
-    if let Some(r) = &i.android {
-        facts.push(Fact { title: l.pick(ANDROID_VERSION), value: r.clone() });
-    }
-    if let Some(v) = &i.firmware {
-        facts.push(Fact { title: l.pick(FIRMWARE), value: v.clone() });
-    }
-    let summary = widgets::facts(c, t, f, m.dp(490.7), &facts, &tone);
-    out.push(Hit { rect: summary.rows[1], action: Action::Open(Screen::Specs) });
-
-    // The recovery itself, its maker, and this port's maintainer, in the
-    // card between the phone's own facts and its machine's.
-    let credit = widgets::facts(
-        c,
-        t,
-        f,
-        summary.bottom + m.card_gap,
-        &[
-            Fact { title: l.pick(GORP_VERSION), value: VERSION.to_string() },
-            Fact { title: l.pick(GORP_AUTHOR), value: AUTHOR.to_string() },
-            Fact { title: l.pick(MAINTAINER), value: "YanJiaMian".to_string() },
-        ],
-        &tone,
-    );
-
-    let processor = soc(l, i).map_or_else(|| fmt::cpu(l, &i.cpu), str::to_string);
-    let mut specs = vec![(l.pick(PROCESSOR), processor), (l.pick(RAM), fmt::ram(i.ram_kib))];
-    if let Some(design) = i.battery.as_ref().and_then(|b| b.design) {
-        specs.push((l.pick(BATTERY_CAPACITY), fmt::mah(design)));
-    }
-    if let Some(d) = i.screen {
-        specs.push((l.pick(SCREEN_SIZE), fmt::inches(d)));
-    }
-    if let Some(p) = i.panel {
-        specs.push((l.pick(RESOLUTION), fmt::panel(p)));
-    }
-    let y = widgets::spec_card(c, t, f, credit.bottom + m.card_gap, &fmt::model_lines(&i.model), &specs, &tone);
-    let links = widgets::list_toned(c, t, f, y + m.card_gap, &[Row::new(l.pick(SPECS)), Row::new(l.pick(LOGS))], &tone);
-    out.extend(hits(&links.rows, &[Action::Open(Screen::Specs), Action::Open(Screen::Logs)]));
-    (out, summary.rows[0].y, links.bottom)
-}
-
 /// Every reading the recovery has, modelled on the stock「全部参数与信息」.
 pub fn specs(cx: &Ctx) -> Frame {
     let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
