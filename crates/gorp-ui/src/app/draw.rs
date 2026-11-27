@@ -37,7 +37,7 @@ impl App {
             LockShortcut::Torch => Self::LOCK_SHORTCUT_RIGHT,
         };
         let r = t.m.dp(Self::LOCK_SHORTCUT_DP);
-        Rect::new(w * across - r / 2.0, h * Self::LOCK_SHORTCUT_CY - h * self.lock_slide - r / 2.0, r, r)
+        Rect::new(w * across - r / 2.0, h * Self::LOCK_SHORTCUT_CY - r / 2.0, r, r)
     }
 
     /// What the status bar shows, its clock reading `clock`: the battery,
@@ -229,30 +229,35 @@ impl App {
         // The picture the lock screen wears fills the panel, as the stock's
         // wallpaper does.
         crate::wallpaper::draw(self.state.wallpaper as usize, out, Rect::new(0.0, 0.0, w, h), 0.0);
-        // As far as the settings' slider says, a black veil over it, so the
-        // words on a bright picture still read.
-        if self.state.lock_dim > 0.0 {
-            let veil = Rgba::rgb(0, 0, 0).with_alpha((self.state.lock_dim.clamp(0.0, 1.0) * 200.0).round() as u8);
-            out.shade_rows(0, out.h, |_, _| veil);
-        }
+        // A finger dragging the lock screen spreads what stands on it from
+        // the panel's middle, as the stock's does, while it fades: the
+        // picture stays where it is.
+        let slide = self.lock_slide.clamp(0.0, 1.0);
+        let grow = 1.0 + slide * 0.22;
+        let ink = LOCK_INK.with_alpha(((1.0 - slide) * 255.0).round() as u8);
+        let about = |x: f32, y: f32| (w / 2.0 + (x - w / 2.0) * grow, h / 2.0 + (y - h / 2.0) * grow);
         // The bar over it: GORP's name on the left, its marks on the right.
         let mut bar = self.bar(clock, info);
         bar.carrier = Some(lang.pick(["GORP恢复模式", "GORP恢復模式", "GORP Recovery"]));
-        widgets::status_bar(out, &t, f, &bar, LOCK_INK);
+        widgets::status_bar(out, &t, f, &bar, ink);
         // The day and the time, the stock's own sizes at the stock's own
         // heights, and what sliding does under them.
-        let lift = h * self.lock_slide;
-        let (date_cy, clock_cy) = (h * Self::LOCK_DATE_CY - lift, h * Self::LOCK_CLOCK_CY - lift);
-        out.text_center(&f.page, &self.state.lock_date, w / 2.0, date_cy, t.m.dp(Self::LOCK_DATE_PX_DP), LOCK_INK);
-        out.text_center(&f.page, clock, w / 2.0, clock_cy, t.m.dp(Self::LOCK_CLOCK_PX_DP), LOCK_INK);
-        out.text_center(&f.label, lang.pick(["滑动来打开", "滑動來開啟", "Swipe to open"]), w / 2.0, h * Self::LOCK_SWIPE_CY - lift, t.m.dp(Self::LOCK_SWIPE_PX_DP), LOCK_INK.with_alpha(230));
-        // The two shortcuts, as frosted circles either side of the foot: a
-        // screenshot on the left, the torch on the right, both of them for
-        // the recovery rather than the stock's phone and camera.
+        let dp = move |v: f32| t.m.dp(v) * grow;
+        let (date_x, date_y) = about(w / 2.0, h * Self::LOCK_DATE_CY);
+        out.text_center(&f.page, &self.state.lock_date, date_x, date_y, dp(Self::LOCK_DATE_PX_DP), ink);
+        let (clock_x, clock_y) = about(w / 2.0, h * Self::LOCK_CLOCK_CY);
+        out.text_center(&f.page, clock, clock_x, clock_y, dp(Self::LOCK_CLOCK_PX_DP), ink);
+        let (swipe_x, swipe_y) = about(w / 2.0, h * Self::LOCK_SWIPE_CY);
+        let swipe = lang.pick(["滑动来打开", "滑動來開啟", "Swipe to open"]);
+        out.text_center(&f.label, swipe, swipe_x, swipe_y, dp(Self::LOCK_SWIPE_PX_DP), ink);
+        // The two shortcuts, as frosted circles either side of the foot,
+        // spreading with the rest: the page that reboots the phone on the
+        // left, the torch on the right.
         for (icon, which) in [(Icon::Power, LockShortcut::Reboot), (Icon::Torch, LockShortcut::Torch)] {
             let rect = self.lock_shortcut_rect(&t, which);
-            out.fill_circle(rect.centre().0, rect.centre().1, rect.w / 2.0, LOCK_SHORTCUT_INK);
-            icons::glyph(out, icon, rect.centre().0, rect.centre().1, t.m.dp(Self::LOCK_SHORTCUT_ICON_DP), LOCK_INK);
+            let (cx, cy) = about(rect.centre().0, rect.centre().1);
+            out.fill_circle(cx, cy, rect.w / 2.0 * grow, LOCK_SHORTCUT_INK.with_alpha(((1.0 - slide) * 96.0).round() as u8));
+            icons::glyph(out, icon, cx, cy, t.m.dp(Self::LOCK_SHORTCUT_ICON_DP) * grow, ink);
         }
     }
 

@@ -814,33 +814,38 @@ fn set_clock(unix: i64) -> Result<()> {
     Ok(())
 }
 
-/// The switch that gives the torch its power and the torch itself, the
-/// first of each that is there: the LEDs Samsung's phones name it in, and
-/// the older SEC one.
+/// Where the torch is lit, the first that is there: Samsung's own SEC torch
+/// LED, which is the node the p3q's recovery sets its flashlight to and
+/// needs nothing switched on; then the camera flash's LED, which wants its
+/// switch turned on first, as the phone's own camera does; then the older
+/// flashlight class.
 const TORCHES: [(&str, &str); 3] = [
-    ("/sys/class/leds/led:switch_0/brightness", "/sys/class/leds/led:torch_0/brightness"),
-    ("/sys/class/leds/led:switch_1/brightness", "/sys/class/leds/led:torch_1/brightness"),
-    ("", "/sys/class/leds/torch-sec1/brightness"),
+    ("", "/sys/class/leds/torch-sec1"),
+    ("/sys/class/leds/led:switch_0", "/sys/class/leds/led:torch_0"),
+    ("", "/sys/class/leds/flashlight"),
 ];
 
-/// Light the torch, at half its strength, or put it out: the switch is
-/// turned on first and off last, as the phone's own camera does.
+/// Light the torch at its full brightness, as the recovery's own flashlight
+/// does, or put it out.
 fn torch(on: bool) -> Result<()> {
-    let (switch, torch) = TORCHES.iter().find(|(_, led)| Path::new(led).exists()).context("the phone names no torch")?;
-    let write = |path: &str, value: &str| -> Result<()> {
-        if !path.is_empty() {
-            std::fs::write(path, value).with_context(|| format!("write {value} to {path}"))?;
-        }
-        Ok(())
-    };
+    let (switch, led) = TORCHES.iter().find(|(_, led)| Path::new(led).exists()).context("the phone names no torch")?;
+    // The brightest the node takes, as the recovery sets it: its own
+    // max_brightness where it says one, or the plain 1 of the oldest.
+    let top = std::fs::read_to_string(format!("{led}/max_brightness")).map(|s| s.trim().to_string()).unwrap_or_else(|_| "1".into());
+    let brightness = format!("{led}/brightness");
+    let write = |path: &str, value: &str| -> Result<()> { std::fs::write(path, value).with_context(|| format!("write {value} to {path}")) };
     if on {
-        write(switch, "255")?;
-        write(torch, "255")?;
+        if !switch.is_empty() {
+            write(&format!("{switch}/brightness"), &top)?;
+        }
+        write(&brightness, &top)?;
     } else {
-        write(torch, "0")?;
-        write(switch, "0")?;
+        write(&brightness, "0")?;
+        if !switch.is_empty() {
+            write(&format!("{switch}/brightness"), "0")?;
+        }
     }
-    gorp_sys::kmsg(&format!("the torch is {}", if on { "on" } else { "off" }))?;
+    gorp_sys::kmsg(&format!("the torch is {} at {top}", if on { "on" } else { "off" }))?;
     Ok(())
 }
 

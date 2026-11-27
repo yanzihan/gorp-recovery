@@ -69,7 +69,12 @@ impl Picture {
                 let (fx, fy) = ((x as f32 + 0.5).min(w as f32 - 0.5), (y as f32 + 0.5).min(h as f32 - 0.5));
                 let corner = |v: f32, lo: f32, hi: f32| (lo + radius - v).max(v - (hi - radius)).max(0.0);
                 let (dx, dy) = (corner(fx, x0, x1), corner(fy, y0, y1));
-                let out = (0.5 - ((dx * dx + dy * dy).sqrt() - radius)).clamp(0.0, 1.0);
+                // Wholly there inside, and eased off across the corners; a
+                // picture asked for square is wholly there everywhere.
+                let out = match radius > 0.0 {
+                    true => (0.5 + radius - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0),
+                    false => 1.0,
+                };
                 layer.blend(x as i32, y as i32, crate::color::Rgba::rgb(rgb[0], rgb[1], rgb[2]), out);
             }
         }
@@ -123,5 +128,28 @@ pub fn draw(index: usize, c: &mut Canvas, rect: Rect, radius: f32) {
     }
     if let Some((_, _, _, layer)) = &store.layers[slot] {
         c.lay(layer, rect.x.round() as i32, rect.y.round() as i32, 1.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture laid over a page leaves none of the page showing: its own
+    /// colours stand whole, and every pixel is still opaque.
+    #[test]
+    fn a_picture_asked_for_square_covers_the_page_beneath_it() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/wallpapers");
+        open(folder);
+        let paper = crate::color::Rgba::rgb(1, 2, 3);
+        let mut c = Canvas::filled(8, 8, paper);
+        draw(0, &mut c, Rect::new(0.0, 0.0, 8.0, 8.0), 0.0);
+        for y in 0..8 {
+            for x in 0..8 {
+                let p = c.pixel(x, y);
+                assert_eq!(p.a, 255, "the picture is opaque at {x},{y}");
+                assert_ne!((p.r, p.g, p.b), (paper.r, paper.g, paper.b), "and none of the page shows through at {x},{y}");
+            }
+        }
     }
 }

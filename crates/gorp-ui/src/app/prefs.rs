@@ -9,8 +9,6 @@ pub enum Slider {
     Brightness,
     /// How strongly the motor taps.
     Vibration,
-    /// How far the lock screen darkens its picture.
-    LockDim,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +63,6 @@ impl App {
         match which {
             Slider::Brightness => self.state.brightness,
             Slider::Vibration => self.state.vibration,
-            Slider::LockDim => self.state.lock_dim,
         }
     }
 
@@ -75,7 +72,6 @@ impl App {
         let value = match which {
             Slider::Brightness => &mut self.state.brightness,
             Slider::Vibration => &mut self.state.vibration,
-            Slider::LockDim => &mut self.state.lock_dim,
         };
         *value = level.clamp(if which == Slider::Brightness { MIN_BRIGHTNESS } else { 0.0 }, 1.0);
         let value = *value;

@@ -200,7 +200,8 @@ fn main() -> Result<()> {
                 app.state.lang = lang;
                 app.state.wallpaper = 0;
                 app.state.lock_date = gorp_ui::fmt::lock_date(lang, 1_795_765_920, 0);
-                let mut c = Canvas::new(w, h);
+                // A panel's canvas is opaque; the picture is laid over it.
+                let mut c = Canvas::filled(w, h, gorp_ui::Rgba::rgb(0, 0, 0));
                 app.draw_lock(&mut c, &fonts, &info, "08:21");
                 let path = out.join(format!("lock-{name}.png"));
                 write_png(&path, &c)?;

@@ -53,9 +53,6 @@ pub struct Settings {
     /// The lock screen's picture, counted from nothing, as the package
     /// carries them.
     pub wallpaper: u8,
-    /// How far the lock screen darkens its picture, from 0 for none to 1
-    /// for the most.
-    pub lock_dim: f32,
     pub vibrate: bool,
     /// The vibration slider's place, from 0 at its left end to 1.
     pub vibration: f32,
@@ -199,7 +196,6 @@ impl Settings {
             hour24: state.hour24,
             auto_time: state.auto_time,
             wallpaper: state.wallpaper,
-            lock_dim: state.lock_dim,
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
@@ -266,9 +262,6 @@ impl Settings {
         state.auto_time = self.auto_time;
         if (self.wallpaper as usize) < crate::wallpaper::COUNT {
             state.wallpaper = self.wallpaper;
-        }
-        if (0.0..=1.0).contains(&self.lock_dim) {
-            state.lock_dim = self.lock_dim;
         }
         state.vibrate = self.vibrate;
         if (0.0..=1.0).contains(&self.vibration) {

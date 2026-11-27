@@ -38,9 +38,6 @@ pub struct State {
     /// The lock screen's picture, counted from nothing, as the package
     /// carries them.
     pub wallpaper: u8,
-    /// How far the lock screen darkens its picture, from 0 for none to 1
-    /// for the most.
-    pub lock_dim: f32,
     /// The torch is lit.
     pub torch: bool,
     /// The time of day as the clock shows it now, put in by the shell
@@ -199,7 +196,6 @@ impl Default for State {
             hour24: true,
             auto_time: true,
             wallpaper: 0,
-            lock_dim: 0.0,
             torch: false,
             now: String::new(),
             date: String::new(),

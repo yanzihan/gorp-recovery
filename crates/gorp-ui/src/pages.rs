@@ -2983,20 +2983,7 @@ pub fn wallpaper(cx: &Ctx) -> Frame {
     let y = rect.y + rect.h + m.card_gap;
     let list = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["更换壁纸", "更換桌布", "Change wallpaper"]))]);
     out.extend(hits(&list.rows, &[Action::Open(Screen::WallpaperPick)]));
-    // How far the lock screen darkens the picture, for the words on it to
-    // read over a bright one.
-    let slider = widgets::slider_card(
-        &mut c,
-        t,
-        f,
-        list.bottom + m.card_gap,
-        widgets::Caption::Sun,
-        l.pick(["锁屏透明度", "鎖屏透明度", "Lock screen opacity"]),
-        s.lock_dim,
-        None,
-    );
-    out.push(Hit { rect: slider.track, action: Action::Slider(crate::app::Slider::LockDim) });
-    Frame::new(t, fit(c, t, slider.bottom), out, l.pick(["锁屏壁纸", "鎖屏桌布", "Lock screen wallpaper"]), top)
+    Frame::new(t, fit(c, t, list.bottom), out, l.pick(["锁屏壁纸", "鎖屏桌布", "Lock screen wallpaper"]), top)
 }
 
 /// The five pictures the package carries, the one worn ringed in the blue
