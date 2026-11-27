@@ -190,6 +190,15 @@ jobs:
           while IFS= read -r -d '' file; do
             args+=(--add-file "$file=${file#extras/}")
           done < <(find extras -type f -print0)
+          # The phone's own picture, which About phone shows, and the lock
+          # screen's five wallpapers: both live in the ramdisk the image
+          # carries, the same places the local build puts them.
+          if [ -f "resources/devices/$DEVICE.png" ]; then
+            args+=(--add-file "resources/devices/$DEVICE.png=gorp/device.png")
+          fi
+          for w in resources/wallpapers/*.JPG; do
+            args+=(--add-file "$w=gorp/wallpapers/$(basename "$w")")
+          done
           mkdir out
           tools/gorp-pack recovery --stock stock/recovery.img --binary tools/gorp \
             --config "devices/$DEVICE.toml" \
