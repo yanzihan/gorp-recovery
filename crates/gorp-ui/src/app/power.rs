@@ -130,10 +130,11 @@ impl App {
     /// now, then the panel goes off. A finger on the glass lets go of what
     /// it held, and the page stops where it is.
     pub(super) fn sleep(&mut self, now: u64) {
+        // What the panel showed goes dark as it was: a lock screen fading
+        // out stays the lock screen, and never a flash of the page under it.
         self.darkening = self.panel(now);
         self.curtain.set(false, now);
         self.display_on = false;
-        self.locked = false;
         self.bright = full_brightness();
         match std::mem::replace(&mut self.drag, Drag::Idle) {
             Drag::Confirm { .. } => {
@@ -396,6 +397,7 @@ mod tests {
         app.touch(Touch::Down(x, y), &f, 800);
         app.touch(Touch::Up, &f, 810);
         assert!(!app.display_on(), "two of them put it to sleep");
+        assert!(app.locked(), "and what fades out is the lock screen, not the page under it");
         // The panel woken again stands at its lock screen, the double tap
         // having been used up.
         press(&mut app, Key::Power, 2000);
