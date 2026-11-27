@@ -17,6 +17,9 @@ pub(super) fn fonts() -> Fonts {
 pub(super) fn info() -> DeviceInfo {
     DeviceInfo {
         model: "Galaxy S21 Ultra 5G".into(),
+        product_model: Some("SM-G9980".into()),
+        serial: Some("R5CR1126S8N".into()),
+        built: Some("2026-11-27".into()),
         codename: "p3q".into(),
         soc: None,
         cpu: Cpu { cores: 8, max_khz: Some(3_187_200) },

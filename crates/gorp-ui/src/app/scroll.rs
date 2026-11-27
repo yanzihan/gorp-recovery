@@ -477,17 +477,17 @@ mod tests {
     }
 
     #[test]
-    fn the_about_page_brings_the_bar_once_the_version_fades() {
+    fn the_about_page_brings_the_bar_once_its_content_slides_under_it() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::About, W, H, PPD);
         app.frame(&f, &i);
         let t = app.theme();
-        let gone = t.m.dp(ABOUT_LOGO_DP) - widgets::bar_bottom(&t);
-        scroll_to(&mut app, &f, gone - 4.0, 0);
-        assert!(!app.bar.on);
-        scroll_to(&mut app, &f, gone + 4.0, 1000);
-        assert!(app.bar.on);
-        assert!((app.bar.level(1800 + 75) - 0.5).abs() < 0.01, "a straight 150 ms fade");
+        assert!(!app.bar.on, "the large title stands over the page");
+        // The page has no field of colour under it any more: its bar comes
+        // up as any page's does.
+        let under = (app.frame(&f, &i).content_top - widgets::bar_bottom(&t) - t.m.dp(20.0)).max(0.0);
+        scroll_to(&mut app, &f, under + 6.0, 0);
+        assert!(app.bar.on, "scrolled under the bar, it is up");
     }
 
     #[test]

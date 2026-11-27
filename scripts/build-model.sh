@@ -38,6 +38,12 @@ OUT="$C/target/$BASE$TAG"
 FONT=${FONT:-$C/resources/fonts/InterVF.ttf}
 
 # 锁屏壁纸:五张随包走,放在 ramdisk 的 gorp/wallpapers 下,名字 GORP_IMG_0N.JPG
+# 关于手机页的机型图片:resources/devices/<代号>.png 有就随包带上
+DEVICE_ART=()
+if [ -f "$C/resources/devices/$CODE.png" ]; then
+  DEVICE_ART+=(--add-file "$C/resources/devices/$CODE.png=gorp/device.png")
+fi
+
 WALLPAPERS=()
 for w in "$C/resources/wallpapers/"*.JPG; do
   WALLPAPERS+=(--add-file "$w=gorp/wallpapers/$(basename "$w")")
@@ -49,7 +55,7 @@ $C/target/release/gorp-pack recovery --stock "$FOX" \
   --font-license $C/resources/fonts/Inter-OFL.txt --font-cjk-license $C/resources/fonts/NotoSansSC-OFL.txt \
   --mono $C/resources/fonts/KirkMono-Regular.ttf --mono-license $C/resources/fonts/KirkMono-OFL.txt \
   --third-party --no-mtp --partition-size "$PART" \
-  "${EXTRA[@]}" "${WALLPAPERS[@]}" --out "$WORK/base.img" | tail -1
+  "${EXTRA[@]}" "${WALLPAPERS[@]}" "${DEVICE_ART[@]}" --out "$WORK/base.img" | tail -1
 
 # 取打包器自己记录的镜像长度,去掉它按基底写的 footer
 python3 - "$WORK/base.img" "$WORK/raw.img" <<'PY'

@@ -27,6 +27,13 @@ const SYS_BLOCK: &str = "/sys/class/block";
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceInfo {
     pub model: String,
+    /// The product's own name, `SM-G9980`: what the phone's settings call
+    /// the model name, under the name the phone is sold by.
+    pub product_model: Option<String>,
+    /// The phone's serial number, as its bootloader keeps it.
+    pub serial: Option<String>,
+    /// The day the package the recovery runs from was built, `2026-11-27`.
+    pub built: Option<String>,
     pub codename: String,
     pub soc: Option<gorp_config::Names>,
     pub cpu: Cpu,
@@ -161,6 +168,9 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
         // The system names the exact edition; the configured model covers a
         // system whose partitions are not mounted.
         model: system.get("ro.product.marketname").unwrap_or_else(|| cfg.device.model.clone()),
+        product_model: system.get("ro.product.model"),
+        serial: gorp_block::boot_param("androidboot.serialno")?.or_else(|| system.get("ro.serialno")),
+        built: std::fs::read_to_string(format!("/{}", gorp_config::ramdisk::BUILT)).ok().map(|s| s.trim().to_string()),
         codename: cfg.device.codename.clone(),
         soc: cfg.device.soc.clone(),
         cpu: cpu(Path::new(CPU))?,

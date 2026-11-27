@@ -479,22 +479,164 @@ const AUTHOR: &str = "© 2026 Kirk Lin";
 /// hardware and link cards scrolling over it. Only the cards are drawn
 /// here; the canvas is clear wherever the field shows.
 pub fn about(cx: &Ctx) -> Frame {
-    let (t, f) = (cx.t, cx.f);
+    let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
     let m = &t.m;
-    // The page is drawn whole, under the field: laid out first to learn
-    // how tall it comes to, then drawn that tall.
-    let (_, _, bottom) = about_cards(cx, &mut Canvas::band(m.w, m.h * 3, 0..0, 0..0, Rgba { r: 0, g: 0, b: 0, a: 0 }));
-    let mut c = Canvas::new(m.w, fitted(t, bottom));
-    let (out, summary_top, bottom) = about_cards(cx, &mut c);
-    let canvas = fit(c, t, bottom);
-    let art = HeroArt {
-        wordmark: widgets::wordmark(t, f, "GORP", m.dp(233.7), m.dp(37.8)),
-        version: widgets::version_line(t, f, &format!("v{VERSION}")),
-        author: widgets::author_line(t, f, ""),
-        runs: canvas.runs(),
-    };
-    Frame { header: false, hero: Some(art), ..Frame::new(t, canvas, out, cx.state.lang.pick(ABOUT), summary_top) }
+    // The page is its own: no field of colour turns under it, so it is laid
+    // out and drawn as the settings pages are.
+    let mut c = long_page(cx);
+    let mut out = Vec::new();
+    let tone = Tone::page(t);
+    let top = m.content_top + m.dp(6.0);
+    let mut y = top;
+    // The phone's own names and serial, where the stock's page opens.
+    y = about_device(&mut c, t, f, y, i, l);
+    // Then the recovery's name, on the page itself.
+    y = about_name(&mut c, t, f, y + m.dp(30.0));
+
+    let storage = fmt::storage_used(&i.storage).unwrap_or_else(|| fmt::capacity(i.storage.total));
+    let mut facts = vec![
+        Fact { title: l.pick(MODEL), value: i.model.clone() },
+        Fact { title: l.pick(["存储空间", "儲存空間", "Storage"]), value: storage },
+    ];
+    if let Some(v) = &i.os_version {
+        facts.push(Fact { title: l.pick(OS_VERSION), value: v.clone() });
+    }
+    if let Some(r) = &i.android {
+        facts.push(Fact { title: l.pick(ANDROID_VERSION), value: r.clone() });
+    }
+    if let Some(v) = &i.firmware {
+        facts.push(Fact { title: l.pick(FIRMWARE), value: v.clone() });
+    }
+    let summary = widgets::facts(&mut c, t, f, y + m.card_gap, &facts, &tone);
+    out.push(Hit { rect: summary.rows[1], action: Action::Open(Screen::Specs) });
+
+    // The recovery itself, its maker, and this port's maintainer, in the
+    // card between the phone's own facts and its machine's.
+    let credit = widgets::facts(
+        &mut c,
+        t,
+        f,
+        summary.bottom + m.card_gap,
+        &[
+            Fact { title: l.pick(GORP_VERSION), value: VERSION.to_string() },
+            Fact { title: l.pick(GORP_AUTHOR), value: AUTHOR.to_string() },
+            Fact { title: l.pick(MAINTAINER), value: "YanJiaMian".to_string() },
+        ],
+        &tone,
+    );
+
+    let processor = soc(l, i).map_or_else(|| fmt::cpu(l, &i.cpu), str::to_string);
+    let mut specs = vec![(l.pick(PROCESSOR), processor), (l.pick(RAM), fmt::ram(i.ram_kib))];
+    if let Some(design) = i.battery.as_ref().and_then(|b| b.design) {
+        specs.push((l.pick(BATTERY_CAPACITY), fmt::mah(design)));
+    }
+    if let Some(d) = i.screen {
+        specs.push((l.pick(SCREEN_SIZE), fmt::inches(d)));
+    }
+    if let Some(p) = i.panel {
+        specs.push((l.pick(RESOLUTION), fmt::panel(p)));
+    }
+    let y = widgets::spec_card(&mut c, t, f, credit.bottom + m.card_gap, &fmt::model_lines(&i.model), &specs, &tone);
+    let links = widgets::list_toned(&mut c, t, f, y + m.card_gap, &[Row::new(l.pick(SPECS)), Row::new(l.pick(LOGS))], &tone);
+    out.extend(hits(&links.rows, &[Action::Open(Screen::Specs), Action::Open(Screen::Logs)]));
+    Frame::new(t, fit(c, t, links.bottom), out, l.pick(ABOUT), top)
 }
+
+/// The card the stock's own page opens with: the name the phone is sold by,
+/// then what its settings call it — the product and the model's own name —
+/// and the serial its bootloader keeps; then, where the stock names the
+/// phone's carrier, what the recovery is. Gives where it ends.
+fn about_device(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32, i: &DeviceInfo, l: Lang) -> f32 {
+    let m = &t.m;
+    let (x, right) = (m.margin, m.w as f32 - m.margin);
+    let wide = right - x;
+    let (edge, title_px, px) = (m.dp(24.0), m.dp(22.0), m.dp(13.0));
+    // The phone's picture stands at the card's left where the package
+    // carries one, the words beside it, as the stock's page has them.
+    let picture = crate::device::picture();
+    let label_x = x + if picture.is_some() { m.dp(110.3) } else { edge };
+    let value_x = label_x + m.dp(94.0);
+    let mut rows = vec![(l.pick(PRODUCT), i.model.clone())];
+    if let Some(v) = &i.product_model {
+        rows.push((l.pick(MODEL_NAME), v.clone()));
+    }
+    if let Some(v) = &i.serial {
+        rows.push((l.pick(SERIAL), v.clone()));
+    }
+    // The recovery's own, in the section the stock gives the phone's SIM.
+    let mut about = vec![(l.pick(GORP_VERSION), VERSION.to_string()), (l.pick(MAINTAINER), "YanJiaMian".to_string())];
+    if let Some(v) = &i.built {
+        about.push((l.pick(BUILT_ON), v.clone()));
+    }
+    let row_h = m.dp(21.7);
+    let section_h = m.dp(24.7) * about.len() as f32;
+    let (title_top, title_h) = (top + m.dp(20.0), m.dp(29.0));
+    let head_top = title_top + title_h + m.dp(12.0) + row_h * rows.len() as f32 + m.dp(12.0);
+    let tall = (head_top + m.dp(22.0) + m.dp(10.0) + section_h + m.dp(8.0)) - top;
+    c.fill_round_rect(x, top, wide, tall, m.card_radius, t.pal.card);
+    if let Some(picture) = picture {
+        // Its own size, its left at the stock's 29 dp into the card and its
+        // top level with the title.
+        let (pw, ph) = (m.dp(60.7).round() as u32, m.dp(67.7).round() as u32);
+        let mut art = Canvas::new(pw, ph);
+        art.blit_scaled(picture, pw, ph);
+        c.lay(&art, (x + m.dp(29.3)).round() as i32, (title_top + m.dp(2.0)).round() as i32, 1.0);
+    }
+    c.text_top(&f.page, &i.model, label_x, title_top, title_px, t.pal.text, Some(wide - (label_x - x) - edge));
+    let mut y = title_top + title_h + m.dp(12.0);
+    for (label, value) in rows {
+        c.text_vc(&f.label, label, label_x, y + row_h / 2.0, px, t.pal.subtitle, None);
+        c.text_vc(&f.label, &value, value_x, y + row_h / 2.0, px, t.pal.text, Some(right - value_x - edge));
+        y += row_h;
+    }
+    // The section's badge and its name, the dotted line running out from
+    // them to the card's right edge, as the stock draws its SIM's.
+    let (badge, head_px) = (m.dp(14.3), m.dp(14.0));
+    let head_cy = head_top + m.dp(11.0);
+    let (bx, by) = (x + m.dp(32.3), head_cy - badge / 2.0);
+    c.fill_round_rect(bx, by, badge, badge, m.dp(4.0), t.pal.accent);
+    icons::glyph(c, Icon::Info, bx + badge / 2.0, head_cy, badge * 0.62, Rgba::rgb(255, 255, 255));
+    let said = l.pick(GORP_INFO);
+    let said_x = bx + badge + m.dp(6.0);
+    c.text_vc(&f.page, said, said_x, head_cy, head_px, t.pal.text, None);
+    let dots_from = said_x + c.text_width(&f.page, said, head_px) + m.dp(9.0);
+    let (dot, dot_gap) = (m.dp(1.6), m.dp(3.2));
+    let mut dx = dots_from;
+    while dx + dot < right - m.dp(32.0) {
+        c.fill_rect(dx, head_cy - dot / 2.0, dot, dot, t.pal.rule);
+        dx += dot_gap;
+    }
+    // The recovery's rows, their values at the card's right, as the stock
+    // sets the phone's.
+    let mut y = head_top + m.dp(22.0) + m.dp(10.0);
+    let pitch = m.dp(24.7);
+    let value_right = right - m.dp(53.0);
+    for (label, value) in about {
+        c.text_vc(&f.label, label, x + m.dp(54.3), y + pitch / 2.0, px, t.pal.subtitle, None);
+        let wide_v = c.text_width(&f.label, &value, px);
+        c.text_vc(&f.label, &value, value_right - wide_v, y + pitch / 2.0, px, t.pal.text, None);
+        y += pitch;
+    }
+    top + tall
+}
+
+const GORP_INFO: Text = ["GORP信息", "GORP資訊", "GORP info"];
+const BUILT_ON: Text = ["更新日期", "更新日期", "Built on"];
+
+/// The recovery's name and its version, centred on the page.
+fn about_name(c: &mut Canvas, t: &Theme, f: &Fonts, top: f32) -> f32 {
+    let m = &t.m;
+    let cx = m.w as f32 / 2.0;
+    // A whole-pixel em, as the typeface is drawn wrong at some fractional
+    // ones, where a letter can come out cut.
+    c.text_center(&f.display, "GORP", cx, top + m.dp(22.0), m.dp(37.8).round(), t.pal.text);
+    c.text_center(&f.label, &format!("v{VERSION}"), cx, top + m.dp(62.0), m.dp(14.0), t.pal.subtitle);
+    top + m.dp(78.0)
+}
+
+const PRODUCT: Text = ["设备名称", "裝置名稱", "Device name"];
+const MODEL_NAME: Text = ["型号名称", "型號名稱", "Model name"];
+const SERIAL: Text = ["序列号", "序號", "Serial number"];
 
 const MODEL: Text = ["设备型号", "裝置型號", "Model"];
 const PROCESSOR: Text = ["处理器", "處理器", "Processor"];

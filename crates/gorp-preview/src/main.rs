@@ -122,6 +122,8 @@ fn main() -> Result<()> {
     LANG.set(lang).expect("the language is chosen once");
 
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // The phone's own picture, as the package ships it for each model.
+    gorp_ui::device::open(root.join("resources/devices/b4q.png"));
     let font_path = font_path()?;
     let fonts = Fonts::load(&font_path, 0, root.join("resources/fonts/KirkMono-Regular.ttf"))?;
     eprintln!("font: {}", font_path.display());
@@ -1779,6 +1781,9 @@ fn whole_page(app: &mut App, f: &Fonts, info: &DeviceInfo) -> Canvas {
 fn p3q(cfg: &DeviceConfig) -> DeviceInfo {
     DeviceInfo {
         model: "Galaxy S21 Ultra 5G".into(),
+        product_model: Some("SM-G9980".into()),
+        serial: Some("R5CR1126S8N".into()),
+        built: Some("2026-11-27".into()),
         codename: cfg.device.codename.clone(),
         soc: cfg.device.soc.clone(),
         cpu: Cpu { cores: 8, max_khz: Some(2_840_000) },

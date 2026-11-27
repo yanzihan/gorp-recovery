@@ -20,6 +20,8 @@ pub mod ramdisk {
     /// The monospaced typeface's licence, which travels with every copy of
     /// it.
     pub const MONO_LICENSE: &str = "gorp/KirkMono-OFL.txt";
+    /// The day the package was built, for the About page to tell.
+    pub const BUILT: &str = "gorp/built.txt";
     /// The recovery service binary init starts.
     pub const RECOVERY: &str = "system/bin/recovery";
     /// The commands install scripts written for other recoveries run that
