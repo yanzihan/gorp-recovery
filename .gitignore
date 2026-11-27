@@ -37,3 +37,11 @@ notes/
 # The update notes and the screenshots that go with a release stay on the
 # machine that makes them; what the release says goes into its page.
 gorp-更新日志&图片/
+# The renders the pages are checked against are the machine's working
+# pictures, and the phone pictures are release assets (base-images), not
+# source: only the two the README shows stay.
+renders/
+resources/devices/*
+!resources/devices/b4q.png
+!resources/devices/p3q.png
+!resources/devices/y2q.png
