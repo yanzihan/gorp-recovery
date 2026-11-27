@@ -145,11 +145,17 @@ pub const SEARCH_HINT: Text = ["搜索功能与分区", "搜尋功能與分割�
 
 /// The ways out the page lists, each with what it is where its name alone
 /// may not say it.
-const REBOOT_TARGETS: [(Text, Option<Text>); 4] = [
+const REBOOT_TARGETS: [(Text, Option<Text>); 3] = [
     (["系统", "系統", "System"], None),
     (["恢复模式", "復原模式", "Recovery"], None),
-    (["Bootloader"; 3], Some(["下载模式 / Odin", "下載模式 / Odin", "Download mode / Odin"])),
     (["关机", "關機", "Power off"], None),
+];
+
+/// How Odin's own mode is reached, which no page can ask for.
+const ODIN_NOTE: Text = [
+    "进入 Odin（下载）模式：关机后同时按住 音量上 + 音量下，再插 USB，按音量上确认。",
+    "進入 Odin（下載）模式：關機後同時按住 音量上 + 音量下，再插 USB，按音量上確認。",
+    "For Odin's download mode: power the phone off, hold Volume Up and Volume Down, plug in USB, then press Volume Up.",
 ];
 
 /// What pages are called both on the rows that open them and in their own
@@ -800,7 +806,9 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let (label, danger) = confirm_label(Confirm::Reboot, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Reboot) });
-    Frame::new(t, c, out, l.pick(REBOOT), top)
+    // Odin's mode answers to the keys alone, so the page says how.
+    let note_y = widgets::footnote(&mut c, t, f, track.y + track.h + t.m.dp(20.0), l.pick(ODIN_NOTE));
+    Frame::new(t, fit(c, t, note_y), out, l.pick(REBOOT), top)
 }
 
 /// Installing, opened from the home page: the system on the phone now, and
