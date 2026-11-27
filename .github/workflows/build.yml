@@ -192,8 +192,11 @@ jobs:
           done < <(find extras -type f -print0)
           mkdir out
           tools/gorp-pack recovery --stock stock/recovery.img --binary tools/gorp \
-            --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
-            --mono-license resources/fonts/KirkMono-OFL.txt --third-party --no-mtp "${args[@]}" --out "out/$name.img"
+            --config "devices/$DEVICE.toml" \
+            --font resources/fonts/InterVF.ttf --font-cjk resources/fonts/NotoSansSCVF.ttf \
+            --font-license resources/fonts/Inter-OFL.txt --font-cjk-license resources/fonts/NotoSansSC-OFL.txt \
+            --mono resources/fonts/KirkMono-Regular.ttf --mono-license resources/fonts/KirkMono-OFL.txt \
+            --third-party --no-mtp "${args[@]}" --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
       # The image is the whole partition, flashed as it is, and most of it
       # is the room the recovery leaves empty; it is handed out zipped.
