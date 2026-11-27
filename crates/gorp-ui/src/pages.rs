@@ -786,7 +786,9 @@ pub fn reboot(cx: &Ctx) -> Frame {
         .map(|(k, &(title, sub))| {
             let r = Row::new(l.pick(title)).trail(Trail::Check(s.reboot == k));
             match sub {
-                Some(text) => r.subtitle(l.pick(text)),
+                // What a target is called elsewhere, in passing: set a step
+                // under the page's own words under a row.
+                Some(text) => r.subtitle(l.pick(text)).sub_small(t.m.dp(12.0)),
                 None => r,
             }
         })

@@ -164,7 +164,10 @@ impl Power {
             Power::System => "reboot,",
             Power::Recovery => "reboot,recovery",
             Power::Fastboot => "reboot,fastboot",
-            Power::Bootloader => "reboot,bootloader",
+            // Samsung's bootloader knows the reboot reason "download" and
+            // takes it for Odin's mode; "bootloader", which the reference
+            // bootloaders take, leaves it stuck at the first picture.
+            Power::Bootloader => "reboot,download",
             Power::Edl => "reboot,edl",
             Power::Off => "shutdown,",
         }

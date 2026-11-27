@@ -1349,6 +1349,10 @@ pub struct Row<'a> {
     /// A word in an outline after the title, such as a network's bands.
     pub tag: Option<&'a str>,
     pub sub: Option<&'a str>,
+    /// The size the words under the title are set in, where the row is not
+    /// told by the page's own: what the row says of itself in passing is
+    /// set smaller than what the page puts under every row.
+    pub sub_px: Option<f32>,
     /// The colour the words under the title stand in, where the row is
     /// not told by the page's own.
     pub sub_tint: Option<Rgba>,
@@ -1358,7 +1362,7 @@ pub struct Row<'a> {
 
 impl<'a> Row<'a> {
     pub fn new(title: &'a str) -> Self {
-        Row { icon: None, fan: None, title, tag: None, sub: None, sub_tint: None, trail: Trail::None, tint: None }
+        Row { icon: None, fan: None, title, tag: None, sub: None, sub_px: None, sub_tint: None, trail: Trail::None, tint: None }
     }
     pub fn icon(mut self, color: Rgba, icon: Icon) -> Self {
         self.icon = Some((color, icon));
@@ -1374,6 +1378,11 @@ impl<'a> Row<'a> {
     }
     pub fn subtitle(mut self, sub: &'a str) -> Self {
         self.sub = Some(sub);
+        self
+    }
+    /// The words under the title set in `px`, smaller than the page's own.
+    pub fn sub_small(mut self, px: f32) -> Self {
+        self.sub_px = Some(px);
         self
     }
     /// The words under the title in `color`, as One UI 9 tells a chosen
@@ -1421,7 +1430,8 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         Trail::Choice(s) => m.dp(UPDOWN_RIGHT + UPDOWN_W + UPDOWN_VALUE_GAP) + m.value_gap + c.text_width(&f.value, s, m.sub_px),
     };
     let text_max = card_w - text_x - trail_w;
-    let sub_lines = r.sub.map(|s| wrap(c, &f.body, s, m.sub_px, text_max)).unwrap_or_default();
+    let sub_px = r.sub_px.unwrap_or(m.sub_px);
+    let sub_lines = r.sub.map(|s| wrap(c, &f.body, s, sub_px, text_max)).unwrap_or_default();
     let h = if sub_lines.is_empty() {
         if r.fan.is_some() {
             m.dp(FAN_ROW_H)
@@ -1430,7 +1440,7 @@ fn layout(c: &Canvas, t: &Theme, f: &Fonts, r: &Row) -> Layout {
         }
     } else {
         let (tt, tb) = f.heading.ink(m.row_title_px);
-        let (st, sb) = f.body.ink(m.sub_px);
+        let (st, sb) = f.body.ink(sub_px);
         let block = (tb - tt) + m.sub_gap + (sub_lines.len() as f32 - 1.0) * m.sub_pitch + (sb - st);
         (block + m.row_pad_v * 2.0).max(m.row_h)
     };
@@ -1459,13 +1469,14 @@ fn draw_row(c: &mut Canvas, t: &Theme, f: &Fonts, r: &Row, lay: &Layout, top: f3
         c.text_vc(&f.heading, r.title, tx, cy, m.row_title_px, color, title_max);
         cy
     } else {
-        let (st, sb) = f.body.ink(m.sub_px);
+        let sub_px = r.sub_px.unwrap_or(m.sub_px);
+        let (st, sb) = f.body.ink(sub_px);
         let block = (tb - tt) + m.sub_gap + (lay.sub_lines.len() as f32 - 1.0) * m.sub_pitch + (sb - st);
         let ink_top = cy - block / 2.0;
         c.text_top(&f.heading, r.title, tx, ink_top, m.row_title_px, color, title_max);
         let mut st_top = ink_top + (tb - tt) + m.sub_gap;
         for line in &lay.sub_lines {
-            c.text_top(&f.body, line, tx, st_top, m.sub_px, r.sub_tint.unwrap_or(tone.sub), None);
+            c.text_top(&f.body, line, tx, st_top, sub_px, r.sub_tint.unwrap_or(tone.sub), None);
             st_top += m.sub_pitch;
         }
         ink_top + (tb - tt) / 2.0
