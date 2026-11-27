@@ -3469,7 +3469,7 @@ pub fn license(cx: &Ctx) -> Frame {
         &[
             Row::new(l.pick(LICENSE_ROW)).subtitle(terms),
             Row::new(l.pick(FONTS)).subtitle(FACES),
-            Row::new(l.pick(ABOUT_GORP_ROW)).subtitle("Galaxy OneUI Recovery Project"),
+            Row::new(l.pick(ABOUT_GORP_ROW)).subtitle("Galaxy Oneui Recovery Project"),
         ],
         &tone,
     );
@@ -3496,9 +3496,9 @@ pub fn about_gorp(cx: &Ctx) -> Frame {
         (
             l.pick(["全称", "全名", "Full name"]),
             l.pick([
-                "Galaxy OneUI Recovery Project\n（Galaxy One UI 恢复模式计划）",
-                "Galaxy OneUI Recovery Project\n（Galaxy One UI 復原模式計畫）",
-                "Galaxy OneUI Recovery Project",
+                "Galaxy Oneui Recovery Project\n（Galaxy One UI 恢复模式计划）",
+                "Galaxy Oneui Recovery Project\n（Galaxy One UI 復原模式計畫）",
+                "Galaxy Oneui Recovery Project",
             ])
             .into(),
         ),
@@ -3517,7 +3517,7 @@ const ABOUT_GORP_ROW: Text = ["关于GORP", "關於GORP", "About GORP"];
 const GORP_INTRO: Text = [GORP_INTRO_HANS, GORP_INTRO_HANT, GORP_INTRO_EN];
 
 const GORP_INTRO_HANS: &str = "\
-GORP 是 Galaxy OneUI Recovery Project 的缩写，意为「Galaxy One UI 恢复模式计划」。它是一个为三星 Galaxy 手机编写的开源恢复模式（Recovery），也是这套恢复模式自己的名字。与大多数建立在 TWRP 主题之上的第三方恢复模式不同，GORP 的界面完全由程序自己绘制：页面、卡片、开关、滑条、日历与时间滚轮、锁屏、状态栏，全部按照 One UI 9 的实测尺寸、颜色与动效做出，因此看起来与手机里的系统设置几乎没有分别。
+GORP 是 Galaxy Oneui Recovery Project 的缩写，意为「Galaxy One UI 恢复模式计划」。它是一个为三星 Galaxy 手机编写的开源恢复模式（Recovery），也是这套恢复模式自己的名字。与大多数建立在 TWRP 主题之上的第三方恢复模式不同，GORP 的界面完全由程序自己绘制：页面、卡片、开关、滑条、日历与时间滚轮、锁屏、状态栏，全部按照 One UI 9 的实测尺寸、颜色与动效做出，因此看起来与手机里的系统设置几乎没有分别。
 
 GORP 基于 Kirk Lin 的 Skyward 项目改写而来。Skyward 是一个用 Rust 从头编写的安卓恢复模式，面向小米与 Redmi 手机（如 Xiaomi 13 Ultra、Xiaomi 17 Ultra、REDMI K60 Pro），以 GNU 通用公共许可证第 3 版或更新版本（GPL-3.0-or-later）发布，支持双系统、解密、安装与在线更新、备份恢复、MTP、adb 与 fastbootd。GORP 沿用的正是这套恢复模式骨架——解密（FBE）、安装 ZIP 与镜像、OTA 与在线更新、备份与恢复、文件管理、终端、WLAN 连接——把机型支持整个换成三星 Galaxy 的 A-only 机型，摘掉了双系统和小米相关的部分，并把整套界面按 One UI 9 重做，按 Galaxy S21 Ultra（p3q）、Galaxy Z Flip4（b4q）与 Galaxy S20+（y2q）逐项适配。目前只做这三款；后续会继续适配更多三星骁龙（Snapdragon）机型。
 
@@ -3526,7 +3526,7 @@ GORP 基于 Kirk Lin 的 Skyward 项目改写而来。Skyward 是一个用 Rust 
 GORP 是自由软件：你可以按照 GPL-3.0-or-later 的条款使用、修改和再发布它，但它不提供任何担保。它是个人开发的项目，与三星电子没有任何关系；刷写固件与恢复模式有使手机无法开机的风险，请确认自己了解每一步在做什么，并自行承担后果。";
 
 const GORP_INTRO_HANT: &str = "\
-GORP 是 Galaxy OneUI Recovery Project 的縮寫，意為「Galaxy One UI 復原模式計畫」。它是一個為三星 Galaxy 手機撰寫的開放原始碼復原模式（Recovery），也是這套復原模式自己的名字。與大多數建立在 TWRP 主題之上的第三方復原模式不同，GORP 的介面完全由程式自己繪製：頁面、卡片、開關、滑桿、日曆與時間滾輪、鎖定螢幕、狀態列，全部按照 One UI 9 的實測尺寸、顏色與動效做出，因此看起來與手機裡的系統設定幾乎沒有分別。
+GORP 是 Galaxy Oneui Recovery Project 的縮寫，意為「Galaxy One UI 復原模式計畫」。它是一個為三星 Galaxy 手機撰寫的開放原始碼復原模式（Recovery），也是這套復原模式自己的名字。與大多數建立在 TWRP 主題之上的第三方復原模式不同，GORP 的介面完全由程式自己繪製：頁面、卡片、開關、滑桿、日曆與時間滾輪、鎖定螢幕、狀態列，全部按照 One UI 9 的實測尺寸、顏色與動效做出，因此看起來與手機裡的系統設定幾乎沒有分別。
 
 GORP 基於 Kirk Lin 的 Skyward 專案改寫而來。Skyward 是一個用 Rust 從頭撰寫的 Android 復原模式，面向小米與 Redmi 手機（如 Xiaomi 13 Ultra、Xiaomi 17 Ultra、REDMI K60 Pro），以 GNU 通用公眾授權條款第 3 版或更新版本（GPL-3.0-or-later）發佈，支援雙系統、解密、安裝與線上更新、備份還原、MTP、adb 與 fastbootd。GORP 沿用的正是這套復原模式骨架——解密（FBE）、安裝 ZIP 與映像檔、OTA 與線上更新、備份與還原、檔案管理、終端機、WLAN 連線——把機型支援整個換成三星 Galaxy 的 A-only 機型，移除雙系統與小米相關的部分，並把整套介面按 One UI 9 重做，按 Galaxy S21 Ultra（p3q）、Galaxy Z Flip4（b4q）與 Galaxy S20+（y2q）逐項調整。目前只做這三款；後續會繼續支援更多三星驍龍（Snapdragon）機型。
 
@@ -3535,7 +3535,7 @@ GORP 基於 Kirk Lin 的 Skyward 專案改寫而來。Skyward 是一個用 Rust 
 GORP 是自由軟體：你可以按照 GPL-3.0-or-later 的條款使用、修改和再散布它，但它不提供任何擔保。它是個人開發的專案，與三星電子沒有任何關係；刷寫韌體與復原模式有使手機無法開機的風險，請確認自己了解每一步在做什麼，並自行承擔後果。";
 
 const GORP_INTRO_EN: &str = "\
-GORP stands for Galaxy OneUI Recovery Project. It is an open-source recovery for Samsung Galaxy phones, and the name this recovery goes by. Unlike most third-party recoveries, which are built on TWRP themes, GORP draws its whole interface itself: pages, cards, switches, sliders, the calendar and time wheels, the lock screen and the status bar are all laid out at the sizes, colours and motions measured from One UI 9, so that they look almost the same as the phone's own Settings.
+GORP stands for Galaxy Oneui Recovery Project. It is an open-source recovery for Samsung Galaxy phones, and the name this recovery goes by. Unlike most third-party recoveries, which are built on TWRP themes, GORP draws its whole interface itself: pages, cards, switches, sliders, the calendar and time wheels, the lock screen and the status bar are all laid out at the sizes, colours and motions measured from One UI 9, so that they look almost the same as the phone's own Settings.
 
 GORP is a rewrite of Kirk Lin's Skyward, an Android recovery written from scratch in Rust for Xiaomi and Redmi phones — the Xiaomi 13 Ultra, the Xiaomi 17 Ultra and the REDMI K60 Pro among them — and released under the GNU General Public License, version 3 or later, with dual boot, decryption, installing and online updates, backup and restore, MTP, adb and fastbootd. GORP takes that recovery backbone — decryption (FBE), installing ZIPs and images, OTA and online updates, backup and restore, file management, the terminal, WLAN — retargets it to Samsung Galaxy A-only models, leaves out dual boot and the Xiaomi parts, and lays the whole interface out again after One UI 9, model by model, for the Galaxy S21 Ultra (p3q), the Galaxy Z Flip4 (b4q) and the Galaxy S20+ (y2q). Those three are what GORP covers today; more Samsung Snapdragon models are to follow.
 

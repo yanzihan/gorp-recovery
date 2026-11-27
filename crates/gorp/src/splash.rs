@@ -221,7 +221,7 @@ impl Picture {
         let (px_one, px_two, gap, note_px) = (dp(LINE_ONE_DP), dp(LINE_TWO_DP), dp(LINE_GAP_DP), dp(NOTE_DP));
         let face = &fonts.brand;
         let width = |text: &str, px: f32| Canvas::new(0, 0).text_width(face, text, px);
-        let widest = width("Galaxy OneUI", px_one).max(width("Recovery", px_two));
+        let widest = width("Galaxy Oneui", px_one).max(width("Recovery", px_two));
         let cap_one = face.cap(px_one);
         let cap_two = face.cap(px_two);
         let block = cap_one + gap + cap_two;
@@ -244,7 +244,7 @@ impl Picture {
         canvas.clear(Rgba::rgb(0, 0, 0));
         let alpha = ease(now as f32 / WORD_MARK);
         let ink = Rgba::rgb(255, 255, 255).with_alpha((255.0 * alpha) as u8);
-        canvas.text(&fonts.brand, "Galaxy OneUI", self.block_x, self.baseline_one, self.px_one, ink, None);
+        canvas.text(&fonts.brand, "Galaxy Oneui", self.block_x, self.baseline_one, self.px_one, ink, None);
         canvas.text(&fonts.brand, "Recovery", self.block_x, self.baseline_two, self.px_two, ink, None);
         // What it is doing, in the language the pages will speak.
         let said = self.lang.pick(["正在启动…", "正在啟動…", "Starting…"]);
