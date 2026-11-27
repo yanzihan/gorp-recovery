@@ -506,6 +506,7 @@ fn main() -> Result<()> {
                 std::process::exit(1);
             }
         },
+        #[cfg(target_os = "android")]
         Cmd::Data { close: true, .. } => {
             wipe::release_data()?;
             println!("the data partition is closed");

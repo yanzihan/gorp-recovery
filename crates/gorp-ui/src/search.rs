@@ -94,7 +94,7 @@ pub const ENTRIES: &[Entry] = &[
         ["界面字体", "介面字型", "UI fonts"],
         ["设置 > 关于手机 > 开源许可", "設定 > 關於手機 > 開放原始碼授權", "Settings > About phone > Open source licenses"],
         Screen::FontLicense,
-        &["jiemianziti", "jmzt", "ziti", "font", "misans", "kirkmono", "dengkuan"],
+        &["jiemianziti", "jmzt", "ziti", "font", "inter", "noto", "kirkmono", "dengkuan"],
     ),
     entry(
         ["关于GORP", "關於GORP", "About GORP"],
