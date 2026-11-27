@@ -333,7 +333,7 @@ mod tests {
         app.frame(&f, &i);
         // A flick short enough that the page does not reach its end under
         // the finger: the glide runs into it, as a fling does.
-        let lift = flick(&mut app, &f, 1000, 20.0);
+        let lift = flick(&mut app, &f, 1000, 26.0);
         let m = app.theme().m;
         let (mut furthest, mut back) = (0.0f32, None);
         for ms in (8..2000).step_by(8) {

@@ -183,6 +183,34 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
+        // The lock screen's pictures: the page that shows the one worn and
+        // the five to choose from, drawn for both phones.
+        Some("--wallpapers") => {
+            gorp_ui::wallpaper::open(root.join("resources/wallpapers"));
+            for (code, name) in [("p3q", "p3q"), ("b4q", "b4q")] {
+                let cfg = DeviceConfig::load(root.join(format!("devices/{code}.toml")))?;
+                let (w, h) = (cfg.display.width, cfg.display.height);
+                let ppd = cfg.display.density as f32 / 160.0;
+                let mut info = p3q(&cfg);
+                info.panel = Some((w, h));
+                if code == "b4q" {
+                    info.codename = "b4q".into();
+                }
+                for (what, screen) in [("worn", Screen::Wallpaper), ("pick", Screen::WallpaperPick)] {
+                    let mut app = App::new(screen, w, h, ppd);
+                    app.state.lang = lang;
+                    app.state.wallpaper = 0;
+                    app.frame(&fonts, &info);
+                    app.tick(0);
+                    let mut c = Canvas::new(w, h);
+                    app.compose(&mut c, &fonts, &info, CLOCK, 400);
+                    let path = out.join(format!("wallpaper-{what}-{name}.png"));
+                    write_png(&path, &c)?;
+                    println!("wrote {}", path.display());
+                }
+            }
+            return Ok(());
+        }
         // The About page's field with the version under the wordmark.
         Some("--about-hero") => {
             let b4q = DeviceConfig::load(root.join("devices/b4q.toml"))?;

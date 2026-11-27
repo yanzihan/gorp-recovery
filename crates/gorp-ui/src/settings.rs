@@ -50,6 +50,9 @@ pub struct Settings {
     pub hour24: bool,
     /// The time is taken from the network when it can be.
     pub auto_time: bool,
+    /// The lock screen's picture, counted from nothing, as the package
+    /// carries them.
+    pub wallpaper: u8,
     pub vibrate: bool,
     /// The vibration slider's place, from 0 at its left end to 1.
     pub vibration: f32,
@@ -192,6 +195,7 @@ impl Settings {
             time_zone: TIME_ZONES[state.time_zone].2.to_string(),
             hour24: state.hour24,
             auto_time: state.auto_time,
+            wallpaper: state.wallpaper,
             vibrate: state.vibrate,
             vibration: state.vibration,
             file_transfer: state.file_transfer,
@@ -256,6 +260,9 @@ impl Settings {
         }
         state.hour24 = self.hour24;
         state.auto_time = self.auto_time;
+        if (self.wallpaper as usize) < crate::wallpaper::COUNT {
+            state.wallpaper = self.wallpaper;
+        }
         state.vibrate = self.vibrate;
         if (0.0..=1.0).contains(&self.vibration) {
             state.vibration = self.vibration;

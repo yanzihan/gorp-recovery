@@ -148,6 +148,28 @@ mod tests {
         assert_eq!(app.state.vibration, 0.0, "the strength still moves, down to the slider's left end");
     }
 
+
+    #[test]
+    fn the_lock_screens_picture_is_chosen_from_the_settings_page() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Settings, &f, &i);
+        tap(&mut app, &f, &i, Action::Open(Screen::Wallpaper));
+        assert_eq!(app.screen(), Screen::Wallpaper, "the settings page opens the picture worn");
+        tap(&mut app, &f, &i, Action::Open(Screen::WallpaperPick));
+        assert_eq!(app.screen(), Screen::WallpaperPick, "and it goes on to the five to choose from");
+        app.frame(&f, &i);
+        let picks = app.frame(&f, &i).hits.iter().filter(|h| matches!(h.action, Action::Wallpaper(_))).count();
+        assert_eq!(picks, gorp_wallpaper_count(), "every picture the package carries is there to choose");
+        tap(&mut app, &f, &i, Action::Wallpaper(3));
+        assert_eq!(app.state.wallpaper, 3);
+        assert_eq!(app.screen(), Screen::Wallpaper, "the page behind shows what was chosen");
+    }
+
+    /// How many pictures the package carries.
+    fn gorp_wallpaper_count() -> usize {
+        crate::wallpaper::COUNT
+    }
+
     #[test]
     fn the_language_chosen_is_spoken_on_every_page() {
         let (f, i) = (fonts(), info());

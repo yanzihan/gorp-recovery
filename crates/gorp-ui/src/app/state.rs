@@ -35,6 +35,9 @@ pub struct State {
     /// The time is taken from the network when it can be, as One UI's
     /// automatic date and time does, rather than left as the phone keeps it.
     pub auto_time: bool,
+    /// The lock screen's picture, counted from nothing, as the package
+    /// carries them.
+    pub wallpaper: u8,
     /// The time of day as the clock shows it now, put in by the shell
     /// whenever it changes, for the page that shows it live.
     pub now: String,
@@ -188,6 +191,7 @@ impl Default for State {
             time_zone: 0,
             hour24: true,
             auto_time: true,
+            wallpaper: 0,
             now: String::new(),
             date: String::new(),
             clock_parts: (2026, 1, 1, 0, 0),

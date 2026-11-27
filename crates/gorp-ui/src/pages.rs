@@ -88,6 +88,8 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Filesystems => filesystems(cx),
         Screen::Filesystem => filesystem(cx),
         Screen::PartWork => part_work(cx),
+        Screen::Wallpaper => wallpaper(cx),
+        Screen::WallpaperPick => wallpaper_pick(cx),
         Screen::Language => language(cx),
         Screen::TimeZone => time_zone(cx),
         Screen::DateTime => date_time(cx),
@@ -336,7 +338,10 @@ pub fn settings(cx: &Ctx) -> Frame {
     if let Some(r) = vibration.below {
         out.push(Hit { rect: r, action: Action::Toggle(Switch::Vibrate) });
     }
-    y = widgets::section(&mut c, t, f, vibration.bottom, l.pick(["通用", "一般", "General"]));
+    y = widgets::section(&mut c, t, f, vibration.bottom, l.pick(["锁屏", "鎖屏", "Lock screen"]));
+    let lock = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["锁屏壁纸", "鎖屏桌布", "Lock screen wallpaper"]))]);
+    out.extend(hits(&lock.rows, &[Action::Open(Screen::Wallpaper)]));
+    y = widgets::section(&mut c, t, f, lock.bottom, l.pick(["通用", "一般", "General"]));
     let general = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(LANGUAGE)).subtitle(l.named()).sub_tint(t.pal.sub_value),
         Row::new(l.pick(DATE_TIME)),
@@ -2961,6 +2966,52 @@ pub fn editor(cx: &Ctx) -> Frame {
 }
 
 /// The languages the pages speak, each named in itself, to speak another.
+/// The lock screen's picture: the one worn, as tall as the page holds it,
+/// and the entry that goes to the five to choose from.
+pub fn wallpaper(cx: &Ctx) -> Frame {
+    let (t, f, s, l) = (cx.t, cx.f, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    // The picture stands in the panel's own shape, as it does on the lock
+    // screen, and as tall as the room under the bar gives it.
+    let room = m.h as f32 - top - m.dp(150.0);
+    let (tall, wide) = (room.min(m.dp(430.0)), room.min(m.dp(430.0)) * m.w as f32 / m.h as f32);
+    let rect = Rect::new((m.w as f32 - wide) / 2.0, top, wide, tall);
+    crate::wallpaper::draw(s.wallpaper as usize, &mut c, rect, m.dp(18.0));
+    let y = rect.y + rect.h + m.card_gap;
+    let list = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["更换壁纸", "更換桌布", "Change wallpaper"]))]);
+    out.extend(hits(&list.rows, &[Action::Open(Screen::WallpaperPick)]));
+    Frame::new(t, fit(c, t, list.bottom), out, l.pick(["锁屏壁纸", "鎖屏桌布", "Lock screen wallpaper"]), top)
+}
+
+/// The five pictures the package carries, the one worn ringed in the blue
+/// the pages mark their choices with.
+pub fn wallpaper_pick(cx: &Ctx) -> Frame {
+    let (t, s, l) = (cx.t, cx.state, cx.state.lang);
+    let m = &t.m;
+    let mut c = page(cx);
+    let mut out = Vec::new();
+    let top = m.content_top;
+    let (side, gap) = (m.margin, m.dp(12.0));
+    let cols = 3usize;
+    let cell = (m.w as f32 - side * 2.0 - gap * (cols as f32 - 1.0)) / cols as f32;
+    let tall = cell * m.h as f32 / m.w as f32;
+    for k in 0..crate::wallpaper::COUNT {
+        let (col, row) = (k % cols, k / cols);
+        let rect = Rect::new(side + (cell + gap) * col as f32, top + (tall + gap) * row as f32, cell, tall);
+        crate::wallpaper::draw(k, &mut c, rect, m.dp(14.0));
+        if k == s.wallpaper as usize {
+            let (grow, ring) = (m.dp(3.0), m.dp(2.5));
+            c.stroke_round_rect(rect.x - grow, rect.y - grow, rect.w + grow * 2.0, rect.h + grow * 2.0, m.dp(17.0), ring, t.pal.accent);
+        }
+        out.push(Hit { rect, action: Action::Wallpaper(k as u8) });
+    }
+    let rows = crate::wallpaper::COUNT.div_ceil(cols);
+    Frame::new(t, fit(c, t, top + (tall + gap) * rows as f32), out, l.pick(["更换壁纸", "更換桌布", "Change wallpaper"]), top)
+}
+
 pub fn language(cx: &Ctx) -> Frame {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     let mut c = page(cx);

@@ -22,6 +22,7 @@ pub mod wlan_icon;
 pub mod term;
 pub mod theme;
 pub mod widgets;
+pub mod wallpaper;
 
 pub use app::App;
 pub use canvas::Canvas;

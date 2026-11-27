@@ -136,6 +136,10 @@ pub enum Screen {
     /// tells its hours over twenty-four or twelve, and the time as it
     /// stands.
     DateTime,
+    /// The lock screen's picture: the one worn, and the page that changes it.
+    Wallpaper,
+    /// The five pictures the package carries, to choose one.
+    WallpaperPick,
     /// Setting the date by hand, and the time.
     SetDate,
     SetTime,
@@ -217,6 +221,8 @@ pub enum Action {
     Back,
     Theme { dark: bool },
     Toggle(Switch),
+    /// Wear the picture at this index on the lock screen.
+    Wallpaper(u8),
     /// Set one part of the date and the time by hand: the year, the month,
     /// the day, the hour or the minute.
     SetYear(i32),
