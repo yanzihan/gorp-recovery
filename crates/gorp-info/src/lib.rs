@@ -52,6 +52,15 @@ pub struct DeviceInfo {
     /// `zh-CN`.
     pub locale: Option<String>,
     pub security_patch: Option<PatchLevel>,
+    /// `gsm.version.baseband`; where the recovery runs what the system keeps
+    /// no radio properties for, the modem image's own build id.
+    pub baseband: Option<String>,
+    /// `ro.build.PDA`, the firmware build the system's properties name.
+    pub build: Option<String>,
+    /// The installed system's SELinux mode, `Enforcing` or `Permissive`.
+    pub se_state: Option<String>,
+    /// The carrier software version, over the sales and carrier codes.
+    pub carrier: Option<String>,
     pub kernel: String,
     pub storage: Storage,
     pub battery: Option<Battery>,
@@ -121,6 +130,10 @@ pub struct Battery {
     pub full: Option<u64>,
     /// Voltage in µV.
     pub voltage: Option<u64>,
+    /// The power the charger puts into the battery, in milliwatts: the
+    /// phone's own reading, or the voltage times the current where it keeps
+    /// none.
+    pub milli_watts: Option<u32>,
     /// A charger charging it quickly, as Samsung's Qualcomm phones tell
     /// beside their power supplies.
     pub quick: bool,
@@ -168,7 +181,8 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
         // The system names the exact edition; the configured model covers a
         // system whose partitions are not mounted.
         model: system.get("ro.product.marketname").unwrap_or_else(|| cfg.device.model.clone()),
-        product_model: system.get("ro.product.model"),
+        // The vendor build names the product, where the system one does not.
+        product_model: system.get("ro.product.vendor.model").or_else(|| system.get("ro.product.model")),
         serial: gorp_block::boot_param("androidboot.serialno")?.or_else(|| system.get("ro.serialno")),
         built: std::fs::read_to_string(format!("/{}", gorp_config::ramdisk::BUILT)).ok().map(|s| s.trim().to_string()),
         codename: cfg.device.codename.clone(),
@@ -182,6 +196,10 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
         firmware: gorp_block::boot_param("androidboot.bootloader")?,
         locale: system.get("ro.product.locale"),
         security_patch: system.get("ro.build.version.security_patch").map(|s| s.parse()).transpose()?,
+        baseband: system.get("gsm.version.baseband").or_else(|| system.get("ril.sw_ver")).or_else(modem_build),
+        build: system.get("ro.build.PDA").or_else(|| system.get("ro.build.version.incremental")),
+        se_state: se_state(&system),
+        carrier: carrier(&system),
         kernel: kernel_release()?,
         storage: storage()?,
         battery,
@@ -261,6 +279,48 @@ pub fn installed_props() -> Result<HashMap<String, String>> {
         }
     }
     Ok(props)
+}
+
+/// The modem image's own build id, from the version file the modem
+/// partition's mount carries: the recovery runs no radio, so it has no
+/// `gsm.version.baseband` to read.
+fn modem_build() -> Option<String> {
+    let text = fs::read_to_string("/vendor/firmware-modem/verinfo/ver_info.txt").ok()?;
+    // The modem's build id sits under the key naming the modem, which
+    // usually is `modem` and on the S20+ is `modem_sdx55m`, the chip named
+    // after the part. The keys naming the other images of the same build —
+    // the applications processor, the boot chains — name themselves, so a
+    // key starting with `modem` is the modem's own.
+    let parse = |l: &str| l.split('"').nth(3).map(|v| v.trim().trim_end_matches(',').to_string());
+    text.lines()
+        .filter(|l| l.contains("\":"))
+        .map(|l| (l.split('"').nth(1).unwrap_or_default(), parse(l)))
+        .find(|(key, _)| key.starts_with("modem"))
+        .and_then(|(_, value)| value)
+}
+
+/// Whether the installed system enforces SELinux: from its own property,
+/// or, where it keeps none, from the mode the kernel booted in.
+fn se_state(system: &SystemProps) -> Option<String> {
+    let enforcing = match system.get("ro.build.selinux.enforce").as_deref() {
+        Some("1") => true,
+        Some("0") => false,
+        _ => fs::read_to_string("/sys/fs/selinux/enforce").ok().map(|v| v.trim() == "1")?,
+    };
+    Some(if enforcing { "Enforcing".into() } else { "Permissive".into() })
+}
+
+/// The carrier software version the sales channel names, over the sales and
+/// carrier codes, as the stock's page shows them; none where the system
+/// keeps neither.
+fn carrier(system: &SystemProps) -> Option<String> {
+    let version = system.get("mdc.omc.config_version")?;
+    let sales = system.get("ro.csc.sales_code").unwrap_or_default();
+    let carrierid = system.get("ro.boot.carrierid").unwrap_or_default();
+    if sales.is_empty() && carrierid.is_empty() {
+        return Some(version);
+    }
+    Some(format!("{version}\n{sales}/{sales}/{carrierid}"))
 }
 
 fn read(path: impl AsRef<Path>) -> Result<String> {
@@ -415,12 +475,30 @@ fn battery(root: &Path) -> Result<Option<Battery>> {
         design: parse_opt(dir.join("charge_full_design"), "charge_full_design")?,
         full: parse_opt(dir.join("charge_full"), "charge_full")?,
         voltage: parse_opt(dir.join("voltage_now"), "voltage_now")?,
+        milli_watts: watts(&dir)?,
         // How quickly the charger charges: 0 normally, then fast, flash,
         // turbo and super, which the stock SystemUI all counts quick.
         quick: parse_opt::<u8>(root.with_file_name("qcom-battery").join("quick_charge_type"), "quick_charge_type")?.is_some_and(|k| (1..=4).contains(&k)),
         plugged,
         sources,
     }))
+}
+
+/// The power going into the battery, in watts: what the fuel gauge reads,
+/// or the battery's voltage times the current it takes where the gauge
+/// keeps no power reading of its own.
+fn watts(dir: &Path) -> Result<Option<u32>> {
+    if let Some(uw) = parse_opt::<u64>(dir.join("power_now"), "power_now")? {
+        return Ok(Some((uw / 1000) as u32));
+    }
+    if let (Some(v), Some(i)) = (
+        parse_opt::<u64>(dir.join("voltage_now"), "voltage_now")?,
+        parse_opt::<u64>(dir.join("current_now"), "current_now")?,
+    ) && i > 0
+    {
+        return Ok(Some(((v as f64 * i as f64) / 1e9) as u32));
+    }
+    Ok(None)
 }
 
 /// Whether the power supply in `dir` says a charger or a computer is
