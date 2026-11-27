@@ -262,8 +262,9 @@ mod tests {
     #[test]
     fn a_flick_glides_on_and_comes_to_rest() {
         let f = fonts();
-        // Every reading there is, for a page long enough to glide on.
+        // The licence page, long enough to glide on and stop above its foot.
         let battery = gorp_info::Battery {
+            milli_watts: None,
             level: 80,
             charge: Charge::Discharging,
             temp: Some(300),
@@ -282,7 +283,7 @@ mod tests {
             battery: Some(battery),
             ..info()
         };
-        let mut app = App::new(Screen::Specs, W, H, PPD);
+        let mut app = App::new(Screen::FontLicense, W, H, PPD);
         app.frame(&f, &i);
         let lift = flick(&mut app, &f, 1000, 20.0);
         let lifted = app.top().1;
