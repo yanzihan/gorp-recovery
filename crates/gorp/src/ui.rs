@@ -814,19 +814,32 @@ fn set_clock(unix: i64) -> Result<()> {
     Ok(())
 }
 
-/// The paths the phone's torch is lit through, the first that is there: the
-/// LED class Samsung's phones give it, in the order they name them.
-const TORCHES: [&str; 4] = [
-    "/sys/class/leds/led:torch_0/brightness",
-    "/sys/class/leds/torch-sec1/brightness",
-    "/sys/class/leds/led:flash_0/brightness",
-    "/sys/class/camera/flash/rear_flash",
+/// The switch that gives the torch its power and the torch itself, the
+/// first of each that is there: the LEDs Samsung's phones name it in, and
+/// the older SEC one.
+const TORCHES: [(&str, &str); 3] = [
+    ("/sys/class/leds/led:switch_0/brightness", "/sys/class/leds/led:torch_0/brightness"),
+    ("/sys/class/leds/led:switch_1/brightness", "/sys/class/leds/led:torch_1/brightness"),
+    ("", "/sys/class/leds/torch-sec1/brightness"),
 ];
 
-/// Light the torch, full strength, or put it out.
+/// Light the torch, at half its strength, or put it out: the switch is
+/// turned on first and off last, as the phone's own camera does.
 fn torch(on: bool) -> Result<()> {
-    let path = TORCHES.iter().find(|p| Path::new(p).exists()).context("the phone names no torch")?;
-    std::fs::write(path, if on { "255" } else { "0" }).with_context(|| format!("write to {path}"))?;
+    let (switch, torch) = TORCHES.iter().find(|(_, led)| Path::new(led).exists()).context("the phone names no torch")?;
+    let write = |path: &str, value: &str| -> Result<()> {
+        if !path.is_empty() {
+            std::fs::write(path, value).with_context(|| format!("write {value} to {path}"))?;
+        }
+        Ok(())
+    };
+    if on {
+        write(switch, "255")?;
+        write(torch, "255")?;
+    } else {
+        write(torch, "0")?;
+        write(switch, "0")?;
+    }
     gorp_sys::kmsg(&format!("the torch is {}", if on { "on" } else { "off" }))?;
     Ok(())
 }
@@ -1596,14 +1609,6 @@ impl<'a> Pages<'a> {
                 let t0 = Instant::now();
                 self.app.compose(&mut self.screen, &self.fonts, &self.info, &self.shown_clock, now);
                 let compose = t0.elapsed();
-                if self.app.locked() && !self.lock_logged {
-                    self.lock_logged = true;
-                    let (small, sheet) = self.app.lock_ink();
-                    gorp_sys::kmsg(&format!("the lock's small picture is {small} sharp, its own {sheet}"))?;
-                }
-                if !self.app.locked() {
-                    self.lock_logged = false;
-                }
                 let t1 = Instant::now();
                 self.surface.present(&self.screen)?;
                 let present = t1.elapsed();

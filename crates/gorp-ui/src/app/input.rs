@@ -44,20 +44,22 @@ impl App {
                     let t = self.theme();
                     // A finger on either of the shortcuts asks for it, and
                     // asks for nothing else.
-                    self.lock_shortcut = [LockShortcut::Screenshot, LockShortcut::Torch]
+                    self.lock_shortcut = [LockShortcut::Reboot, LockShortcut::Torch]
                         .into_iter()
                         .find(|&which| self.lock_shortcut_rect(&t, which).contains(x, y));
-                    self.lock_from = Some(y);
+                    self.lock_from = Some((x, y));
                     self.lock_slide = if self.lock_shortcut.is_some() { 0.0 } else { self.lock_slide };
                 }
-                Touch::Move(_, y) => {
+                Touch::Move(x, y) => {
                     if self.lock_shortcut.is_none()
-                        && let Some(from) = self.lock_from
+                        && let Some((from_x, from_y)) = self.lock_from
                     {
-                        // The panel slides up out of the way, as the stock's
-                        // does, and opens past most of the way.
-                        let span = self.h as f32 * 0.22;
-                        let slide = ((from - y) / span).clamp(0.0, 1.0);
+                        // A finger drags anywhere, any way: the words on the
+                        // screen go up with it, and past most of the way the
+                        // lock gives.
+                        let span = self.h as f32 * 0.20;
+                        let away = ((x - from_x).powi(2) + (y - from_y).powi(2)).sqrt();
+                        let slide = (away / span).clamp(0.0, 1.0);
                         if (slide - self.lock_slide).abs() > 0.001 {
                             self.lock_slide = slide;
                             self.dirty = true;
@@ -73,7 +75,11 @@ impl App {
                     self.lock_slide = 0.0;
                     if let Some(which) = shortcut {
                         return match which {
-                            LockShortcut::Screenshot => vec![Effect::Haptic, Effect::Screenshot { storage: false }],
+                            LockShortcut::Reboot => {
+                                self.unlock_panel(now);
+                                self.open(Screen::Reboot);
+                                vec![Effect::Haptic]
+                            }
                             LockShortcut::Torch => {
                                 // The button's own state turns with it, so
                                 // the next press puts it out.

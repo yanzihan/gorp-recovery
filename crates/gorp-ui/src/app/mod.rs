@@ -2,7 +2,7 @@
 //! and the clock do to it, and what it asks of the runtime in return. Each
 //! page's own types, methods and tests are in the module named for it.
 
-use crate::canvas::{soften, Canvas, Run};
+use crate::canvas::{Canvas, Run};
 use crate::charge;
 use crate::color::Rgba;
 use crate::editor::{self, Editor};
@@ -223,6 +223,7 @@ pub enum Action {
     Toggle(Switch),
     /// Wear the picture at this index on the lock screen.
     Wallpaper(u8),
+
     /// Set one part of the date and the time by hand: the year, the month,
     /// the day, the hour or the minute.
     SetYear(i32),
@@ -384,8 +385,8 @@ pub enum Key {
 /// without taking the lock away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LockShortcut {
-    /// Save what the panel shows, as the power menu does.
-    Screenshot,
+    /// Go to the page that reboots the phone, which asks again what to.
+    Reboot,
     /// Light the phone's torch, or put it out.
     Torch,
 }
@@ -717,10 +718,6 @@ const EDGE_BACK_PERIOD: f32 = 0.25;
 /// Two taps on the dark panel this close together, in milliseconds, light it
 /// again, as the phone's own system does.
 const DOUBLE_TAP_MS: u64 = 400;
-/// A pixel of every this many of the page is kept for the picture the lock
-/// screen keeps behind itself, small enough to soften cheaply and soft
-/// enough once stretched back.
-const LOCK_STEP: u32 = 10;
 /// The back cue sits this far, in dp, above where the finger came down,
 /// and stays at that height however the finger then wanders.
 const CUE_LIFT_DP: f32 = 9.0;
@@ -1075,17 +1072,10 @@ pub struct App {
     /// How far the lock screen's bar has been slid towards unlocking, from 0
     /// to 1, and where the finger came down to slide it.
     lock_slide: f32,
-    lock_from: Option<f32>,
+    /// Where the finger went down on the lock screen, until it lifts.
+    lock_from: Option<(f32, f32)>,
     /// The lock screen's shortcut a finger went down on, until it lifts.
     lock_shortcut: Option<LockShortcut>,
-    /// What the panel showed, frosted, kept while the lock screen stands.
-    glass: Option<Canvas>,
-    /// The page the panel showed last, one pixel in [`LOCK_STEP`] of each
-    /// way, for the lock screen to keep soft behind itself.
-    behind: Option<Canvas>,
-    /// The frost the lock screen took last, and whether it blurred anything,
-    /// for the shell to tell the log.
-    frosted: Option<(u32, bool)>,
     /// The first of the power key and volume down gone down, waiting for
     /// the other to take a screenshot, and when it went down.
     chord: Option<(Key, u64)>,
@@ -1261,9 +1251,6 @@ impl App {
             lock_slide: 0.0,
             lock_from: None,
             lock_shortcut: None,
-            glass: None,
-            behind: None,
-            frosted: None,
             tracker: Tracker::default(),
             fling: None,
             glide: None,

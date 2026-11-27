@@ -280,9 +280,6 @@ impl App {
             Action::Wallpaper(k) => {
                 self.state.wallpaper = k.min(crate::wallpaper::COUNT as u8 - 1);
                 self.refresh();
-                // The picture chosen shows on the page behind, as the
-                // stock's picker goes back to it.
-                return self.back(now);
             }
             Action::Language(l) => {
                 self.state.lang = l;

@@ -44,7 +44,6 @@ impl App {
     pub(super) fn wake_locked(&mut self, now: u64) {
         self.wake(now);
         self.locked = true;
-        self.glass = None;
         self.dirty = true;
     }
 
@@ -62,37 +61,9 @@ impl App {
         }
     }
 
-    /// The wash the shell lays over the frosted page under the lock screen.
-    pub fn lock_veil(&self) -> Rgba {
-        self.theme().pal.bg.with_alpha(150)
-    }
-
-    /// How much ink the small picture kept for the lock, and the lock's own
-    /// picture, hold, for the log to tell one blank from the other.
-    pub fn lock_ink(&self) -> (u64, u64) {
-        (self.behind.as_ref().map_or(0, |c| c.sharpness()), self.glass.as_ref().map_or(0, |c| c.sharpness()))
-    }
-
-    /// The small picture kept for the lock, and the lock's own, as pictures,
-    /// for telling what the lock is made of.
-    pub fn lock_pictures(&self) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
-        let png = |c: &Option<Canvas>| {
-            let mut out = Vec::new();
-            c.as_ref().filter(|c| c.whole()).and_then(|c| c.write_png(&mut out).ok()).map(|()| out)
-        };
-        (png(&self.behind), png(&self.glass))
-    }
-
-    /// The frost the lock screen took last, and whether it blurred anything,
-    /// for the shell to tell the log.
-    pub fn take_frost(&mut self) -> Option<(u32, bool)> {
-        self.frosted.take()
-    }
-
     /// A finger taking the lock screen away.
     pub(super) fn unlock_panel(&mut self, now: u64) {
         self.locked = false;
-        self.glass = None;
         self.stir(now);
         self.dirty = true;
     }
@@ -163,7 +134,6 @@ impl App {
         self.curtain.set(false, now);
         self.display_on = false;
         self.locked = false;
-        self.glass = None;
         self.bright = full_brightness();
         match std::mem::replace(&mut self.drag, Drag::Idle) {
             Drag::Confirm { .. } => {
@@ -389,8 +359,8 @@ mod tests {
 
 
     #[test]
-    fn the_locks_shortcuts_answer_without_opening_it() {
-        let (f, i) = (fonts(), info());
+    fn the_locks_shortcuts_answer_from_the_lock_screen() {
+        let f = fonts();
         let mut app = App::new(Screen::Home, W, H, PPD);
         press(&mut app, Key::Power, 0);
         press(&mut app, Key::Power, 500);
@@ -402,10 +372,13 @@ mod tests {
         assert!(app.locked(), "the lock stays");
         assert!(app.touch(Touch::Down(torch.0, torch.1), &f, 800).is_empty());
         assert_eq!(app.touch(Touch::Up, &f, 820), vec![Effect::Haptic, Effect::Torch(false)], "a second press puts it out");
-        let shot = app.lock_shortcut_rect(&t, LockShortcut::Screenshot).centre();
-        assert!(app.touch(Touch::Down(shot.0, shot.1), &f, 900).is_empty());
-        assert_eq!(app.touch(Touch::Up, &f, 920), vec![Effect::Haptic, Effect::Screenshot { storage: false }]);
-        assert!(app.locked(), "and the lock stays through that too");
+        // The other shortcut opens the page that reboots, which is what a
+        // finger at a locked recovery wants.
+        let restart = app.lock_shortcut_rect(&t, LockShortcut::Reboot).centre();
+        assert!(app.touch(Touch::Down(restart.0, restart.1), &f, 900).is_empty());
+        assert_eq!(app.touch(Touch::Up, &f, 920), vec![Effect::Haptic], "it taps the motor and opens the page");
+        assert!(!app.locked(), "and the panel opens with it");
+        assert_eq!(app.screen(), Screen::Reboot);
     }
 
     #[test]
@@ -507,20 +480,6 @@ mod tests {
         assert!(!app.charge_shown(), "and takes the charging screen with it");
         app.tick(1900);
         assert!(app.charging.is_none());
-    }
-
-    #[test]
-    fn the_lock_screen_is_made_of_the_page_never_of_the_charging_screen() {
-        let (f, i) = (fonts(), DeviceInfo { battery: Some(battery_at(64, Charge::Charging)), ..info() });
-        let mut app = App::new(Screen::Home, W, H, PPD);
-        app.tick(0);
-        app.compose(&mut Canvas::new(W, H), &f, &i, "12:00", 100);
-        let page = app.behind.as_ref().map(Canvas::sharpness);
-        assert!(page.is_some(), "the page was kept for the lock");
-        app.plugged(1000, true);
-        app.compose(&mut Canvas::new(W, H), &f, &i, "12:00", 1000);
-        assert!(app.charge_shown(), "the charging screen showed");
-        assert_eq!(app.behind.as_ref().map(Canvas::sharpness), page, "the charging screen was not kept for the lock");
     }
 
     #[test]

@@ -33,7 +33,7 @@ impl App {
     pub fn lock_shortcut_rect(&self, t: &Theme, which: LockShortcut) -> Rect {
         let (w, h) = (t.m.w as f32, t.m.h as f32);
         let across = match which {
-            LockShortcut::Screenshot => Self::LOCK_SHORTCUT_LEFT,
+            LockShortcut::Reboot => Self::LOCK_SHORTCUT_LEFT,
             LockShortcut::Torch => Self::LOCK_SHORTCUT_RIGHT,
         };
         let r = t.m.dp(Self::LOCK_SHORTCUT_DP);
@@ -205,24 +205,11 @@ impl App {
         let charge = self.charging.as_ref().map_or(0.0, |c| c.shown.level(now));
         if charge < 1.0 {
             self.compose_page(out, f, info, clock, now);
-            // Kept while no lock stands over the page, one pixel in
-            // `LOCK_STEP` of each way: the lock's picture behind itself.
-            // Taken before the charging screen goes on, so that the lock
-            // screen woken later is made of the page, never of a cable's
-            // charging screen left under a dark panel. Only a page at rest
-            // is worth taking it from — a page being moved or let go has no
-            // picture of its own for the lock screen yet, and reading every
-            // pixel of a screen for a picture nobody looks at took more of
-            // a frame's time than all the rest of the drawing.
-            if !self.locked && self.display_on && matches!(self.drag, Drag::Idle) && !self.in_motion(now) {
-                self.behind = Some(out.thumbnail(LOCK_STEP));
-                self.glass = None;
-            }
         }
-        // A panel lit by a key or a tap shows the lock screen over what the
-        // page showed, kept small and soft behind it.
+        // A panel lit by a key or a tap shows the lock screen: its own
+        // picture, crisp, with nothing of the page kept behind it.
         if self.locked {
-            self.compose_glass(out, f, info, clock);
+            self.draw_lock(out, f, info, clock);
         }
         // The charging screen goes over both: a cable going in on a dark
         // panel lights it over the lock screen, which stays once it is gone.
@@ -230,40 +217,6 @@ impl App {
             self.compose_charging(out, f, info, charge, now);
         }
         out.dim(self.curtain.level(now));
-    }
-
-    /// The lock screen over what the panel shows: the page it came over, one
-    /// pixel in `LOCK_STEP` of each way kept, softened three times over and
-    /// stretched back behind a veil, with the day, the time and the bar on
-    /// it. That picture is made once while the lock stands.
-    fn compose_glass(&mut self, out: &mut Canvas, f: &Fonts, info: &DeviceInfo, clock: &str) {
-        let (w, h) = (out.w, out.h);
-        if self.glass.is_none() {
-            let t = self.theme();
-            let mut small = match &self.behind {
-                Some(page) => page.clone(),
-                None => Canvas::filled(w, h, t.pal.bg).thumbnail(LOCK_STEP),
-            };
-            // Three passes of a small blur are smoother than one of a large
-            // one, and cheaper than blurring the page whole.
-            soften(&mut small, 2);
-            let mut sheet = Canvas::new(w, h);
-            sheet.blit_scaled(&small, w, h);
-            let veil = match t.dark {
-                true => Rgba::rgb(0, 0, 0).with_alpha(96),
-                false => Rgba::rgb(250, 250, 252).with_alpha(110),
-            };
-            // A veil, blended over the picture rather than painted over it:
-            // the page behind is to be seen through it, softened.
-            sheet.shade_rows(0, h, |_, _| veil);
-            self.glass = Some(sheet);
-        }
-        if let Some(sheet) = &self.glass
-            && sheet.data.len() == out.data.len()
-        {
-            out.data.copy_from_slice(&sheet.data);
-        }
-        self.draw_lock(out, f, info, clock);
     }
 
     /// The lock screen: the picture the settings chose, the bar with
@@ -276,6 +229,12 @@ impl App {
         // The picture the lock screen wears fills the panel, as the stock's
         // wallpaper does.
         crate::wallpaper::draw(self.state.wallpaper as usize, out, Rect::new(0.0, 0.0, w, h), 0.0);
+        // As far as the settings' slider says, a black veil over it, so the
+        // words on a bright picture still read.
+        if self.state.lock_dim > 0.0 {
+            let veil = Rgba::rgb(0, 0, 0).with_alpha((self.state.lock_dim.clamp(0.0, 1.0) * 200.0).round() as u8);
+            out.shade_rows(0, out.h, |_, _| veil);
+        }
         // The bar over it: GORP's name on the left, its marks on the right.
         let mut bar = self.bar(clock, info);
         bar.carrier = Some(lang.pick(["GORP恢复模式", "GORP恢復模式", "GORP Recovery"]));
@@ -290,7 +249,7 @@ impl App {
         // The two shortcuts, as frosted circles either side of the foot: a
         // screenshot on the left, the torch on the right, both of them for
         // the recovery rather than the stock's phone and camera.
-        for (icon, which) in [(Icon::Screenshot, LockShortcut::Screenshot), (Icon::Torch, LockShortcut::Torch)] {
+        for (icon, which) in [(Icon::Power, LockShortcut::Reboot), (Icon::Torch, LockShortcut::Torch)] {
             let rect = self.lock_shortcut_rect(&t, which);
             out.fill_circle(rect.centre().0, rect.centre().1, rect.w / 2.0, LOCK_SHORTCUT_INK);
             icons::glyph(out, icon, rect.centre().0, rect.centre().1, t.m.dp(Self::LOCK_SHORTCUT_ICON_DP), LOCK_INK);
@@ -949,10 +908,7 @@ mod tests {
         app.wake_locked(1000);
         let mut glass = Canvas::new(W, H);
         app.compose(&mut glass, &f, &i, "09:22", 1000);
-        assert!(sharpness(&glass) * 3 < sharpness(&plain), "frosted {} against {} plain", sharpness(&glass), sharpness(&plain));
-        let (small, sheet) = app.lock_ink();
-        assert!(small > 0, "the page kept small has ink: {small}");
-        assert!(sheet > 0, "and so does the lock's own picture: {sheet}");
+        assert!(sharpness(&glass) > sharpness(&plain) / 2, "the lock screen is its own picture, not the page softened");
     }
 
     #[test]

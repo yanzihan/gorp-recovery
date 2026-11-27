@@ -9,6 +9,8 @@ pub enum Slider {
     Brightness,
     /// How strongly the motor taps.
     Vibration,
+    /// How far the lock screen darkens its picture.
+    LockDim,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,7 @@ impl App {
         match which {
             Slider::Brightness => self.state.brightness,
             Slider::Vibration => self.state.vibration,
+            Slider::LockDim => self.state.lock_dim,
         }
     }
 
@@ -72,6 +75,7 @@ impl App {
         let value = match which {
             Slider::Brightness => &mut self.state.brightness,
             Slider::Vibration => &mut self.state.vibration,
+            Slider::LockDim => &mut self.state.lock_dim,
         };
         *value = level.clamp(if which == Slider::Brightness { MIN_BRIGHTNESS } else { 0.0 }, 1.0);
         let value = *value;
@@ -162,7 +166,7 @@ mod tests {
         assert_eq!(picks, gorp_wallpaper_count(), "every picture the package carries is there to choose");
         tap(&mut app, &f, &i, Action::Wallpaper(3));
         assert_eq!(app.state.wallpaper, 3);
-        assert_eq!(app.screen(), Screen::Wallpaper, "the page behind shows what was chosen");
+        assert_eq!(app.screen(), Screen::WallpaperPick, "the pictures stay where they are, one of them rung");
     }
 
     /// How many pictures the package carries.
