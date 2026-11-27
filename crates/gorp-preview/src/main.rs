@@ -131,7 +131,12 @@ fn main() -> Result<()> {
         eprintln!("axis {tag}: {min}..{max} (default {def})");
     }
 
-    let cfg = DeviceConfig::load(root.join("devices/p3q.toml"))?;
+    // The phone the pages are drawn for, p3q unless `--size` names another.
+    let code = match args.iter().position(|a| a == "--size") {
+        Some(k) => args.get(k + 1).ok_or_else(|| anyhow!("--size needs a codename"))?.clone(),
+        None => "p3q".to_string(),
+    };
+    let cfg = DeviceConfig::load(root.join(format!("devices/{code}.toml")))?;
     let (w, h) = (cfg.display.width, cfg.display.height);
     let ppd = cfg.display.density as f32 / 160.0;
     let light = Theme::light(w, h, ppd);
@@ -183,6 +188,61 @@ fn main() -> Result<()> {
                     println!("wrote {}", path.display());
                 }
             }
+            return Ok(());
+        }
+        // The charging screen the stock draws, at a few moments of its
+        // colours' drift.
+        Some("--charge") => {
+            let mut info = p3q(&cfg);
+            info.battery = Some(Battery {
+                milli_watts: Some(25_000),
+                level: 98,
+                charge: Charge::Charging,
+                temp: Some(316),
+                health: Some("Good".into()),
+                cycles: Some(300),
+                design: Some(5_000_000),
+                full: Some(4_880_000),
+                voltage: Some(4_348_000),
+                quick: true,
+                plugged: true,
+                sources: vec!["usb".into()],
+            });
+            let t = Theme::light(w, h, ppd);
+            let dither = gorp_ui::glow::Dither::new(w as usize, h as usize);
+            let mut battery = info.battery.clone().expect("just set");
+            for (level, ms) in [(98, 0u64), (98, 1500), (50, 1500), (5, 1500)] {
+                battery.level = level;
+                let mut art = gorp_ui::charge::Art::new(&fonts, &t.m, lang, &battery)?;
+                let mut c = Canvas::new(w, h);
+                gorp_ui::charge::draw(&mut c, &mut art, &t.m, level, ms, &dither);
+                let path = out.join(format!("charge-{level}-{ms}.png"));
+                write_png(&path, &c)?;
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
+        // The capsule the software page's build number answers with, over
+        // the page, as the screen draws it.
+        Some("--toast") => {
+            let mut info = p3q(&cfg);
+            info.panel = Some((w, h));
+            let mut app = App::new(Screen::Specs, w, h, ppd);
+            app.state.lang = lang;
+            app.report_soft(
+                lang.pick([
+                    "这是一个恢复模式，没有开发者选项！",
+                    "這是一個復原模式，沒有開發人員選項！",
+                    "This is a recovery; it has no Developer options!",
+                ]),
+                0,
+            );
+            app.frame(&fonts, &info);
+            let mut c = Canvas::new(w, h);
+            app.compose(&mut c, &fonts, &info, CLOCK, 0);
+            let path = out.join("toast.png");
+            write_png(&path, &c)?;
+            println!("wrote {}", path.display());
             return Ok(());
         }
         // The lock screen itself, drawn over nothing: the picture the
@@ -319,6 +379,10 @@ fn main() -> Result<()> {
                         wlan: Some(mark),
                         data: Some(false),
                         temp: Some(316),
+                        speed: true,
+                        temp_f: false,
+                        sim: true,
+                        five_g: true,
                     };
                     widgets::status_bar(&mut row, &t, &fonts, &bar, t.pal.status);
                     rows.lay(&row, 0, (k as u32 * strip) as i32, 1.0);
@@ -349,7 +413,7 @@ fn main() -> Result<()> {
                 let mut c = Canvas::filled(w, strip * states.len() as u32, t.pal.bg);
                 for (k, (level, bolt)) in states.iter().enumerate() {
                     let mut row = Canvas::filled(w, strip, t.pal.bg);
-                    let bar = Bar { clock: "12:34", carrier: None, battery: Some((level.parse()?, *bolt)), wlan: None, data: None, temp: None };
+                    let bar = Bar { clock: "12:34", carrier: None, battery: Some((level.parse()?, *bolt)), wlan: None, data: None, temp: None, speed: false, temp_f: false, sim: false, five_g: false };
                     widgets::status_bar(&mut row, &t, &fonts, &bar, t.pal.status);
                     c.lay(&row, 0, (k as u32 * strip) as i32, 1.0);
                 }
@@ -556,7 +620,7 @@ fn main() -> Result<()> {
         // changes whoever made it wrote.
         Some("--gorp-notes") => {
             let mut newest = gorp_newest();
-            newest.version = "0.4.2".into();
+            newest.version = "1.0.0".into();
             newest.published = Some("2026-11-23".into());
             let lines: Vec<String> = [
                 "-新增：安装页可直接刷写 super 内的单个逻辑分区（system、vendor、product、odm）",
@@ -774,7 +838,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 147] = [
+    let pages: [PageShot; 155] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -1164,6 +1228,16 @@ fn main() -> Result<()> {
         ("56-time-zone-dark-london", Screen::TimeZone, true, &|app| app.state.time_zone = 5),
         ("57-logs-light", Screen::Logs, false, &|_| {}),
         ("58-license-light", Screen::License, false, &|_| {}),
+        ("58-about-gorp-light", Screen::AboutGorp, false, &|_| {}),
+        ("04-status-bar-light", Screen::StatusBar, false, &|_| {}),
+        ("04-temp-unit-light", Screen::TempUnit, false, &|_| {}),
+        ("04-status-bar-wifi-light", Screen::StatusBar, false, &|app| {
+            app.set_wlan(joined(Joining::Connected(router_link())));
+        }),
+        ("08-status-light", Screen::Status, false, &|_| {}),
+        ("08-egg-light", Screen::Egg, false, &|_| {}),
+        ("08-status-dark", Screen::Status, true, &|_| {}),
+        ("58-about-gorp-dark", Screen::AboutGorp, true, &|_| {}),
         ("59-font-license-light", Screen::FontLicense, false, &|_| {}),
         ("70-erase-light", Screen::Erase, false, &|app| {
             app.set_asked(reset_asked());
@@ -1275,7 +1349,9 @@ fn main() -> Result<()> {
     }
 
     // The panel mid-gesture, to set beside recordings of the same moves.
-    let moments: [Moment; 27] = [
+    let moments: [Moment; 29] = [
+        ("08-battery-light", Screen::Battery, false, &|_, _| 2000),
+        ("08-battery-dark", Screen::Battery, true, &|_, _| 2000),
         ("08-about-light", Screen::About, false, &|_, _| 2000),
         ("08-about-dark", Screen::About, true, &|_, _| 2000),
         ("08-about-light-later", Screen::About, false, &|_, _| 9000),
@@ -1316,7 +1392,7 @@ fn main() -> Result<()> {
         ("187-home-title-going-dark", Screen::Home, true, &|app, f| {
             // The WLAN's row makes the page long enough to go on past the
             // fold.
-            app.state.wlan = Some(joined(Joining::Connected(router_link())));
+            app.set_wlan(joined(Joining::Connected(router_link())));
             app.frame(f, &info);
             hold(app, f, 1900.0, 1700.0)
         }),
@@ -1419,7 +1495,7 @@ fn battery_states(f: &Fonts, t: &Theme) -> Canvas {
     for (k, &battery) in states.iter().enumerate() {
         let mut bar = Canvas::new(t.m.w, row);
         bar.clear(t.pal.bg);
-        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, carrier: None, battery: Some(battery), wlan: None, data: None, temp: None }, t.pal.status);
+        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, carrier: None, battery: Some(battery), wlan: None, data: None, temp: None, speed: false, temp_f: false, sim: false, five_g: false }, t.pal.status);
         sheet.put(&bar, (row as usize * k) as i32);
     }
     sheet
@@ -1790,14 +1866,19 @@ fn p3q(cfg: &DeviceConfig) -> DeviceInfo {
         ram_kib: 15_472_464,
         panel: Some((cfg.display.width, cfg.display.height)),
         screen: cfg.display.diagonal,
-        os_version: Some("G9980ZHSGHZB1".into()),
-        android: Some("16".into()),
+        os_version: Some("CP2A.260605.016.MinsOS-2.0.0-beta5".into()),
+        android: Some("17".into()),
         firmware: Some("G9980ZHSGHZB1".into()),
         locale: Some("zh-CN".into()),
-        security_patch: Some(PatchLevel { year: 2025, month: 12, day: 5 }),
+        security_patch: Some(PatchLevel { year: 2026, month: 10, day: 5 }),
+        baseband: Some("MPSS.HI.4.3.3.c3-00050-LC_ALL_PACK-1.7516.231.18183.284".into()),
+        build: Some("S9480ZHU5BZJA".into()),
+        se_state: Some("Permissive".into()),
+        carrier: None,
         kernel: "5.4.304-openela-YanJiaMian+".into(),
         storage: Storage { total: 1_039_535_157_248, free: Some(620_652_802_048) },
         battery: Some(Battery {
+            milli_watts: None,
             level: 100,
             charge: Charge::Charging,
             temp: Some(316),
