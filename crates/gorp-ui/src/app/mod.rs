@@ -1076,6 +1076,9 @@ pub struct App {
     lock_from: Option<(f32, f32)>,
     /// The lock screen's shortcut a finger went down on, until it lifts.
     lock_shortcut: Option<LockShortcut>,
+    /// The last tap on the lock screen, when it was and where: two of them
+    /// in time put the panel back to sleep.
+    lock_tapped: Option<(u64, f32, f32)>,
     /// The first of the power key and volume down gone down, waiting for
     /// the other to take a screenshot, and when it went down.
     chord: Option<(Key, u64)>,
@@ -1251,6 +1254,7 @@ impl App {
             lock_slide: 0.0,
             lock_from: None,
             lock_shortcut: None,
+            lock_tapped: None,
             tracker: Tracker::default(),
             fling: None,
             glide: None,

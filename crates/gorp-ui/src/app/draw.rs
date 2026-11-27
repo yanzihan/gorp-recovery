@@ -10,6 +10,10 @@ const LOCK_INK: Rgba = Rgba::rgb(255, 255, 255);
 /// The circles its shortcuts stand in: black over the picture, halfway to
 /// see-through, as the stock's circles are.
 const LOCK_SHORTCUT_INK: Rgba = Rgba::rgb(0, 0, 0).with_alpha(96);
+/// The circle of a shortcut that is on: white, half seen through, with what
+/// it does drawn dark on it.
+const LOCK_SHORTCUT_LIT: Rgba = Rgba::rgb(255, 255, 255);
+const LOCK_SHORTCUT_ON_INK: Rgba = Rgba::rgb(0, 0, 0);
 
 impl App {
     /// The lock screen's own measures: the day's and the time's middles,
@@ -236,10 +240,16 @@ impl App {
         let grow = 1.0 + slide * 0.22;
         let ink = LOCK_INK.with_alpha(((1.0 - slide) * 255.0).round() as u8);
         let about = |x: f32, y: f32| (w / 2.0 + (x - w / 2.0) * grow, h / 2.0 + (y - h / 2.0) * grow);
-        // The bar over it: GORP's name on the left, its marks on the right.
+        // The bar over it: GORP's name on the left, its marks on the right,
+        // and the battery in the ink that reads over the picture as light
+        // or as dark as the picture is.
         let mut bar = self.bar(clock, info);
         bar.carrier = Some(lang.pick(["GORP恢复模式", "GORP恢復模式", "GORP Recovery"]));
-        widgets::status_bar(out, &t, f, &bar, ink);
+        let battery = match crate::wallpaper::lightness(self.state.wallpaper as usize) > 0.55 {
+            true => crate::theme::BATTERY_OVER_LIGHT,
+            false => crate::theme::BATTERY_OVER_DARK,
+        };
+        widgets::status_bar_in(out, &t, f, &bar, ink, battery);
         // The day and the time, the stock's own sizes at the stock's own
         // heights, and what sliding does under them.
         let dp = move |v: f32| t.m.dp(v) * grow;
@@ -256,8 +266,20 @@ impl App {
         for (icon, which) in [(Icon::Power, LockShortcut::Reboot), (Icon::Torch, LockShortcut::Torch)] {
             let rect = self.lock_shortcut_rect(&t, which);
             let (cx, cy) = about(rect.centre().0, rect.centre().1);
-            out.fill_circle(cx, cy, rect.w / 2.0 * grow, LOCK_SHORTCUT_INK.with_alpha(((1.0 - slide) * 96.0).round() as u8));
-            icons::glyph(out, icon, cx, cy, t.m.dp(Self::LOCK_SHORTCUT_ICON_DP) * grow, ink);
+            let fade = 1.0 - slide;
+            let round = t.m.dp(Self::LOCK_SHORTCUT_ICON_DP) * grow;
+            // The torch lit says so: its circle whitens, and its glyph turns
+            // dark on it.
+            match matches!(which, LockShortcut::Torch) && self.state.torch {
+                true => {
+                    out.fill_circle(cx, cy, rect.w / 2.0 * grow, LOCK_SHORTCUT_LIT.with_alpha((fade * 235.0).round() as u8));
+                    icons::glyph(out, icon, cx, cy, round, LOCK_SHORTCUT_ON_INK.with_alpha((fade * 255.0).round() as u8));
+                }
+                false => {
+                    out.fill_circle(cx, cy, rect.w / 2.0 * grow, LOCK_SHORTCUT_INK.with_alpha((fade * 96.0).round() as u8));
+                    icons::glyph(out, icon, cx, cy, round, ink);
+                }
+            }
         }
     }
 

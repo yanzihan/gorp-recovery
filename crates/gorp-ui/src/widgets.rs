@@ -6,7 +6,7 @@ use crate::geom::Rect;
 use crate::icons::{self, Icon};
 use crate::lang::Lang;
 use crate::sprite::Sprite;
-use crate::theme::Theme;
+use crate::theme::{BatteryInk, Theme};
 use crate::wlan_icon;
 
 /// Where a drawn card ends and where each of its rows lies, for hit testing.
@@ -251,6 +251,12 @@ const CARRIER_PX_DP: f32 = 13.5;
 /// their unit as the stock bar gives a speed. `ink` colours the clock and
 /// every mark but the battery.
 pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
+    status_bar_in(c, t, f, bar, ink, t.pal.battery);
+}
+
+/// [`status_bar`] with the battery's inks given: the lock screen wears them
+/// over the picture it shows, light over a dark one and dark over a light.
+pub fn status_bar_in(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba, battery_ink: BatteryInk) {
     let m = &t.m;
     let cy = m.status_cy;
     // Digits carry no descender, so centre on half their height (≈0.72 em).
@@ -267,7 +273,7 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     }
     let mut right = m.w as f32 - m.status_right;
     if let Some((level, bolt_kind)) = bar.battery {
-        let (art, ox, oy, bw) = battery(t, f, level, bolt_kind, right, cy - m.dp(BATTERY_LIFT_DP));
+        let (art, ox, oy, bw) = battery(t, f, level, bolt_kind, right, cy - m.dp(BATTERY_LIFT_DP), battery_ink);
         c.lay(&art, ox, oy, 1.0);
         right -= bw;
     }
@@ -460,16 +466,15 @@ fn speed(c: &mut Canvas, t: &Theme, f: &Fonts, figures: &str, unit: &str, right:
 /// the rest is that ink thinned; the figures stand in the ink the pill's
 /// background is not, and while the cable is in the bolt stands before them,
 /// inside the pill.
-fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32, cy: f32) -> (Canvas, i32, i32, f32) {
+fn battery(t: &Theme, f: &Fonts, level: u8, bolt_kind: Option<Bolt>, right: f32, cy: f32, ink: BatteryInk) -> (Canvas, i32, i32, f32) {
     let m = &t.m;
-    let ink = t.pal.battery;
     let (bh, bw0) = (m.dp(BATTERY_H_DP), m.dp(BATTERY_W_DP));
     let px = m.dp(BATTERY_DIGITS_DP);
     let text = level.to_string();
     let tw = Canvas::new(1, 1).text_width(&f.strong, &text, px);
-    // The figures are white in the light theme's dark pill, and dark in the
-    // dark theme's light one, as One UI 9 draws them.
-    let digits = if t.dark { Rgba::rgb(0x4d, 0x4d, 0x52) } else { Rgba::rgb(255, 255, 255) };
+    // The figures are as light as the pill is dark, as One UI 9 draws them.
+    let light_pill = u32::from(ink.level.r) + u32::from(ink.level.g) + u32::from(ink.level.b) > 3 * 128;
+    let digits = if light_pill { Rgba::rgb(0x4d, 0x4d, 0x52) } else { Rgba::rgb(255, 255, 255) };
     let (mark, mark_w) = match bolt_kind {
         Some(kind) => {
             let (art, w) = bolt(kind, m.dp(BATTERY_BOLT_DP), digits);
@@ -2844,12 +2849,12 @@ mod tests {
             let marks = ink_box(art, Rect::new(body.0, body.1, body.2 - body.0 + 1.0, body.3 - body.1 + 1.0), ink);
             (body, marks)
         };
-        let (body, figures) = boxed(&battery(&t, &f, 64, None, right, cy).0);
+        let (body, figures) = boxed(&battery(&t, &f, 64, None, right, cy, t.pal.battery).0);
         // How far the figures stand from the pill's right end, and how tall
         // they are.
         let (figures_in, tall) = (body.2 - figures.0, figures.3 - figures.1);
         for (kind, name) in [(Bolt::Charging, "charging"), (Bolt::Quick, "quick")] {
-            let (lit, marks) = boxed(&battery(&t, &f, 64, Some(kind), right, cy).0);
+            let (lit, marks) = boxed(&battery(&t, &f, 64, Some(kind), right, cy, t.pal.battery).0);
             // The pill keeps its width but for the room the bolt takes.
             let grown = (lit.2 - lit.0) - (body.2 - body.0);
             assert!((10.0..24.0).contains(&grown), "{name}: the pill grew for the bolt: {grown} in {lit:?} vs {body:?}");
@@ -2941,19 +2946,19 @@ mod tests {
         let (right, cy) = (1000.0, 77.0);
         let alpha = |art: &(Canvas, i32, i32, f32), x: f32| pixel(art, x, cy)[3];
         // Half full: the ink fills the pill's left end and thins beyond it.
-        let half = battery(&t, &f, 50, None, right, cy);
+        let half = battery(&t, &f, 50, None, right, cy, t.pal.battery);
         let left = right - half.3;
         let filled = alpha(&half, left + 3.0);
         assert!(filled > ink.empty.a + 30, "the level fills from the left: {filled}");
         assert_eq!(alpha(&half, right - 4.0), ink.empty.a, "and the rest is the ink thinned");
         // Full: the level reaches the pill's end.
-        let full = battery(&t, &f, 100, None, right, cy);
+        let full = battery(&t, &f, 100, None, right, cy, t.pal.battery);
         assert_eq!(alpha(&full, right - 4.0), filled, "a full battery fills the pill whole");
         // The bolt stands inside the pill, which grows for it.
-        let charging = battery(&t, &f, 50, Some(Bolt::Charging), right, cy);
+        let charging = battery(&t, &f, 50, Some(Bolt::Charging), right, cy, t.pal.battery);
         assert!(charging.3 > half.3 + 10.0, "the bolt widens the pill: {}..{}", half.3, charging.3);
         // Low and unplugged, the fill reddens.
-        let low = battery(&t, &f, 15, None, right, cy);
+        let low = battery(&t, &f, 15, None, right, cy, t.pal.battery);
         let p = pixel(&low, right - low.3 + 3.0, cy);
         assert!(p[0] > 150 && p[1] < 100 && p[2] < 100, "low and unplugged fills red: {p:?}");
         // The level is written white in the pill.

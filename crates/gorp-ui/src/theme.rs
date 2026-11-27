@@ -78,6 +78,21 @@ pub struct Palette {
     pub sheet_sunday: Rgba,
 }
 
+/// The battery over a dark picture, as the lock screen wears it: a light
+/// pill, its figures dark, and a red fill for a level with no cable in.
+pub const BATTERY_OVER_DARK: BatteryInk = BatteryInk {
+    low: Rgba::rgb(0xe6, 0x4b, 0x3b),
+    level: Rgba::rgb(255, 255, 255),
+    empty: Rgba::rgb(255, 255, 255).with_alpha(117),
+};
+
+/// The same over a light picture: a dark pill and light figures.
+pub const BATTERY_OVER_LIGHT: BatteryInk = BatteryInk {
+    low: Rgba::rgb(0xd9, 0x3e, 0x36),
+    level: Rgba::rgb(0x48, 0x48, 0x49),
+    empty: Rgba::rgb(0x48, 0x48, 0x49).with_alpha(117),
+};
+
 /// The status bar battery's inks, partly see-through as the stock status
 /// bar's are, so they sit on whatever page is under them.
 #[derive(Clone, Copy)]

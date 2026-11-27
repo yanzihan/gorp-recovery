@@ -381,6 +381,27 @@ mod tests {
         assert_eq!(app.screen(), Screen::Reboot);
     }
 
+
+    #[test]
+    fn two_taps_on_the_lock_screen_put_the_panel_back_to_sleep() {
+        let f = fonts();
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        press(&mut app, Key::Power, 0);
+        press(&mut app, Key::Power, 500);
+        assert!(app.locked() && app.display_on());
+        let (x, y) = (W as f32 / 2.0, H as f32 * 0.4);
+        app.touch(Touch::Down(x, y), &f, 700);
+        app.touch(Touch::Up, &f, 710);
+        assert!(app.display_on(), "one tap leaves the panel lit");
+        app.touch(Touch::Down(x, y), &f, 800);
+        app.touch(Touch::Up, &f, 810);
+        assert!(!app.display_on(), "two of them put it to sleep");
+        // The panel woken again stands at its lock screen, the double tap
+        // having been used up.
+        press(&mut app, Key::Power, 2000);
+        assert!(app.locked() && app.display_on());
+    }
+
     #[test]
     fn a_short_slide_leaves_the_lock_screen_where_it_stands() {
         let (f, i) = (fonts(), info());

@@ -87,6 +87,29 @@ impl Picture {
 struct Store {
     folder: PathBuf,
     layers: Vec<Option<(u32, u32, u32, Canvas)>>,
+    /// How light each picture is, from 0 for black to 1 for white.
+    light: Vec<Option<f32>>,
+}
+
+impl Picture {
+    /// How light the picture is, from 0 for black to 1 for white, its
+    /// pixels read every twelfth of each way.
+    fn lightness(&self) -> f32 {
+        let (mut sum, mut count) = (0.0f64, 0u32);
+        let mut y = 0;
+        while y < self.h {
+            let mut x = 0;
+            while x < self.w {
+                let i = ((y as usize * self.w as usize) + x as usize) * 3;
+                let (r, g, b) = (self.rgb[i] as f64, self.rgb[i + 1] as f64, self.rgb[i + 2] as f64);
+                sum += (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+                count += 1;
+                x += 12;
+            }
+            y += 12;
+        }
+        (sum / count.max(1) as f64) as f32
+    }
 }
 
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
@@ -95,10 +118,35 @@ static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
 /// previews drawn on a computer, the folder they are built into.
 pub fn open(folder: impl Into<PathBuf>) {
     let folder = folder.into();
-    let mut store = STORE.get_or_init(|| Mutex::new(Store { folder: folder.clone(), layers: Vec::new() })).lock().expect("no thread panics while it holds the pictures");
+    let mut store = STORE.get_or_init(|| Mutex::new(Store { folder: folder.clone(), layers: Vec::new(), light: Vec::new() })).lock().expect("no thread panics while it holds the pictures");
     if store.folder != folder {
         store.folder = folder;
         store.layers.clear();
+        store.light.clear();
+    }
+}
+
+/// How light the picture at `index` is, from 0 for black to 1 for white:
+/// the ink over it is chosen by it.
+pub fn lightness(index: usize) -> f32 {
+    let mut store = STORE.get_or_init(|| Mutex::new(Store { folder: PathBuf::from(FOLDER), layers: Vec::new(), light: Vec::new() })).lock().expect("no thread panics while it holds the pictures");
+    if store.light.len() < COUNT {
+        store.light.resize_with(COUNT, || None);
+    }
+    let slot = index.min(COUNT - 1);
+    if let Some(light) = store.light[slot] {
+        return light;
+    }
+    let path = store.folder.join(name(slot));
+    match Picture::read(&path) {
+        Ok(picture) => {
+            let light = picture.lightness();
+            store.light[slot] = Some(light);
+            light
+        }
+        // A picture that cannot be read is taken as a dark one, which the
+        // light ink reads over.
+        Err(_) => 0.0,
     }
 }
 
@@ -106,9 +154,10 @@ pub fn open(folder: impl Into<PathBuf>) {
 /// as `radius`. Where the picture cannot be read, nothing is drawn.
 pub fn draw(index: usize, c: &mut Canvas, rect: Rect, radius: f32) {
     let (w, h) = (rect.w.round().max(1.0) as u32, rect.h.round().max(1.0) as u32);
-    let mut store = STORE.get_or_init(|| Mutex::new(Store { folder: PathBuf::from(FOLDER), layers: Vec::new() })).lock().expect("no thread panics while it holds the pictures");
+    let mut store = STORE.get_or_init(|| Mutex::new(Store { folder: PathBuf::from(FOLDER), layers: Vec::new(), light: Vec::new() })).lock().expect("no thread panics while it holds the pictures");
     if store.layers.len() < COUNT {
         store.layers.resize_with(COUNT, || None);
+        store.light.resize_with(COUNT, || None);
     }
     let slot = index.min(COUNT - 1);
     let radius_bits = radius.to_bits();
@@ -119,7 +168,10 @@ pub fn draw(index: usize, c: &mut Canvas, rect: Rect, radius: f32) {
     if !made {
         let path = store.folder.join(name(slot));
         match Picture::read(&path) {
-            Ok(picture) => store.layers[slot] = Some((w, h, radius_bits, picture.layer(w, h, radius))),
+            Ok(picture) => {
+                store.light[slot] = Some(picture.lightness());
+                store.layers[slot] = Some((w, h, radius_bits, picture.layer(w, h, radius)));
+            }
             Err(e) => {
                 eprintln!("wallpaper {} not drawn: {e:#}", path.display());
                 return;

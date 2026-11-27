@@ -73,6 +73,27 @@ impl App {
                     let took = self.lock_slide >= 0.97;
                     let (from, slide) = (self.lock_from.take(), self.lock_slide);
                     self.lock_slide = 0.0;
+                    // Two taps in the time a double tap takes, close enough
+                    // together, put the panel back to sleep, as the stock's
+                    // own lock screen does.
+                    if !took
+                        && shortcut.is_none()
+                        && let Some((x, y)) = from
+                    {
+                        let t = self.theme();
+                        let near = t.m.dp(24.0);
+                        let twin = self
+                            .lock_tapped
+                            .is_some_and(|(when, at_x, at_y)| now <= when + DOUBLE_TAP_MS && (x - at_x).abs() < near && (y - at_y).abs() < near);
+                        self.lock_tapped = match twin {
+                            true => None,
+                            false => Some((now, x, y)),
+                        };
+                        if twin {
+                            self.sleep(now);
+                            return Vec::new();
+                        }
+                    }
                     if let Some(which) = shortcut {
                         return match which {
                             LockShortcut::Reboot => {
