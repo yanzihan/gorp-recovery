@@ -7,7 +7,7 @@ set -eu
 C=/home/yanzihan/build2/gorp
 X=$C/work/p3q-extra
 
-bash $C/scripts/build-model.sh p3q $C/work/p3q-fox/recovery.img 81788928 \
+bash $C/scripts/build-model.sh p3q $C/work/base-images/p3q-fox-recovery.img 81788928 \
   --add-file $X/lib/modules/dhd.ko=lib/modules/dhd.ko \
   --add-file $X/lib/modules/modules.dep=lib/modules/modules.dep \
   --add-file $X/system/etc/wifi/bcmdhd_sta.bin=system/etc/wifi/bcmdhd_sta.bin \
