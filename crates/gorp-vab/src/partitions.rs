@@ -20,6 +20,9 @@ pub struct Mounts {
     pub partitions: Vec<Mounted>,
     /// Damaged metadata copies in super that their backups stood in for.
     pub damaged: Vec<String>,
+    /// Why /metadata could not be mounted, when it could not: the settings
+    /// live for this start only, and the partitions and keys still come up.
+    pub metadata: Option<String>,
 }
 
 /// Where a logical partition goes in recovery. System goes to /mnt/system,
@@ -103,17 +106,24 @@ fn data_partitions(md: &Metadata) -> Vec<&Partition> {
 /// mounted, and that still shows, is taken as it is.
 pub fn mount_partitions() -> Result<Mounts> {
     let metadata = Path::new(METADATA);
+    let mut metadata_trouble = None;
     if !mount::is_mount_point(metadata)? {
         // A third-party recovery's ramdisk may have no /metadata to mount on.
         fs::create_dir_all(metadata).with_context(|| format!("make {}", metadata.display()))?;
-        mount::mount_ro(&Path::new(BY_NAME).join("metadata"), metadata)?;
+        // A phone whose metadata is encrypted under a key held by the
+        // running system cannot have it mounted here. The settings then
+        // live for this start only; the partitions and the keys they hold
+        // are brought up all the same.
+        if let Err(e) = mount::mount_ro(&Path::new(BY_NAME).join("metadata"), metadata) {
+            metadata_trouble = Some(format!("{e:#}"));
+        }
     }
     let super_dev = super_device();
     let md = gorp_lp::read(&super_dev)?;
     let devices = block_devices(&md, &super_dev)?;
 
     let shown = mounted_partitions()?;
-    let mut mounts = Mounts { partitions: Vec::new(), damaged: md.damaged.clone() };
+    let mut mounts = Mounts { partitions: Vec::new(), damaged: md.damaged.clone(), metadata: metadata_trouble };
     for p in data_partitions(&md) {
         if let Some(m) = shown.iter().find(|m| m.partition == p.name) {
             mounts.partitions.push(m.clone());
