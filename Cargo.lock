@@ -988,7 +988,7 @@ dependencies = [
 
 [[package]]
 name = "gorp"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -1021,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-backup"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-files",
@@ -1036,7 +1036,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-binder"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "libc",
@@ -1044,7 +1044,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-block"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "hex",
@@ -1056,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-bootimg"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "abootimg-oxide",
  "anyhow",
@@ -1070,7 +1070,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-config"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -1079,7 +1079,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-crypto"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-files"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "libc",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-info"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-block",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-install"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "abootimg-oxide",
  "anyhow",
@@ -1146,7 +1146,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-lp"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "sha2 0.10.9",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-modules"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "libc",
@@ -1164,7 +1164,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-mtp"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-block",
@@ -1177,7 +1177,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-net"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "dhcproto",
@@ -1196,7 +1196,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-omapi"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-binder",
@@ -1205,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-pack"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-preview"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-config",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-programs"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-config",
@@ -1251,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-sys"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-block",
@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-ui"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "ab_glyph",
  "ab_glyph_rasterizer",
@@ -1289,7 +1289,7 @@ dependencies = [
 
 [[package]]
 name = "gorp-vab"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "gorp-block",
