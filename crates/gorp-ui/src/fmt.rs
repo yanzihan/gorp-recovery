@@ -780,9 +780,9 @@ pub fn refusal(l: Lang, r: &Refusal, source: Source) -> String {
         ),
         Refusal::SuperForAb(name) => tr!(
             l,
-            "这个 super 镜像里的分区名为 {name}，是给 A/B 机型的；本机的分区名不带后缀。请用本机型的 super 镜像。",
-            "這個 super 映像檔裡的分割區名為 {name}，是給 A/B 機型的；本機的分割區名不帶後綴。請用本機型的 super 映像檔。",
-            "This super image names a partition {name}, which is how an A/B phone names it; this phone's partitions have bare names. Use a super image made for this phone."
+            "这个 super 镜像里的分区名 {name} 带后缀；本机的分区名不带后缀。请用本机型的 super 镜像。",
+            "這個 super 映像檔裡的分割區名 {name} 帶後綴；本機的分割區名不帶後綴。請用本機型的 super 映像檔。",
+            "This super image names a partition {name} with a suffix; this phone names partitions without one. Use a super image made for this phone."
         ),
         Refusal::SizeMismatch { image, partition } => tr!(
             l,
@@ -837,8 +837,12 @@ pub fn failure(l: Lang, f: &Failure, source: Source) -> (String, Option<String>)
             None,
         ),
         Failure::Unreadable(why) => match source {
-            Source::File(Place::UsbDrive) | Source::Opened { drive: true } => (
+            Source::File(Place::UsbDrive) | Source::Opened { place: Some(Place::UsbDrive) } => (
                 said(["读取文件失败，请检查 U 盘连接后重试。", "讀取檔案失敗，請檢查 USB 隨身碟連接後重試。", "Couldn't read the file. Check the USB drive, then try again."]),
+                Some(why.clone()),
+            ),
+            Source::File(Place::SdCard) | Source::Opened { place: Some(Place::SdCard) } => (
+                said(["读取文件失败，请检查 SD 卡后重试。", "讀取檔案失敗，請檢查 SD 卡後重試。", "Couldn't read the file. Check the SD card, then try again."]),
                 Some(why.clone()),
             ),
             _ => (said(["读取文件失败。", "讀取檔案失敗。", "Couldn't read the file."]), Some(why.clone())),
@@ -1024,6 +1028,11 @@ pub fn term_end(l: Lang, end: &TermEnd) -> String {
 /// names it.
 pub fn storage_name(l: Lang) -> &'static str {
     l.pick(["内部存储设备", "內部儲存裝置", "Internal shared storage"])
+}
+
+/// What a computer calls the SD card in the phone's slot.
+pub fn card_name(l: Lang) -> &'static str {
+    l.pick(["SD 卡", "SD 卡", "SD card"])
 }
 
 /// File transfer kept internal storage from work that needed it back, as

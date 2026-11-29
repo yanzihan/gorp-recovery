@@ -306,6 +306,10 @@ pub struct Device {
     pub product: Option<String>,
     #[serde(default = "default_true")]
     pub ab: bool,
+    /// Whether the phone has an SD card slot, which the install and backup
+    /// pages then offer as a place beside internal storage and the USB port.
+    #[serde(default)]
+    pub sdcard: bool,
     /// SoC marketing name shown on the About page.
     #[serde(default)]
     pub soc: Option<Names>,
@@ -748,6 +752,7 @@ mod tests {
     fn parses_y2q() {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/y2q.toml")).unwrap();
         assert_eq!(cfg.device.codename, "y2q");
+        assert!(cfg.device.sdcard, "the S20+ has a card slot beside its SIM tray");
         assert_eq!(cfg.device.recovery_size, Some(82_694_144), "the Fox base is smaller than the recovery partition");
         assert_eq!(cfg.display.density, 450, "the S20+'s own ro.sf.lcd_density");
         assert_eq!(cfg.display.diagonal, Some(6.7));

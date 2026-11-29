@@ -1,8 +1,9 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, Field, FileKind, FileOp, FileTask,
     Folder, Frame, FsAction, FsChoice, FsRow, Hit, Install, JobEnd, Keys, Place, Rows, Screen, GorpCheck, GorpEnd,
-    GorpJob, GorpStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe, ADDABLE, BACKUP_PARTS,
-    DATA_ERASED, DATA_PARTITION, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE, USB_DRIVE_WANTED, WIPES, installs,
+    Drive, GorpJob, GorpStage, Slider, Source, State, Switch, Target, UsbLink, Wipe, ADDABLE, BACKUP_PARTS,
+    DATA_ERASED, DATA_PARTITION, FASTBOOT_CHOICES, SCREEN_OFF, SD_CARD_UNREADABLE, SD_CARD_WANTED, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE,
+    USB_DRIVE_WANTED, WIPES, installs,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -1122,19 +1123,30 @@ pub fn install(cx: &Ctx) -> Frame {
         (DECRYPT_NEEDED, Action::Open(Screen::Decrypt))
     };
     // The drive's page waits for one to be plugged in, and says why one
-    // that is cannot be read.
+    // that is cannot be read; the card's waits for one in the slot, on a
+    // phone that has one.
     let usb = match &cx.state.usb_drive {
-        Some(UsbDrive::Shown) => ["选择 U 盘中的更新包或镜像", "選擇 USB 隨身碟中的更新檔或映像檔", "Choose a package or image on the USB drive"],
-        Some(UsbDrive::Unreadable(_)) => USB_DRIVE_UNREADABLE,
+        Some(Drive::Shown) => ["选择 U 盘中的更新包或镜像", "選擇 USB 隨身碟中的更新檔或映像檔", "Choose a package or image on the USB drive"],
+        Some(Drive::Unreadable(_)) => USB_DRIVE_UNREADABLE,
         None => USB_DRIVE_WANTED,
     };
     rows.push(Row::new(install_title(l, Source::File(Place::Storage))).icon(BLUE, Icon::Phone).subtitle(l.pick(storage)));
     rows.push(Row::new(install_title(l, Source::File(Place::UsbDrive))).icon(PURPLE, Icon::UsbDrive).subtitle(l.pick(usb)));
+    let mut ways = vec![from_storage, Action::Open(Screen::Choose(Place::UsbDrive))];
+    if cx.state.sd_slot {
+        let card = match &cx.state.sd_card {
+            Some(Drive::Shown) => ["选择 SD 卡中的更新包或镜像", "選擇 SD 卡中的更新檔或映像檔", "Choose a package or image on the SD card"],
+            Some(Drive::Unreadable(_)) => SD_CARD_UNREADABLE,
+            None => SD_CARD_WANTED,
+        };
+        rows.push(Row::new(install_title(l, Source::File(Place::SdCard))).icon(ORANGE, Icon::Mount).subtitle(l.pick(card)));
+        ways.push(Action::Open(Screen::Choose(Place::SdCard)));
+    }
     let sideload = l.pick(["在电脑上运行 adb sideload", "在電腦上執行 adb sideload", "Run adb sideload on the computer"]);
     rows.push(Row::new(install_title(l, Source::Computer)).icon(GREEN, Icon::Usb).subtitle(sideload));
+    ways.push(Action::Sideload);
     let methods = widgets::list(&mut c, t, f, y, &rows);
-    let from_usb = Action::Open(Screen::Choose(Place::UsbDrive));
-    let mut out = hits(&methods.rows[methods.rows.len() - 3..], &[from_storage, from_usb, Action::Sideload]);
+    let mut out = hits(&methods.rows[methods.rows.len() - ways.len()..], &ways);
     let what = l.pick([
         "支持安装带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。选择文件时仅列出文件夹以及 .zip、.img 文件。",
         "支援安裝帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
@@ -1170,6 +1182,7 @@ fn install_title(l: Lang, source: Source) -> &'static str {
         Source::Computer => ["通过电脑安装", "透過電腦安裝", "Install from a computer"],
         Source::File(Place::Storage) => ["从内部存储安装", "從內部儲存空間安裝", "Install from internal storage"],
         Source::File(Place::UsbDrive) => ["从 U 盘安装", "從 USB 隨身碟安裝", "Install from a USB drive"],
+        Source::File(Place::SdCard) => ["从 SD 卡安装", "從 SD 卡安裝", "Install from an SD card"],
         Source::Opened { .. } => ["从文件管理安装", "從檔案管理安裝", "Install from File manager"],
         Source::Rescue => ["救援模式", "救援模式", "Rescue mode"],
     })
@@ -1180,6 +1193,7 @@ fn place_name(l: Lang, place: Place) -> &'static str {
     l.pick(match place {
         Place::Storage => ["内部存储", "內部儲存空間", "Internal storage"],
         Place::UsbDrive => ["U 盘", "USB 隨身碟", "USB drive"],
+        Place::SdCard => ["SD 卡", "SD 卡", "SD card"],
     })
 }
 
@@ -1253,6 +1267,7 @@ const CONNECT: Text = ["请用数据线连接电脑，并在电脑上运行以�
 const RUN_ON_COMPUTER: Text = ["在电脑上运行", "在電腦上執行", "Run on the computer"];
 const KEEP_CABLE: Text = ["读取完成前，请不要断开数据线。", "讀取完成前，請不要拔除傳輸線。", "Keep the cable in until it's read."];
 const KEEP_DRIVE: Text = ["读取完成前，请不要拔出 U 盘。", "讀取完成前，請不要拔出 USB 隨身碟。", "Keep the USB drive in until it's read."];
+const KEEP_CARD: Text = ["读取完成前，请不要取出 SD 卡。", "讀取完成前，請不要取出 SD 卡。", "Keep the SD card in until it's read."];
 const GETTING_READY: Text = ["正在准备", "正在準備", "Getting ready"];
 
 /// Installing a package step by step: receiving what the computer sends
@@ -1335,11 +1350,18 @@ pub fn installing(cx: &Ctx) -> Frame {
                     "讀取完成前，請不要拔除傳輸線。返回將取消安裝，並結束救援模式。",
                     "Keep the cable in until it's read. Going back cancels the install and leaves rescue mode.",
                 ],
-                Source::File(Place::Storage) | Source::Opened { drive: false } => ["返回将取消安装。", "返回將取消安裝。", "Going back cancels the install."],
-                Source::File(Place::UsbDrive) | Source::Opened { drive: true } => [
+                Source::File(Place::Storage) | Source::Opened { place: None | Some(Place::Storage) } => {
+                    ["返回将取消安装。", "返回將取消安裝。", "Going back cancels the install."]
+                }
+                Source::File(Place::UsbDrive) | Source::Opened { place: Some(Place::UsbDrive) } => [
                     "读取完成前，请不要拔出 U 盘。返回将取消安装。",
                     "讀取完成前，請不要拔出 USB 隨身碟。返回將取消安裝。",
                     "Keep the USB drive in until it's read. Going back cancels the install.",
+                ],
+                Source::File(Place::SdCard) | Source::Opened { place: Some(Place::SdCard) } => [
+                    "读取完成前，请不要取出 SD 卡。返回将取消安装。",
+                    "讀取完成前，請不要取出 SD 卡。返回將取消安裝。",
+                    "Keep the SD card in until it's read. Going back cancels the install.",
                 ],
             });
             widgets::footnote(&mut c, t, f, y, note)
@@ -1350,8 +1372,13 @@ pub fn installing(cx: &Ctx) -> Frame {
             let y = widgets::list(&mut c, t, f, top, &[standing(l.pick(READING_FILE), GREEN, Icon::Install, &detail)]).bottom;
             match s.source {
                 Source::Computer | Source::Rescue => widgets::footnote(&mut c, t, f, y, l.pick(KEEP_CABLE)),
-                Source::File(Place::Storage) | Source::Opened { drive: false } => y,
-                Source::File(Place::UsbDrive) | Source::Opened { drive: true } => widgets::footnote(&mut c, t, f, y, l.pick(KEEP_DRIVE)),
+                Source::File(Place::Storage) | Source::Opened { place: None | Some(Place::Storage) } => y,
+                Source::File(Place::UsbDrive) | Source::Opened { place: Some(Place::UsbDrive) } => {
+                    widgets::footnote(&mut c, t, f, y, l.pick(KEEP_DRIVE))
+                }
+                Source::File(Place::SdCard) | Source::Opened { place: Some(Place::SdCard) } => {
+                    widgets::footnote(&mut c, t, f, y, l.pick(KEEP_CARD))
+                }
             }
         }
         Install::Choosing(choice) => {
@@ -1408,11 +1435,14 @@ pub fn installing(cx: &Ctx) -> Frame {
             let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
             let keep = l.pick(match s.source {
                 Source::Computer | Source::Rescue => ["刷入完成前，请不要断开数据线。", "刷入完成前，請不要拔除傳輸線。", "Keep the cable in until it's flashed."],
-                Source::File(Place::Storage) | Source::Opened { drive: false } => {
+                Source::File(Place::Storage) | Source::Opened { place: None | Some(Place::Storage) } => {
                     ["刷入完成前，请不要关机。", "刷入完成前，請不要關機。", "Don't power off until it's flashed."]
                 }
-                Source::File(Place::UsbDrive) | Source::Opened { drive: true } => {
+                Source::File(Place::UsbDrive) | Source::Opened { place: Some(Place::UsbDrive) } => {
                     ["刷入完成前，请不要拔出 U 盘。", "刷入完成前，請不要拔出 USB 隨身碟。", "Keep the USB drive in until it's flashed."]
+                }
+                Source::File(Place::SdCard) | Source::Opened { place: Some(Place::SdCard) } => {
+                    ["刷入完成前，请不要取出 SD 卡。", "刷入完成前，請不要取出 SD 卡。", "Keep the SD card in until it's flashed."]
                 }
             });
             widgets::footnote(&mut c, t, f, y, keep)
@@ -1479,11 +1509,14 @@ fn until_installed(l: Lang, source: Source) -> &'static str {
         Source::Computer | Source::Rescue => {
             ["安装完成前，请不要断开数据线或关机。", "安裝完成前，請不要拔除傳輸線或關機。", "Keep the cable in and don't power off until it's installed."]
         }
-        Source::File(Place::Storage) | Source::Opened { drive: false } => {
+        Source::File(Place::Storage) | Source::Opened { place: None | Some(Place::Storage) } => {
             ["安装完成前，请不要关机。", "安裝完成前，請不要關機。", "Don't power off until it's installed."]
         }
-        Source::File(Place::UsbDrive) | Source::Opened { drive: true } => {
+        Source::File(Place::UsbDrive) | Source::Opened { place: Some(Place::UsbDrive) } => {
             ["安装完成前，请不要拔出 U 盘或关机。", "安裝完成前，請不要拔出 USB 隨身碟或關機。", "Keep the USB drive in and don't power off until it's installed."]
+        }
+        Source::File(Place::SdCard) | Source::Opened { place: Some(Place::SdCard) } => {
+            ["安装完成前，请不要取出 SD 卡或关机。", "安裝完成前，請不要取出 SD 卡或關機。", "Keep the SD card in and don't power off until it's installed."]
         }
     })
 }
@@ -1831,15 +1864,26 @@ pub fn backup(cx: &Ctx) -> Frame {
         (false, _) => l.pick(DECRYPT_NEEDED).to_string(),
     };
     let usb = l.pick(match &s.usb_drive {
-        Some(UsbDrive::Shown) => ["已连接", "已連接", "Connected"],
-        Some(UsbDrive::Unreadable(_)) => USB_DRIVE_UNREADABLE,
+        Some(Drive::Shown) => ["已连接", "已連接", "Connected"],
+        Some(Drive::Unreadable(_)) => USB_DRIVE_UNREADABLE,
         None => USB_DRIVE_WANTED,
     });
-    let places = widgets::list(&mut c, t, f, y, &[
+    let mut place_rows = vec![
         Row::new(place_name(l, Place::Storage)).subtitle(&storage).trail(Trail::Check(s.backup_to == Place::Storage)),
         Row::new(place_name(l, Place::UsbDrive)).subtitle(usb).trail(Trail::Check(s.backup_to == Place::UsbDrive)),
-    ]);
-    out.extend(hits(&places.rows, &[Action::BackupTo(Place::Storage), Action::BackupTo(Place::UsbDrive)]));
+    ];
+    let mut place_actions = vec![Action::BackupTo(Place::Storage), Action::BackupTo(Place::UsbDrive)];
+    if s.sd_slot {
+        let card = l.pick(match &s.sd_card {
+            Some(Drive::Shown) => ["已插入", "已插入", "Inserted"],
+            Some(Drive::Unreadable(_)) => SD_CARD_UNREADABLE,
+            None => SD_CARD_WANTED,
+        });
+        place_rows.push(Row::new(place_name(l, Place::SdCard)).subtitle(card).trail(Trail::Check(s.backup_to == Place::SdCard)));
+        place_actions.push(Action::BackupTo(Place::SdCard));
+    }
+    let places = widgets::list(&mut c, t, f, y, &place_rows);
+    out.extend(hits(&places.rows, &place_actions));
     let y = widgets::section(&mut c, t, f, places.bottom, l.pick(["选项", "選項", "Options"]));
     let options = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(["压缩", "壓縮", "Compress"])).subtitle(l.pick(["备份更小，耗时更长", "備份更小，耗時更長", "Smaller, and slower to make"])).trail(Trail::Switch(s.compress)),
@@ -1882,11 +1926,19 @@ pub fn restore(cx: &Ctx) -> Frame {
         out.extend(list.rows.iter().enumerate().map(|(k, &rect)| Hit { rect, action: Action::OpenBackup(k) }));
         list.bottom
     };
-    let note = l.pick([
-        "将在内部存储和 U 盘中的 GORP/backups 文件夹查找备份，查找内部存储需先完成「解密」。",
-        "將在內部儲存空間和 USB 隨身碟中的 GORP/backups 資料夾尋找備份，尋找內部儲存空間需先完成「解密」。",
-        "Backups are looked for in the GORP/backups folders of internal storage and the USB drive. Internal storage needs the data partition decrypted first.",
-    ]);
+    let note = l.pick(if s.sd_slot {
+        [
+            "将在内部存储、U 盘和 SD 卡中的 GORP/backups 文件夹查找备份，查找内部存储需先完成「解密」。",
+            "將在內部儲存空間、USB 隨身碟和 SD 卡中的 GORP/backups 資料夾尋找備份，尋找內部儲存空間需先完成「解密」。",
+            "Backups are looked for in the GORP/backups folders of internal storage, the USB drive and the SD card. Internal storage needs the data partition decrypted first.",
+        ]
+    } else {
+        [
+            "将在内部存储和 U 盘中的 GORP/backups 文件夹查找备份，查找内部存储需先完成「解密」。",
+            "將在內部儲存空間和 USB 隨身碟中的 GORP/backups 資料夾尋找備份，尋找內部儲存空間需先完成「解密」。",
+            "Backups are looked for in the GORP/backups folders of internal storage and the USB drive. Internal storage needs the data partition decrypted first.",
+        ]
+    });
     let bottom = widgets::footnote(&mut c, t, f, bottom, note);
     Frame::new(t, fit(c, t, bottom), out, l.pick(["恢复", "還原", "Restore"]), top)
 }
@@ -2089,6 +2141,7 @@ pub fn backup_job(cx: &Ctx) -> Frame {
                     let saved = match job.place {
                         Place::Storage => tr!(l, "已保存到内部存储的 GORP/backups/{name}", "已儲存到內部儲存空間的 GORP/backups/{name}", "Saved to GORP/backups/{name} in internal storage"),
                         Place::UsbDrive => tr!(l, "已保存到 U 盘的 GORP/backups/{name}", "已儲存到 USB 隨身碟的 GORP/backups/{name}", "Saved to GORP/backups/{name} on the USB drive"),
+                        Place::SdCard => tr!(l, "已保存到 SD 卡的 GORP/backups/{name}", "已儲存到 SD 卡的 GORP/backups/{name}", "Saved to GORP/backups/{name} on the SD card"),
                     };
                     (l.pick(BACKUP_COMPLETE), GREEN, saved)
                 }
@@ -2116,6 +2169,7 @@ pub fn backup_job(cx: &Ctx) -> Frame {
     let keep = l.pick(match job.place {
         Place::Storage => ["请不要关机。", "請不要關機。", "Don't power off"],
         Place::UsbDrive => ["请不要拔出 U 盘或关机。", "請不要拔出 USB 隨身碟或關機。", "Keep the USB drive in and don't power off"],
+        Place::SdCard => ["请不要取出 SD 卡或关机。", "請不要取出 SD 卡或關機。", "Keep the SD card in and don't power off"],
     });
     match &job.outcome {
         None => {
@@ -2905,18 +2959,27 @@ const CANCEL: Text = ["取消", "取消", "Cancel"];
 
 /// A place's folders and the files in them that can be installed, to
 /// choose one. A USB drive's page waits for one to be plugged in, and the
-/// drive's files show as soon as it is.
+/// drive's files show as soon as it is; an SD card's waits for one in the
+/// slot the same way.
 pub fn choose(cx: &Ctx, place: Place) -> Frame {
     let (s, l) = (cx.state, cx.state.lang);
     let unreadable;
-    let absent = match (place, &s.usb_drive) {
+    let absent = match (place, s.place_drive(place)) {
         (Place::UsbDrive, None) => Some((
             l.pick(["未连接 U 盘", "未連接 USB 隨身碟", "No USB drive"]),
             l.pick(["通过 OTG 连接 U 盘后，将在此显示其中的文件。", "透過 OTG 連接 USB 隨身碟後，將在此顯示其中的檔案。", "Connect a USB drive through OTG to see its files here."]),
         )),
-        (Place::UsbDrive, Some(UsbDrive::Unreadable(why))) => {
+        (Place::UsbDrive, Some(Drive::Unreadable(why))) => {
             unreadable = tr!(l, "请使用 FAT32 或 exFAT 格式的 U 盘。{why}", "請使用 FAT32 或 exFAT 格式的 USB 隨身碟。{why}", "Use a USB drive formatted as FAT32 or exFAT. {why}");
             Some((l.pick(USB_DRIVE_UNREADABLE), unreadable.as_str()))
+        }
+        (Place::SdCard, None) => Some((
+            l.pick(["未插入 SD 卡", "未插入 SD 卡", "No SD card"]),
+            l.pick(["插入 SD 卡后，将在此显示其中的文件。", "插入 SD 卡後，將在此顯示其中的檔案。", "Insert an SD card to see its files here."]),
+        )),
+        (Place::SdCard, Some(Drive::Unreadable(why))) => {
+            unreadable = tr!(l, "请使用 FAT32 或 exFAT 格式的 SD 卡。{why}", "請使用 FAT32 或 exFAT 格式的 SD 卡。{why}", "Use an SD card formatted as FAT32 or exFAT. {why}");
+            Some((l.pick(SD_CARD_UNREADABLE), unreadable.as_str()))
         }
         _ => None,
     };

@@ -22,7 +22,9 @@ use gorp_sys::bcb::{self, Work, REFORMATS};
 use gorp_sys::control::{Control, Request};
 use gorp_sys::Power;
 use gorp_files::Ownership;
-use gorp_block::usb::{self, Drive};
+use gorp_block::disk::Disk;
+use gorp_block::sdcard;
+use gorp_block::usb;
 use gorp_net::http::Servers;
 use gorp_net::wlan::{Power as WlanPower, Stage as Joining, Wlan};
 use gorp_sys::sleep::{Sleeper, Slept};
@@ -30,7 +32,7 @@ use gorp_sys::uevent;
 use gorp_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, Effect, EraseStop, FileKind, FileOp, FileRow, FileTask,
     FsAction, FsRow, Held, ItemEnd, JobEnd, Keys, MountFailure, Part, PartKind, Place, RenameRefused, Screen, Shot,
-    GorpEnd, GorpStage, Target, UsbDrive, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, INSTALL_UNFINISHED, USB_DRIVE,
+    Drive, GorpEnd, GorpStage, Target, UsbLink, Wipe, DATA_OPENING, DATA_PARTITION, INSTALL_UNFINISHED, SD_CARD, USB_DRIVE,
 };
 use gorp_ui::settings::Keeper;
 use gorp_ui::surface::kms::KmsSurface;
@@ -171,12 +173,12 @@ fn power(target: Target) -> Result<()> {
     })
 }
 
-/// File transfer: the service offering internal storage to a computer over
-/// USB, whether it offers the storage now, and the zone, by its place in
-/// the settings, it tells the times of files in.
+/// File transfer: the service offering internal storage, and the card in
+/// the slot, to a computer over USB, what it offers now, and the zone, by
+/// its place in the settings, it tells the times of files in.
 struct Transfer {
     service: gorp_mtp::Service,
-    offered: bool,
+    offered: gorp_mtp::Offered,
     zone: usize,
 }
 
@@ -193,18 +195,26 @@ impl Transfer {
         };
         let service = gorp_mtp::Service::start(device, gorp_ui::fmt::rules(zone).clone())?;
         gorp_sys::usb::set_mtp(true);
-        Ok(Transfer { service, offered: false, zone })
+        Ok(Transfer { service, offered: gorp_mtp::Offered::default(), zone })
     }
 
-    /// Offer internal storage, named for the computer in `lang`, or take it
-    /// back. Once this returns, nothing the computer had under way in it
-    /// goes on.
-    fn offer(&mut self, offer: bool, lang: Lang) -> Result<()> {
-        if offer != self.offered {
-            let description = gorp_ui::fmt::storage_name(lang).into();
-            let storage = offer.then(|| gorp_mtp::Storage { top: PathBuf::from(gorp_crypto::data::SDCARD), description });
-            self.service.offer(storage)?;
-            self.offered = offer;
+    /// Offer internal storage and the card, named for the computer in
+    /// `lang`, or take them back. Once this returns, nothing the computer
+    /// had under way in one no longer offered goes on.
+    fn offer(&mut self, internal: bool, card: bool, lang: Lang) -> Result<()> {
+        let offered = gorp_mtp::Offered {
+            internal: internal.then(|| gorp_mtp::Storage {
+                top: PathBuf::from(gorp_crypto::data::SDCARD),
+                description: gorp_ui::fmt::storage_name(lang).into(),
+            }),
+            card: card.then(|| gorp_mtp::Storage {
+                top: PathBuf::from(SD_CARD),
+                description: gorp_ui::fmt::card_name(lang).into(),
+            }),
+        };
+        if offered != self.offered {
+            self.service.offer(offered.clone())?;
+            self.offered = offered;
         }
         Ok(())
     }
@@ -223,7 +233,8 @@ impl Transfer {
 /// work can start, which the page is told otherwise.
 fn withhold(transfer: &mut Option<Transfer>, app: &mut App, now: u64) -> Result<bool> {
     let Some(t) = transfer else { return Ok(true) };
-    match t.offer(false, app.state.lang) {
+    let card = app.state.place_open(Place::SdCard);
+    match t.offer(false, card, app.state.lang) {
         Ok(()) => Ok(true),
         Err(e) => {
             gorp_sys::kmsg(&format!("file transfer kept internal storage: {e:#}"))?;
@@ -336,11 +347,13 @@ fn list_place(app: &mut App, place: Place, folder: String) -> Result<()> {
 }
 
 /// Where `path`, from the top of `place`, is: internal storage is the
-/// owner's shared storage, where the data partition shows it.
+/// owner's shared storage, where the data partition shows it, and a place
+/// outside the phone is where the runtime shows it.
 fn in_place(place: Place, path: &str) -> PathBuf {
     let top = match place {
         Place::Storage => Path::new(gorp_crypto::data::SDCARD),
         Place::UsbDrive => Path::new(USB_DRIVE),
+        Place::SdCard => Path::new(SD_CARD),
     };
     if path.is_empty() {
         top.to_path_buf()
@@ -480,9 +493,9 @@ fn held(m: &gorp_backup::Manifest) -> Held {
 
 /// Look for backups in the places asked, the restore page showing what is
 /// found and saying why a place could not be looked in.
-fn find_backups(app: &mut App, storage: bool, usb: bool, now: u64) {
+fn find_backups(app: &mut App, storage: bool, usb: bool, sd: bool, now: u64) {
     let mut found = Vec::new();
-    for (place, look) in [(Place::Storage, storage), (Place::UsbDrive, usb)] {
+    for (place, look) in [(Place::Storage, storage), (Place::UsbDrive, usb), (Place::SdCard, sd)] {
         if look {
             match backups_at(place) {
                 Ok(mut there) => found.append(&mut there),
@@ -496,17 +509,15 @@ fn find_backups(app: &mut App, storage: bool, usb: bool, now: u64) {
 /// Delete the backup in `folder` of `place`; a USB drive, shown read-only,
 /// is made writable for it and read-only again after.
 fn delete_backup(place: Place, folder: &Path) -> Result<()> {
-    let drive = Path::new(USB_DRIVE);
-    if place == Place::UsbDrive {
-        gorp_block::mount::remount_writable(drive, true)?;
-    }
+    let Some(at) = (place == Place::UsbDrive).then_some(USB_DRIVE) else {
+        return fs::remove_dir_all(folder).with_context(|| format!("delete {}", folder.display()));
+    };
+    let at = Path::new(at);
+    gorp_block::mount::remount_writable(at, true)?;
     let deleted = fs::remove_dir_all(folder).with_context(|| format!("delete {}", folder.display()));
-    if place == Place::UsbDrive {
-        let read_only = gorp_block::mount::remount_writable(drive, false);
-        deleted?;
-        return read_only;
-    }
-    deleted
+    let read_only = gorp_block::mount::remount_writable(at, false);
+    deleted?;
+    read_only
 }
 
 /// How backing up or restoring ended, as its page tells it.
@@ -539,55 +550,87 @@ fn unix_ms_now() -> Result<i64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH).context("the clock is before 1970")?.as_millis() as i64)
 }
 
-/// The USB drive plugged in, and whether it is shown at [`USB_DRIVE`] or
-/// why it could not be.
+/// Where the file manager shows the card in the slot: a link at the top of
+/// its root, named as the pages name it.
+fn card_link(lang: Lang) -> PathBuf {
+    Path::new("/").join(gorp_ui::fmt::card_name(lang))
+}
+
+/// Show the card at the top of the file manager's root, or take the link
+/// away once it is gone.
+fn show_card_link(shown: bool, lang: Lang) -> Result<()> {
+    let link = card_link(lang);
+    match (shown, fs::symlink_metadata(&link)) {
+        (true, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::os::unix::fs::symlink(SD_CARD, &link).with_context(|| format!("link {} to {SD_CARD}", link.display()))?;
+            gorp_sys::kmsg(&format!("the card is linked at {}", link.display()))?;
+        }
+        (false, Ok(_)) => {
+            fs::remove_file(&link).with_context(|| format!("remove the link {}", link.display()))?;
+            gorp_sys::kmsg(&format!("the card is no longer linked at {}", link.display()))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// A drive plugged in or a card in the slot, and whether it is shown at
+/// where its place puts it or why it could not be.
 struct Plugged {
-    drive: Drive,
+    disk: Disk,
     shown: Result<(), String>,
 }
 
-/// Look for the USB drive plugged in: one gone is taken away from where it
-/// was shown, even with files on it still open, and one found in two looks
-/// running is shown, the kernel having listed its partitions by then.
-/// `seen` is a drive found by the look before that is not shown yet. What
-/// the pages are told comes back when it changed.
-fn look_for_drive(plugged: &mut Option<Plugged>, seen: &mut Option<String>) -> Result<Option<Option<UsbDrive>>> {
-    let found = usb::drives()?.into_iter().find(Drive::ready);
+/// Look for the drive or card of a place, `what` naming it in the kernel
+/// log: one gone is taken away from where it was shown, even with files on
+/// it still open, and one found in two looks running is shown, the kernel
+/// having listed its partitions by then. `seen` is a disk found by the
+/// look before that is not shown yet. What the pages are told comes back
+/// when it changed.
+fn look_for_place(
+    disks: Result<Vec<Disk>>,
+    at: &str,
+    what: &str,
+    mount: fn(&Disk, &Path) -> Result<(String, &'static str)>,
+    plugged: &mut Option<Plugged>,
+    seen: &mut Option<String>,
+) -> Result<Option<Option<Drive>>> {
+    let found = disks?.into_iter().find(Disk::ready);
     if let Some(p) = plugged {
-        if found.is_some_and(|d| d.disk == p.drive.disk) {
+        if found.is_some_and(|d| d.name == p.disk.name) {
             return Ok(None);
         }
         if p.shown.is_ok() {
-            gorp_block::mount::umount_detach(Path::new(USB_DRIVE))?;
+            gorp_block::mount::umount_detach(Path::new(at))?;
         }
-        gorp_sys::kmsg(&format!("USB drive {} is gone", p.drive.disk))?;
+        gorp_sys::kmsg(&format!("{what} {} is gone", p.disk.name))?;
         *plugged = None;
         *seen = None;
         return Ok(Some(None));
     }
-    let Some(drive) = found else {
+    let Some(disk) = found else {
         *seen = None;
         return Ok(None);
     };
-    if seen.as_deref() != Some(drive.disk.as_str()) {
-        *seen = Some(drive.disk.clone());
+    if seen.as_deref() != Some(disk.name.as_str()) {
+        *seen = Some(disk.name.clone());
         return Ok(None);
     }
-    let shown = match usb::mount(&drive, Path::new(USB_DRIVE)) {
+    let shown = match mount(&disk, Path::new(at)) {
         Ok((part, filesystem)) => {
-            gorp_sys::kmsg(&format!("USB drive {part} shown at {USB_DRIVE} as {filesystem}"))?;
+            gorp_sys::kmsg(&format!("{what} {part} shown at {at} as {filesystem}"))?;
             Ok(())
         }
         Err(e) => {
-            gorp_sys::kmsg(&format!("USB drive {} not shown: {e:#}", drive.disk))?;
+            gorp_sys::kmsg(&format!("{what} {} not shown: {e:#}", disk.name))?;
             Err(format!("{e:#}"))
         }
     };
     let told = match &shown {
-        Ok(()) => UsbDrive::Shown,
-        Err(why) => UsbDrive::Unreadable(why.clone()),
+        Ok(()) => Drive::Shown,
+        Err(why) => Drive::Unreadable(why.clone()),
     };
-    *plugged = Some(Plugged { drive, shown });
+    *plugged = Some(Plugged { disk, shown });
     *seen = None;
     Ok(Some(Some(told)))
 }
@@ -788,7 +831,8 @@ enum Incoming {
     Arrived,
     Input(Event),
     Asked(Request),
-    Drive(Option<UsbDrive>),
+    Drive(Option<Drive>),
+    Card(Option<Drive>),
 }
 
 /// What a request on the recovery socket comes to. adbd asks for fastboot
@@ -936,6 +980,10 @@ fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
         rows.push(FileRow { name, kind, size: meta.len(), modified: meta.mtime(), mode: meta.mode(), uid: meta.uid(), gid: meta.gid() });
     }
     rows.sort_by_key(|r| (!matches!(r.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. }), r.name.to_lowercase()));
+    // The card in the slot leads the root, a storage of its own.
+    if path == Path::new("/") {
+        gorp_ui::files::card_first(&mut rows, SD_CARD);
+    }
     Ok(rows)
 }
 
@@ -1159,9 +1207,12 @@ struct Pages<'a> {
     gorp_updater: Option<updates::Worker>,
     /// The terminal page's shell, from when the page first asks for one.
     shell: Option<pty::Shell>,
-    /// The USB drive plugged in, looked for each second.
+    /// The USB drive plugged in and the SD card in the slot, looked for
+    /// each second.
     plugged: Option<Plugged>,
     seen: Option<String>,
+    card: Option<Plugged>,
+    card_seen: Option<String>,
     drive_at: Instant,
 }
 
@@ -1283,6 +1334,12 @@ impl<'a> Pages<'a> {
             }
         };
         app.state.phone_logs = cfg.wipe.logs.len();
+        app.state.sd_slot = cfg.device.sdcard;
+        // A settings file from a phone with a card slot names a place this
+        // phone does not have; backups go to internal storage instead.
+        if !app.state.sd_slot && app.state.backup_to == Place::SdCard {
+            app.state.backup_to = Place::Storage;
+        }
         // GORP lives in the phone's recovery partition, and the install
         // page then offers to keep it there. GORP's own update writes it as
         // well.
@@ -1347,6 +1404,8 @@ impl<'a> Pages<'a> {
             shell: None,
             plugged: None,
             seen: None,
+            card: None,
+            card_seen: None,
             drive_at: Instant::now(),
         })
     }
@@ -1450,8 +1509,15 @@ impl<'a> Pages<'a> {
             self.asked = Some(Instant::now());
         }
         let mut drive_told = None;
+        let mut card_told = None;
         if self.drive_at.elapsed().as_secs() >= 1 {
-            drive_told = look_for_drive(&mut self.plugged, &mut self.seen)?;
+            drive_told = look_for_place(usb::drives(), USB_DRIVE, "USB drive", usb::mount, &mut self.plugged, &mut self.seen)?;
+            if self.app.state.sd_slot {
+                card_told = look_for_place(sdcard::cards(), SD_CARD, "SD card", sdcard::mount, &mut self.card, &mut self.card_seen)?;
+                if let Some(told) = &card_told {
+                    show_card_link(matches!(told, Some(Drive::Shown)), self.app.state.lang)?;
+                }
+            }
             self.drive_at = Instant::now();
         }
         self.installer_told(now)?;
@@ -1465,7 +1531,7 @@ impl<'a> Pages<'a> {
         self.gorp_told(now)?;
         self.decrypt_told(now)?;
         self.shell_told()?;
-        self.take_in(drive_told, now)?;
+        self.take_in(drive_told, card_told, now)?;
         self.offer_storage(now)
     }
 
@@ -2179,7 +2245,8 @@ impl Pages<'_> {
             Some(t) if !t.service.running() => Err(anyhow!("the file transfer service ended")),
             Some(t) => {
                 let offer = self.app.state.data.storage_open() && self.eraser.is_none() && self.installer.is_none();
-                t.offer(offer, self.app.state.lang).and_then(|()| {
+                let card = self.app.state.place_open(Place::SdCard);
+                t.offer(offer, card, self.app.state.lang).and_then(|()| {
                     if t.zone != self.app.state.time_zone {
                         t.service.set_zone(gorp_ui::fmt::rules(self.app.state.time_zone).clone())?;
                         t.zone = self.app.state.time_zone;
@@ -2209,7 +2276,7 @@ impl Pages<'_> {
     /// the recovery socket, each answered as the recovery stands when its
     /// turn comes, and touches and keys. What the pages ask for is done in
     /// the order they ask.
-    fn take_in(&mut self, drive_told: Option<Option<UsbDrive>>, now: u64) -> Result<()> {
+    fn take_in(&mut self, drive_told: Option<Option<Drive>>, card_told: Option<Option<Drive>>, now: u64) -> Result<()> {
         let requests = match &self.control {
             Some(c) => c.requests()?,
             None => Vec::new(),
@@ -2219,12 +2286,14 @@ impl Pages<'_> {
             .take()
             .into_iter()
             .chain(drive_told.map(Incoming::Drive))
+            .chain(card_told.map(Incoming::Card))
             .chain(requests.into_iter().map(Incoming::Asked))
             .chain(self.inputs.read()?.into_iter().map(Incoming::Input));
         for came in incoming {
             let effects = match came {
                 Incoming::Arrived => self.app.arrive(),
-                Incoming::Drive(drive) => self.app.set_usb_drive(drive),
+                Incoming::Drive(drive) => self.app.set_drive(Place::UsbDrive, drive),
+                Incoming::Card(card) => self.app.set_drive(Place::SdCard, card),
                 Incoming::Asked(asked) => {
                     gorp_sys::kmsg(&format!("asked on the recovery socket: {asked:?}"))?;
                     answer(asked, self.fastboot)
@@ -2353,7 +2422,7 @@ impl Pages<'_> {
             Effect::Filesystem { name, action } => self.filesystem(&name, action, now)?,
             Effect::Backup { parts, place, compress, verify } => self.back_up(parts, place, compress, verify, now)?,
             Effect::Restore { place, name, parts } => self.restore(place, &name, parts, now)?,
-            Effect::FindBackups { storage, usb } => find_backups(&mut self.app, storage, usb, now),
+            Effect::FindBackups { storage, usb, sd } => find_backups(&mut self.app, storage, usb, sd, now),
             Effect::DeleteBackup { place, name } => {
                 let deleted = delete_backup(place, &backups_in(place).join(&name)).map_err(|e| format!("{e:#}"));
                 return Ok(self.app.backup_deleted(deleted, now));
