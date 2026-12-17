@@ -1,0 +1,66 @@
+[device]
+codename = "r9q"
+brand = "Samsung"
+model = "Galaxy S21 FE 5G"
+# 三星不用 A/B 无缝更新:boot/recovery 等分区不带 _a/_b 后缀
+ab = false
+# recovery 分区 96MiB(设备实测 sda20 = 100,663,296)
+recovery_size = 100663296
+soc = { hans = "骁龙®888移动平台", hant = "Snapdragon® 888 行動平台", en = "Snapdragon® 888 Mobile Platform" }
+# OS 版本显示 ro.build.display.id:各 ROM 通用的"系统版本"字段,换 ROM 自动跟着变
+os_version_prop = "ro.build.display.id"
+lang = "zh-CN"
+# 港版 G9900;基底是 Fox 的 r9q 包,probe/默认属性里的型号字段统一覆盖成这个
+product = "SM-G9900"
+# Fox 的主题图与 TWRP 界面资源在 GORP 里用不到,腾出位置给 WLAN 模块与固件
+drop = ["twres/", "res/images/"]
+
+[display]
+width = 1080
+height = 2340
+# 设备实测 density 480
+density = 480
+diagonal = 6.4
+# S21 FE 的圆角半径(1080 宽下),设备实测 108px
+corner_radius = 108
+
+[modules]
+# 内核是我们自己编的 hybrid 内核(5.4.305-openela-YanJiaMian + KSU),
+# dhd 是 =m 编出来的,和这个内核的 vermagic/符号 CRC 天然匹配;
+# 其余模块仍从安装系统里取,优先 vendor_boot(开机早期 init 已加载过依赖)。
+sources = ["vendor_boot", "vendor_dlkm", "vendor"]
+load = []
+
+# WLAN:Broadcom BCM4375,dhd 驱动 + 三星自带 wpa_supplicant。
+# dhd.ko 由 build-r9q.sh 用 --add-file 放进 lib/modules,
+# 模块默认固件路径是 /etc/wifi/bcmdhd_sta.bin 与 nvram_net.txt。
+[wlan]
+modules = ["dhd"]
+interface = "wlan0"
+supplicant = "/vendor/bin/hw/wpa_supplicant"
+# 先照 p3q 的库路径(VNDK bundle + vendor + system),实测再按缺失项调整
+libraries = ["/vendor/lib64", "$bundle", "/system/lib64", "/mnt/system/system/lib64"]
+probe = "http://connectivitycheck.gstatic.com/generate_204"
+
+[backup]
+# 三星自己的 NV 分区(SEC_EFS 是安全侧的 EFS)加高通基带设置分区
+efs = ["efs", "sec_efs", "modemst1", "modemst2", "fsg", "fsc"]
+
+[haptics]
+# 三星 vibrator 走 timed_output,给 enable 写毫秒数即震动
+strength = { lightest = 0.2, strongest = 1.0 }
+
+[haptics.timed]
+duration = "/sys/class/timed_output/vibrator/enable"
+intensity = "/sys/class/timed_output/vibrator/intensity"
+intensity_max = 10000
+click = 30
+ticks = 12
+
+[wipe]
+logs = [
+    "/data/log",
+    "/data/vendor/log",
+    "/data/vendor/tombstones",
+    "/data/vendor/wifi",
+]

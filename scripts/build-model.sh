@@ -6,7 +6,8 @@
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 C=/home/yanzihan/build2/gorp
-AVB=/home/yanzihan/android/fox_16.0/external/avb/avbtool.py
+# avbtool 的位置各机可能不同,允许用环境变量覆盖;原来的绝对路径已经不在了
+AVB=${AVB:-/home/yanzihan/android/fox_16.0/external/avb/avbtool.py}
 KEYS=$C/work/avb-keys
 
 CODE=${1:?需要代号, 例如 y2q}
