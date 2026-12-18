@@ -31,7 +31,16 @@ impl Encryption {
     /// says nothing of this, and its partition is read as it is: none of
     /// its files are open until their keys are let in.
     pub fn of(entry: &Entry) -> Result<Option<Encryption>> {
-        let Some(said) = entry.extra("metadata_encryption") else { return Ok(None) };
+        // A key directory is what turns encryption of the whole partition on,
+        // as fs_mgr reads the table; `metadata_encryption` only names another
+        // cipher or says the key is one the storage hardware unwraps. Without
+        // it the kernel's default cipher is used and the key is given as it
+        // is.
+        let said = match entry.extra("metadata_encryption") {
+            Some(said) => said,
+            None if entry.extra("keydirectory").is_some() => "aes-256-xts",
+            None => return Ok(None),
+        };
         let (name, rest) = said.split_once(':').unwrap_or((said, ""));
         let cipher = CIPHERS
             .iter()
@@ -84,6 +93,12 @@ mod tests {
         assert_eq!(
             Encryption::of(&plain).unwrap(),
             Some(Encryption { cipher: "xchacha12,aes-adiantum-plain64".into(), wrapped: false })
+        );
+        let by_key_directory = entry("keydirectory=/metadata/vold/metadata_encryption,fileencryption=aes-256-xts:aes-256-cts:v2");
+        assert_eq!(
+            Encryption::of(&by_key_directory).unwrap(),
+            Some(Encryption { cipher: "aes-xts-plain64".into(), wrapped: false }),
+            "a key directory alone turns metadata encryption on with the default cipher and an unwrapped key"
         );
     }
 
