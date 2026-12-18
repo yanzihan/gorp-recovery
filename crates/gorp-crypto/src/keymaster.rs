@@ -37,6 +37,11 @@ const PURPOSE_DECRYPT: u32 = 1;
 const BLOCK_MODE_GCM: u32 = 32;
 const PADDING_NONE: u32 = 1;
 
+/// The mark the newer kind of key service puts in front of a key blob made
+/// through the compatibility layer over this kind of service. The service
+/// itself takes the blob without the mark.
+const PREFIXED_KEY_BLOB: &[u8] = b"pKMblob\0";
+
 /// The key service's way of saying the key was made under an older build of
 /// the phone's own firmware and has to be renewed before it will be used.
 const KEY_REQUIRES_UPGRADE: i32 = -62;
@@ -132,6 +137,13 @@ fn gcm_params(app_id: &[u8], nonce: &[u8]) -> Vec<Parameter> {
     params
 }
 
+/// The key blob as the older key service reads it: a blob the newer kind
+/// wrote through the compatibility layer carries a mark in front of the one
+/// this service made, and is handed over without it.
+fn for_older(blob: &[u8]) -> &[u8] {
+    blob.strip_prefix(PREFIXED_KEY_BLOB).unwrap_or(blob)
+}
+
 /// The note the secure world wrote when the user answered their screen
 /// lock, as the key service takes it, and the run of bytes inside it. A key
 /// guarded by nothing takes a token of nothing, which is written the same
@@ -212,7 +224,7 @@ impl<'a> Keymaster<'a> {
     /// and the number or length that came with it.
     pub fn authorizations(&self, key_blob: &[u8], app_id: &[u8]) -> Result<Vec<(i32, i64)>> {
         let mut call = Message::call(INTERFACE);
-        call.bytes(key_blob);
+        call.bytes(for_older(key_blob));
         call.bytes(app_id);
         call.bytes(&[]);
         let reply = self.device.transact(GET_KEY_CHARACTERISTICS, &call).context("ask what the key may be used for")?;
@@ -264,7 +276,7 @@ impl<'a> Keymaster<'a> {
     fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
         let mut call = Message::call(INTERFACE);
         call.u32(PURPOSE_DECRYPT);
-        call.bytes(key_blob);
+        call.bytes(for_older(key_blob));
         parameters(&mut call, &gcm_params(app_id, nonce));
         let (token, mac) = auth_token(note);
         call.structure(&token, &[(TOKEN_MAC, mac.as_deref().unwrap_or(&[]))]);
@@ -287,7 +299,7 @@ impl<'a> Keymaster<'a> {
     /// cannot tell it is the right key.
     fn upgrade(&self, key_blob: &[u8], params: &[Parameter]) -> Result<Vec<u8>> {
         let mut call = Message::call(INTERFACE);
-        call.bytes(key_blob);
+        call.bytes(for_older(key_blob));
         parameters(&mut call, params);
         let reply = self.device.transact(UPGRADE_KEY, &call).context("renew the key")?;
         let mut read = Answer::new(reply.bytes());
