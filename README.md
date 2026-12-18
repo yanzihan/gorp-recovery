@@ -57,8 +57,9 @@ It continues to be open source under the same terms, [GPL-3.0-or-later](LICENSE)
 | Galaxy S21 Ultra 5G | SM-G9980 | `p3q` |
 | Galaxy Z Flip4 5G | SM-F7210 | `b4q` |
 | Galaxy S20+ 5G | SM-G9860 | `y2q` |
+| Galaxy S21 FE 5G | SM-G9900 | `r9q` |
 
-All three are A-only Samsung phones: no partition carries a slot suffix. All three are built on hybrid images with self-compiled kernels, published as the `base-images` release of this repository.
+All four are A-only Samsung phones: no partition carries a slot suffix. All four are built on hybrid images with self-compiled kernels, published as the `base-images` release of this repository.
 
 # Building
 
@@ -74,6 +75,7 @@ The image for a phone is packed from its base image and configuration:
 scripts/build-p3q.sh   # Galaxy S21 Ultra 5G
 scripts/build-b4q.sh   # Galaxy Z Flip4 5G
 scripts/build-y2q.sh   # Galaxy S20+ 5G
+scripts/build-r9q.sh   # Galaxy S21 FE 5G
 ```
 
 `gorp-preview` draws the pages on the computer, as PNG files, without a phone: each page whole, as a long screenshot shows it, in the states it can be in, and the screen at moments of touches and motion. `--lang` picks the language by a locale such as `en-US` or `zh-TW`, `--size` the phone by its codename:
@@ -90,10 +92,11 @@ This project is released under the [GNU General Public License, version 3 or lat
 
 - [Inter](https://rsms.me/inter/) and [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC), the interface's fonts, under the [SIL Open Font License](https://openfontlicense.org)
 - Kirk Mono, the terminal's font, its license written on the font file's first page
-- The kernels of all three images, each built from the kernel sources Samsung publishes, under [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html):
+- The kernels of all four images, each built from the kernel sources Samsung publishes, under [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html):
   - S21 Ultra (p3q): [android_kernel_samsung_sm8350-p3q](https://github.com/yanzihan/android_kernel_samsung_sm8350-p3q)
   - Z Flip4 (b4q): [android_kernel_samsung_sm8475](https://github.com/yanzihan/android_kernel_samsung_sm8475) and [android_kernel_samsung_b4q](https://github.com/yanzihan/android_kernel_samsung_b4q)
   - S20+ (y2q): [not_samsung.sm8250-4.19](https://github.com/yanzihan/not_samsung.sm8250-4.19)
+  - S21 FE (r9q): [android_kernel_samsung_sm8350-r9q](https://github.com/yanzihan/android_kernel_samsung_sm8350-r9q)
 
 # Credits
 

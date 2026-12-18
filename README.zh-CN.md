@@ -57,8 +57,9 @@ GORP 基于开源项目 [Skyward](https://github.com/kirklin/skyward)（作者 [
 | Galaxy S21 Ultra 5G | SM-G9980 | `p3q` |
 | Galaxy Z Flip4 5G | SM-F7210 | `b4q` |
 | Galaxy S20+ 5G | SM-G9860 | `y2q` |
+| Galaxy S21 FE 5G | SM-G9900 | `r9q` |
 
-三台机器都是无槽位后缀的三星手机：没有任何分区带 `_a/_b` 后缀。三台机器都用自编译内核的混合镜像作基底，发布在本仓库的 `base-images` release。
+四台机器都是无槽位后缀的三星手机：没有任何分区带 `_a/_b` 后缀。四台机器都用自编译内核的混合镜像作基底，发布在本仓库的 `base-images` release。
 
 # 构建
 
@@ -74,6 +75,7 @@ scripts/build-aarch64.sh
 scripts/build-p3q.sh   # Galaxy S21 Ultra 5G
 scripts/build-b4q.sh   # Galaxy Z Flip4 5G
 scripts/build-y2q.sh   # Galaxy S20+ 5G
+scripts/build-r9q.sh   # Galaxy S21 FE 5G
 ```
 
 `gorp-preview` 在电脑上把页面渲染成 PNG（不需要手机）：每页完整长图、各种状态，以及触摸与动画的逐帧画面。`--lang` 按语言（如 `en-US`、`zh-TW`），`--size` 按机型代号：
@@ -90,10 +92,11 @@ cargo run --release -p gorp-preview -- target/preview --lang zh-CN --size p3q
 
 - [Inter](https://rsms.me/inter/) 与 [Noto Sans SC](https://fonts.google.com/noto/specimen/Noto+Sans+SC)，界面字体，遵循 [SIL 开源字体许可证](https://openfontlicense.org)
 - Kirk Mono，终端字体，许可证写在字体文件首页
-- 三台机型镜像的内核，均基于三星公开的内核源码构建，遵循 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)：
+- 四台机型镜像的内核，均基于三星公开的内核源码构建，遵循 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)：
   - S21 Ultra（p3q）：[android_kernel_samsung_sm8350-p3q](https://github.com/yanzihan/android_kernel_samsung_sm8350-p3q)
   - Z Flip4（b4q）：[android_kernel_samsung_sm8475](https://github.com/yanzihan/android_kernel_samsung_sm8475)、[android_kernel_samsung_b4q](https://github.com/yanzihan/android_kernel_samsung_b4q)
   - S20+（y2q）：[not_samsung.sm8250-4.19](https://github.com/yanzihan/not_samsung.sm8250-4.19)
+  - S21 FE（r9q）：[android_kernel_samsung_sm8350-r9q](https://github.com/yanzihan/android_kernel_samsung_sm8350-r9q)
 
 # 致谢
 
