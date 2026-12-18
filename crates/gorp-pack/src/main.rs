@@ -263,6 +263,19 @@ fn main() -> Result<()> {
                 props.extend_from_slice(format!("\nro.product.model={product}\n").as_bytes());
             }
             rd.replace(paths::PROP_DEFAULT, props)?;
+            // The USB port's product string is written from ro.product.name,
+            // which a third-party ramdisk leaves as its own build's name
+            // (fox_*, twrp_*). Where the configuration names the product
+            // model, use that for the USB name as well.
+            if cfg.device.product.is_some()
+                && let Some(rc) = rd.find(USB_RC)
+            {
+                let text = String::from_utf8_lossy(&rc.data).into_owned();
+                let named = text.replace("${ro.product.name}", "${ro.product.model}");
+                if named != text {
+                    rd.replace(USB_RC, named.into_bytes())?;
+                }
+            }
             img.ramdisk = rd.encode_in(format)?;
             let bytes = img.to_bytes()?;
             write(&out, &img, &avb::footed(&bytes, "recovery", size, &Sha256::digest(&bytes))?)
@@ -285,6 +298,9 @@ fn main() -> Result<()> {
 
 /// The partition a recovery is made on, as a full update package names it.
 const RECOVERY: &str = "recovery";
+
+/// The ramdisk's USB gadget script, whose product string names the port.
+const USB_RC: &str = "init.recovery.usb.rc";
 
 /// Take the recovery partition out of the stock build's full update package
 /// on its server, reading only what that partition takes of it, and write it
