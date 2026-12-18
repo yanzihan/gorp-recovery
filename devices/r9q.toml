@@ -29,7 +29,9 @@ corner_radius = 108
 # dhd 是 =m 编出来的,和这个内核的 vermagic/符号 CRC 天然匹配;
 # 其余模块仍从安装系统里取,优先 vendor_boot(开机早期 init 已加载过依赖)。
 sources = ["vendor_boot", "vendor_dlkm", "vendor"]
-load = []
+# snvm = eSE(k250a) 驱动，hermesd/weaver 读写 /dev/k250a 需要它；
+# 与本内核同树编出，随 ramdisk 的 lib/modules 提供。
+load = ["snvm"]
 
 # WLAN:Broadcom BCM4375,dhd 驱动 + 三星自带 wpa_supplicant。
 # dhd.ko 由 build-r9q.sh 用 --add-file 放进 lib/modules,
@@ -64,3 +66,12 @@ logs = [
     "/data/vendor/tombstones",
     "/data/vendor/wifi",
 ]
+
+
+# /dev/k250a 由 snvm.ko 加载后出现，vendor 的 early-fs 会把它交给
+# hermesd 的账号；recovery 不跑那条 action，这里替它交过去。
+[[owners]]
+user = "system"
+group = "system"
+mode = 0o660
+paths = ["/dev/k250a"]
