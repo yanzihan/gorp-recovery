@@ -123,7 +123,7 @@ fn parameters(call: &mut Message, params: &[Parameter]) {
 /// with AES-GCM, under the nonce the phone recorded, with the tag as long
 /// as the phone wrote it, and bound to the application id the key was made
 /// with.
-fn gcm_params(app_id: &[u8], nonce: &[u8]) -> Vec<Parameter> {
+fn gcm_params(app_id: &[u8], nonce: &[u8], named_purpose: bool) -> Vec<Parameter> {
     let mut params = vec![
         Parameter::number(TAG_BLOCK_MODE, BLOCK_MODE_GCM as i32),
         Parameter::number(TAG_PADDING, PADDING_NONE as i32),
@@ -133,7 +133,13 @@ fn gcm_params(app_id: &[u8], nonce: &[u8]) -> Vec<Parameter> {
         params.push(Parameter::bytes(TAG_APPLICATION_ID, app_id));
     }
     params.push(Parameter::bytes(TAG_NONCE, nonce));
-    params.push(Parameter::number(TAG_PURPOSE, PURPOSE_DECRYPT as i32));
+    // The phone's own key service takes the purpose as the call's first
+    // field and, in the blob the KeyMint compatibility layer wrote, refuses
+    // the feeding that follows when it is named a second time here. Blobs
+    // the older service made itself keep the parameter they always had.
+    if named_purpose {
+        params.push(Parameter::number(TAG_PURPOSE, PURPOSE_DECRYPT as i32));
+    }
     params
 }
 
@@ -258,13 +264,14 @@ impl<'a> Keymaster<'a> {
     /// something that looks like a key. A key guarded by a screen lock
     /// takes the note the secure world wrote when it was answered.
     pub fn gcm_decrypt(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], body: &[u8], note: Option<&Token>) -> Result<Vec<u8>> {
-        let operation = match self.begin(key_blob, app_id, nonce, note) {
+        let named_purpose = !key_blob.starts_with(PREFIXED_KEY_BLOB);
+        let operation = match self.begin_with(key_blob, app_id, nonce, note, named_purpose) {
             Ok(operation) => operation,
             Err(e) if refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
                 let renewed = self
-                    .upgrade(key_blob, &gcm_params(app_id, nonce))
+                    .upgrade(key_blob, &gcm_params(app_id, nonce, named_purpose))
                     .context("renew the key for the firmware running now")?;
-                self.begin(&renewed, app_id, nonce, note)?
+                self.begin_with(&renewed, app_id, nonce, note, named_purpose)?
             }
             Err(e) => return Err(e),
         };
@@ -274,10 +281,14 @@ impl<'a> Keymaster<'a> {
     }
 
     fn begin(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>) -> Result<u64> {
+        self.begin_with(key_blob, app_id, nonce, note, !key_blob.starts_with(PREFIXED_KEY_BLOB))
+    }
+
+    fn begin_with(&self, key_blob: &[u8], app_id: &[u8], nonce: &[u8], note: Option<&Token>, named_purpose: bool) -> Result<u64> {
         let mut call = Message::call(INTERFACE);
         call.u32(PURPOSE_DECRYPT);
         call.bytes(for_older(key_blob));
-        parameters(&mut call, &gcm_params(app_id, nonce));
+        parameters(&mut call, &gcm_params(app_id, nonce, named_purpose));
         let (token, mac) = auth_token(note);
         call.structure(&token, &[(TOKEN_MAC, mac.as_deref().unwrap_or(&[]))]);
 
